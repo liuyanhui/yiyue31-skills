@@ -23,7 +23,9 @@ for (const t of titles) {
       }
     }
   }
-  const dups = [...byTerm.entries()].filter(([, v]) => v.length >= 2).map(([k, v]) => `${k}[c${v.join(",c")}]`);
+  // 跨 chunk 重复（T7 判据口径）与同 chunk 内重复分开报——初版把两者混在一起，输出 10 处而文档写 8 处
+  const cross = [...byTerm.entries()].filter(([, v]) => new Set(v).size >= 2).map(([k, v]) => `${k}[c${v.join(",c")}]`);
+  const within = [...byTerm.entries()].filter(([, v]) => v.length >= 2 && new Set(v).size === 1).map(([k, v]) => `${k}[c${v.join(",c")}]`);
 
   const readAll = (d, re) => {
     const p = path.join(dir, d);
@@ -43,7 +45,8 @@ for (const t of titles) {
     scopedNote = keys.map((k) => `${k}${all.includes(k) ? "" : "(不在三列表)"}`).join(" ") || "无 scoped";
   }
   console.log(`\n## ${t}`);
-  console.log(`  T7 跨 chunk 重复保留 ${dups.length} 处：${dups.join(" | ") || "无"}`);
+  console.log(`  T7 跨 chunk 重复保留 ${cross.length} 处：${cross.join(" | ") || "无"}`);
+  console.log(`  T7 同 chunk 内重复保留 ${within.length} 处：${within.join(" | ") || "无"}`);
   console.log(`  两字母全大写 原文/译文(剥锚行)：US ${cnt(src, "US")}/${cnt(dstNoAnchor, "US")}｜UK ${cnt(src, "UK")}/${cnt(dstNoAnchor, "UK")}｜EU ${cnt(src, "EU")}/${cnt(dstNoAnchor, "EU")}`);
   console.log(`  scoped 键：${scopedNote}`);
 }
