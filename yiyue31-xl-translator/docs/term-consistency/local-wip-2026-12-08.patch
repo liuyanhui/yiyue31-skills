@@ -1,0 +1,776 @@
+diff --git a/yiyue31-translator/CHANGELOG.md b/yiyue31-translator/CHANGELOG.md
+index e4e192d..f46f926 100644
+--- a/yiyue31-translator/CHANGELOG.md
++++ b/yiyue31-translator/CHANGELOG.md
+@@ -1,5 +1,21 @@
+ # Changelog
+ 
++## v3.0.6 (2026-11-26)
++
++### 机械校验新增第 7 项：中文正文行句末标点（`terminal-punct`）
++
++- **起因**：2026-11-25 翻译一篇 X 长文，译文 112 个中文正文段落照搬原文无句号的行文——Step 4.6 机械关卡与其后四个审校维度全部放行，最后靠人工通读才发现。系统性缺失应在机械关卡就被拦住，而不是留给终审。
++- **检查规则**（`scripts/verify-mechanical.js`，新导出 `findUnterminatedLines(text)` 返回 `[{ line, text }]`）：逐行扫描译文，统计缺句末标点的中文正文行。先去掉行首引用标记再判定——引用块里的代码与普通代码同判。
++- **不计入的行**：YAML frontmatter（开头 `---` 且前 100 行内有闭合 `---`；没有闭合时开头的 `---` 按分隔线处理）；fenced 代码块（含围栏行；开围栏带 `>`、闭围栏不带也能闭合）；跨行 HTML 注释（`<!--` 单独成行开头，直到出现 `-->` 的行）；缩进 4 空格或 Tab 的行；结构行——ATX 标题、setext 标题（下一行是 `===` / `---` 下划线）、图片行、表格行（以 `|` 开头；或含 `|` 且下一行是 `--- | ---` 分隔行，即表头，并延续到空行或不含 `|` 的行为止）、分隔线、HTML 标签行、纯 URL 行、纯链接行、脚注与链接引用定义行、列表项（`- * +`；序号认半角与全角数字，闭口符认 `.．、)）`）、整行加粗或斜体、带引用前缀的 `> **标签**：值` 元信息行；去掉行内代码与链接 URL 后不含汉字的行；剥掉收尾加粗符与引号后行尾是 `<…>` / `</…>` 占位符或标签的行（多行提示词在模板槽位处换行，是槽位不是句末）；以 `，` `、` 收尾的行（跨行句子的中间行）。
++- **两处例外的 why**：整行加粗里，带 `{golden quote}` 的整行金句是完整句子，按正文检查（只带 `{slang/idiom}` 的仍是短语，不计入）。`**标签**：值` 的豁免只给带引用前缀的行——Step 10 元信息头与 v3.0.2 规定的源元信息引用块都是 `> **标签**：值`；不带 `>` 的同名形态是以加粗标签开头的定义式正文，缺句号要抓。
++- **句末判定**：先去掉 `{golden quote}` / `{slang/idiom}` 临时标记（Step 4.6 检查的是带标记的工作稿），再反复剥掉收尾装饰后看末字符。每轮开头先剥行尾 HTML 实体（`&nbsp;` `&mdash;` `&#160;` `&#xA0;`，可连续多个）——实体的收尾分号本身在句末标点清单里，必须先于句末判定剥掉；之后依次试尾部整段括注（须先于单个右括号剥，否则金句的句号会被右括号挡住；金句格式 `**中文译文。（English original）**` 的英文括注在内）、加粗/斜体收尾符、右引号/右括号（`" ' ” ’ 」 』 】 》 ） )`）。末字符属于 `。？！；：…` 或 `.?!;:` 即通过；剥完为空也算。
++- **真实语料回扫纠偏**：首版按字面清单实现，回扫 5 篇已交付译文即误判——automate 一篇 6 行（直引号收尾的提示词引用块 5 行，句号在引号内；`<process>` 占位符行 1 行）、claude-code-verification 工作稿 2 行（`{golden quote}` 标记夹在括注与 `**` 之间，剥不到句号）。据此修订四处：右引号清单补直引号与 `》】`；句末判定前先去临时标记（Step 4.6 检查的是带标记的工作稿）；行尾占位符/标签不计入；独立成行的金句按句子检查。修订后 automate 两份、claude-code-verification 工作稿归零；glm-53 仍 2 行（金句括注前确实没有句号），阈值内 WARN——检查按设计工作。
++- **评估发现与修订（两位独立评估者实测）**：主体行为符合规格，但「代码块不计入」在引用块里不成立——围栏与缩进判定作用在原始行上，带 `> ` 的围栏行永远开不了围栏区，提示词类文章（把代码块放在引用里）凑够 3 行即误判打回。另三处缺陷：跨行 HTML 注释的中间行被当正文（`derive-bilingual.js` 自己生成的披露注释就是这种形态）；`---` 开头但没有闭合行时全文被静默豁免；行尾 HTML 实体的分号被当成句末标点。五处边界缺口：全角列表标记（`1）` `１２．`）；以逗号/顿号收尾的跨行中间行；setext 标题；无前导竖线的表格行；`**标签**：值` 的豁免过宽（收窄到带引用前缀的行）。以上逐项修订，每项配一对单测（新规则成立 + 相邻反例没豁免过头）；剥装饰顺序的注释与本文措辞同步为代码实际顺序。
++- **阈值与 why**：缺句末标点行数 > 阈值 → FAIL 打回；1 ~ 阈值 → 仅 WARN（列出行号，请人工确认）；0 → 无任何输出。阈值默认 2，`--max-unterminated N` / `opts.maxUnterminated` 可调（非整数/负数回落默认，防传错把硬判静默关掉）。阈值内只告警的原因：零星的短行、图注、标语式收尾可能是合法的无句号行，机械层分不清"合法省略"与"漏句号"；超过阈值才是"整篇照搬原文行文"的系统性信号。
++- **接口 / 联动**：`stats` 新增 `unterminatedCount` / `maxUnterminated`；`fails` / `warns` 沿用原结构。`verify-pipeline.js` 零改动——终检重跑 `verify()` 用默认阈值，新检查自动生效（改稿删句号不重跑 → `[mechanical-rerun]` 报 `[terminal-punct]` FAIL）。SKILL Step 4.6 硬判清单、Step 11① 通读候选、README 脚本表与设计决策档案同步。
++- **已知预期差**（现在仍然成立的）：① 去掉 `{golden quote}` 标记后的独立金句（Step 10 之后的交付物形态 `**中文译文。（English original）**`）无从与带括注的伪标题（`**5. SPECIALISTS（每个领域一份）**`）区分，不扫描；流水线脚本只检查工作稿，不影响流程。② 跨行句子只在使用 `，` `、` 收尾时豁免，在其他位置折行的续行仍计入——这是有意的：段落不空行连着写又通篇不加句号时，系统性缺失仍要抓得到。③ `##无空格标题`、全角数字以外的非标准列表标记（`(1)`、`①`、`一、`）计入。④ 以表情、波浪号、行内代码、脚注标记、裸 URL 收尾的正文行计入。
++- **单测**：`scripts/test/gate.test.js` 追加 24 个用例——首轮 11 个（FAIL / WARN / 零缺失三档、每类不计入行、每类收尾装饰、参数与 stats）+ 回扫修订 4 个（R1–R4 各一个成对用例）+ 评估修订 9 个（G1–G9 各一个成对用例），6 → 30 全绿；xl-translator fork 源对照测试 40/40 不回归。
++
+ ## v3.0.5 (2026-11-25)
+ 
+ ### v3.0.4 两篇 A/B 验证落地（回读形态项 + ai-tone 同步组修复）
+diff --git a/yiyue31-translator/README.md b/yiyue31-translator/README.md
+index c2e4c3d..56c67c0 100644
+--- a/yiyue31-translator/README.md
++++ b/yiyue31-translator/README.md
+@@ -33,6 +33,7 @@
+ - **Step 3 规则 > 特殊词句表**：旧表/过度提取与规则冲突时以规则为准，防 `hand-built scaffolds（…）` 类残留。
+ - **硬禁止直接括注 + 兜底扫描**：阶段A 不得直接写 `（英文）`，必须走标记；阶段B 扫违规直接括注。堵 `«»` 绕过。
+ - **机械校验硬判 / 密度仅 WARN**：代码/URL/SVG/keep-list/`«»` 残留硬判；密度无法区分金句原文与 spam，硬判留语义层（Step 6）。
++- **句末标点超阈值硬判 / 阈值内仅 WARN**：缺句末标点的中文正文行超过阈值即打回——拦"照搬原文无句号行文"的系统性缺失；阈值内只告警，因为零星的短行、图注、占位符行是合法的，机器分不清"合法省略"与"漏句号"，交人工确认。
+ - **translationese 补"括号英文堆砌"**：本 skill 注释规则制造的头号毛病，原翻译腔清单未覆盖。
+ - **审校纪律**：维度不可压缩（限流改串行不合并）、审校尽量异模型（同模型回音室）、偏离流程须报备。
+ - **PM 验收 Step 11**：PM 亲自复核红旗 + 抽样通读 + 留痕——治"PM 转发报告、自己没看"。
+@@ -45,7 +46,7 @@
+ 
+ | 脚本 | 作用 |
+ |---|---|
+-| `scripts/verify-mechanical.js` | **Step 4.6 机械校验关卡**：代码/URL/SVG/keep-list 原样、`«»` 残留=0（硬判）；注释密度（WARN）。不过打回。结果落盘 `verify-results.json`。 |
++| `scripts/verify-mechanical.js` | **Step 4.6 机械校验关卡**：代码/URL/SVG/keep-list 原样、`«»` 残留=0、中文正文行句末标点（缺句末标点的正文行超过阈值〔默认 2〕即 FAIL，阈值内仅 WARN）——硬判；注释密度（WARN）。不过打回。结果落盘 `verify-results.json`。 |
+ | `scripts/verify-pipeline.js` | **Step 11 过程真实性终检**：完备性矩阵 / 模板占位符 / 跨维度查重 / 尺寸下限 / 批量写入签名 / 时序 / 机械校验落盘与重跑。FAIL 阻断交付。 |
+ | `scripts/derive-bilingual.js` | **双语对照派生视图**：交付物 × 原文机械交错，中文在上英文在下；配不齐的节降级为节级对照并披露覆盖率。只读、幂等。 |
+ | `scripts/word-counter.js` | Step 10 字数统计。 |
+diff --git a/yiyue31-translator/SKILL.md b/yiyue31-translator/SKILL.md
+index 104ecd6..e433c14 100644
+--- a/yiyue31-translator/SKILL.md
++++ b/yiyue31-translator/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ name: yiyue31-translator
+ description: 当用户要求翻译英文内容（小文章 ≤40KB）时启用。触发词：翻译、translate、改成中文、要双语对照、双语对照。输入形式：URL、文件路径、粘贴内容。超过 40KB 的大文档请用 yiyue31-xl-translator（说「翻译大文档」）。
+-version: 3.0.5
++version: 3.0.6
+ author: Yiyue31
+ ---
+ 
+@@ -120,7 +120,7 @@ author: Yiyue31
+ node {skill-dir}/scripts/verify-mechanical.js "{title}/translation/original-{title}.md" "{title}/translation/translated-draft.md" --keep-list "{title}/translation/keep-list-{title}.json"
+ ```
+ 
+-**脚本不过即打回重做，不得进入 Step 5+ 质检。** 硬判校验项（不过即打回）：代码块/行内代码原文⊆译文（抓遗漏与误改）、内联 SVG 字节一致、URL 原样、keep-list 条目未被改写、`«»` 残留 = 0。`（英文）` 括注密度超阈值仅 **WARN**——该计数无法区分金句原文/引用/专名括注与词级 spam，过注与否的硬判留给 Step 6 翻译腔语义检查（"括号英文堆砌"规则）。退出码 0 = 通过，1 = 打回。每次运行的结果自动追加落盘到 `verify-results.json`（translation 根目录——工作稿与原文同在根目录，落盘链路天然命中；供 Step 11 终检交叉核验）。**审阅修复改动译文后，重跑本关卡**（终检按最新落盘记录判闭环）。详见 `scripts/verify-mechanical.js` 顶部说明。
++**脚本不过即打回重做，不得进入 Step 5+ 质检。** 硬判校验项（不过即打回）：代码块/行内代码原文⊆译文（抓遗漏与误改）、内联 SVG 字节一致、URL 原样、keep-list 条目未被改写、`«»` 残留 = 0、中文正文行句末标点（缺句末标点的正文行**超过阈值即打回**〔默认 2，`--max-unterminated` 可调〕——拦"照搬原文无句号行文"的系统性缺失；**阈值内仅 WARN**——零星的短行、图注可能合法无句号，机械层分不清，交人工确认）。`（英文）` 括注密度超阈值仅 **WARN**——该计数无法区分金句原文/引用/专名括注与词级 spam，过注与否的硬判留给 Step 6 翻译腔语义检查（"括号英文堆砌"规则）。退出码 0 = 通过，1 = 打回。每次运行的结果自动追加落盘到 `verify-results.json`（translation 根目录——工作稿与原文同在根目录，落盘链路天然命中；供 Step 11 终检交叉核验）。**审阅修复改动译文后，重跑本关卡**（终检按最新落盘记录判闭环）。详见 `scripts/verify-mechanical.js` 顶部说明。
+ 
+ ### 审校循环（Step 5–7：准确性 / 翻译腔 / AI 味）
+ 
+@@ -187,7 +187,7 @@ PM（执行本 skill 的主 agent）亲自验收最终产物。这是修"PM 转
+ node {skill-dir}/scripts/verify-pipeline.js "{title}/translation"
+ ```
+ 
+-脚本从文件系统事实核验过程真实性（完备性矩阵 / 模板占位符 / 跨维度查重 / 尺寸下限 / 批量写入签名 / 时序 / 机械校验落盘与重跑，各检查去留见脚本顶部说明），产出 `verify-pipeline-report.md` + `verify-report.json`（终检报告——与 Step 4.6 的机械校验流水 `verify-results.json` 是两个文件：前者终检产出、后者逐次校验追加）。终检还会**以当前工作稿 × 原文重跑一遍机械校验**（不信明文流水记录）——改稿后未重跑 Step 4.6 会被此处抓回。**FAIL = 不得交付**——终检不过说明存在未披露的步骤缺失或伪造签名，先按报告定位问题打回对应步骤。机械校验的注释密度 WARN → 列为下方人工通读候选。
++脚本从文件系统事实核验过程真实性（完备性矩阵 / 模板占位符 / 跨维度查重 / 尺寸下限 / 批量写入签名 / 时序 / 机械校验落盘与重跑，各检查去留见脚本顶部说明），产出 `verify-pipeline-report.md` + `verify-report.json`（终检报告——与 Step 4.6 的机械校验流水 `verify-results.json` 是两个文件：前者终检产出、后者逐次校验追加）。终检还会**以当前工作稿 × 原文重跑一遍机械校验**（不信明文流水记录）——改稿后未重跑 Step 4.6 会被此处抓回。**FAIL = 不得交付**——终检不过说明存在未披露的步骤缺失或伪造签名，先按报告定位问题打回对应步骤。机械校验的注释密度 WARN、句末标点 WARN（阈值内的零星缺句号行，可能是合法的短行/图注）→ 列为下方人工通读候选。
+ 
+ **② 风险定向抽样通读**：PM 以读者视角**通读 ≥2 个章节（短文可全文）+ 密度 WARN 触发段**。判断范围：clutter 消除、流畅、顺眼可见的明显错（错数字/明显误译）。**不系统重校每个数据点**——那是 Step 5 的活。
+ 
+diff --git a/yiyue31-translator/scripts/test/gate.test.js b/yiyue31-translator/scripts/test/gate.test.js
+index 3be266a..2f57df4 100644
+--- a/yiyue31-translator/scripts/test/gate.test.js
++++ b/yiyue31-translator/scripts/test/gate.test.js
+@@ -4,12 +4,13 @@
+ //   node --test "scripts/test/*.test.js"（Node v25 不吃目录参数，须用 glob 或直指定文件）
+ // 覆盖 2026-11-24 v3.0.4 三处修复的回归面（源自 automate-grok-bot 实战 + 对抗/多角色评审）：
+ //   P2 披露解析 a-strict / P4 注释密度计数防虚高 / P5 chronology 字节锚（经 CLI 端到端验证，此处单元级）。
++//   v3.0.6 追加第 7 项（中文正文行句末标点 terminal-punct）的回归面。
+ 
+ const test = require("node:test");
+ const assert = require("node:assert/strict");
+ const path = require("path");
+ const { disclosedSkipDims } = require(path.join(__dirname, "..", "verify-pipeline.js"));
+-const { countEnglishAnnotations } = require(path.join(__dirname, "..", "verify-mechanical.js"));
++const { countEnglishAnnotations, verify, findUnterminatedLines } = require(path.join(__dirname, "..", "verify-mechanical.js"));
+ 
+ // ---------- P2：披露解析 a-strict ----------
+ 
+@@ -57,3 +58,337 @@ test("P4: 纯英文括注计数；混排括注为文档化预期差（保留计
+   const text = "例行任务（routine）\n（Automation is a way.）\n中文（Slack/Teams）";
+   assert.equal(countEnglishAnnotations(text), 3);
+ });
++
++// ---------- 第 7 项：中文正文行句末标点（terminal-punct） ----------
++// verify() 夹具不含反引号 / URL / «» / SVG——其余六项零干扰，passed / fails 只反映本项。
++
++const O_PLAIN = "Intro paragraph.\n\nBody paragraph.\n\nClosing paragraph.";
++const flaggedLines = (text) => findUnterminatedLines(text).map((u) => u.line);
++
++test("句末标点: 3 行以上缺 → terminal-punct FAIL，消息含总行数与行号", () => {
++  const r = verify(O_PLAIN, "缺句号一\n\n缺句号二\n\n缺句号三\n\n缺句号四");
++  assert.equal(r.passed, false);
++  assert.deepEqual(r.fails.map((f) => f.check), ["terminal-punct"]); // 其余六项零 FAIL
++  assert.match(r.fails[0].message, /缺句末标点 4 行 > 阈值 2/);
++  for (const n of [1, 3, 5, 7]) assert.ok(r.fails[0].message.includes(`L${n}「`), `消息应含 L${n} 与行内容预览`);
++  assert.equal(r.stats.unterminatedCount, 4);
++});
++
++test("句末标点: 预览最多 5 行，其余只报行数（detail 仍给全量）", () => {
++  const r = verify(O_PLAIN, ["一缺", "二缺", "三缺", "四缺", "五缺", "六缺", "七缺"].join("\n\n"));
++  assert.equal(r.fails[0].message.match(/L\d+「/g).length, 5);
++  assert.match(r.fails[0].message, /缺句末标点 7 行/);
++  assert.match(r.fails[0].message, /其余 2 行/);
++  assert.deepEqual(r.fails[0].detail.map((d) => d.line), [1, 3, 5, 7, 9, 11, 13]);
++});
++
++test("句末标点: 1~2 行缺 → 不 FAIL，仅 WARN 并列出行号", () => {
++  const one = verify(O_PLAIN, "有句号的第一段。\n\n没有句号的第二段");
++  assert.equal(one.passed, true);
++  assert.deepEqual(one.fails, []);
++  assert.equal(one.warns.length, 1);
++  assert.match(one.warns[0], /^中文正文行缺句末标点 1 行（≤ 阈值 2）：可能是零星的短行或图注，请人工确认：L3$/);
++  const two = verify(O_PLAIN, "有句号的第一段。\n\n第二段缺\n\n第三段也缺");
++  assert.equal(two.passed, true);
++  assert.deepEqual(two.fails, []);
++  assert.equal(two.warns.length, 1);
++  assert.match(two.warns[0], /零星的短行或图注，请人工确认：L3、L5$/);
++});
++
++test("句末标点: 0 行缺 → 既无 FAIL 也无 WARN", () => {
++  const r = verify(O_PLAIN, "第一段有句号。第二句也有！\n\n第三段是疑问句？\n\n引导行如下：\n\n分号收尾；\n\n省略号收尾…\n\n半角句号收尾的中文句子.");
++  assert.equal(r.passed, true);
++  assert.deepEqual(r.fails, []);
++  assert.deepEqual(r.warns, []);
++  assert.equal(r.stats.unterminatedCount, 0);
++});
++
++test("句末标点: 不计入——引用标记后的结构行（标题/图片/表格/HTML/URL/链接/脚注/列表/整行加粗斜体/元信息）", () => {
++  const samples = [
++    "## 没有句号的标题",
++    "![没有句号的图注](https://example.com/a.png)",
++    "| 列一 | 没有句号的列二 |",
++    "<img src=\"a.png\" alt=\"没有句号的图注\">",
++    "<!-- 没有句号的注释 -->",
++    "https://example.com/没有句号",
++    "[没有句号的链接文本](https://example.com/x)",
++    "[^1]: 没有句号的脚注",
++    "[ref]: https://example.com/x \"没有句号的标题\"",
++    "- 没有句号的无序列表项",
++    "* 星号列表项没有句号",
++    "+ 加号列表项没有句号",
++    "1. 点号有序列表项没有句号",
++    "1) 括号有序列表项没有句号",
++    "1、顿号有序列表项没有句号",
++    "**整行加粗的伪标题**",
++    "__下划线加粗的伪标题__",
++    "*整行斜体的标语*",
++    "_下划线斜体的标语_",
++    "> ## 引用块里的标题",
++    "> ![引用块里的图](https://example.com/a.png)",
++    "> | 引用块里的表格行 |",
++    "> <!-- 引用块里的注释 -->",
++    "> https://example.com/没有句号",
++    "> [引用块里的链接](https://example.com/x)",
++    "> [^1]: 引用块里的脚注",
++    "> - 引用块里的列表项",
++    "> **整行加粗的引用**",
++    "> **标签**：引用块里的元信息",
++  ];
++  for (const s of samples) assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  // 对照：同一句去掉结构形态 → 计入（上面每条确因结构行规则放行）
++  assert.deepEqual(flaggedLines("没有句号的普通正文"), [1]);
++  // 去掉引用前缀的 **标签**：值 不再是结构行（G9：定义式正文），见下方 G9 用例
++  assert.deepEqual(flaggedLines("**标签**：没有句号的值"), [1]);
++});
++
++test("句末标点: 不计入——分隔线、fenced 代码块（含围栏行）、缩进代码、YAML frontmatter", () => {
++  assert.deepEqual(flaggedLines("正文有句号。\n\n---\n\n* * *\n\n___\n\n正文也有句号。"), []);
++  assert.deepEqual(flaggedLines("正文有句号。\n\n```txt\n代码块里没有句号的中文\n```\n\n~~~\n波浪线围栏里也没有句号\n~~~\n\n正文也有句号。"), []);
++  assert.deepEqual(flaggedLines("正文有句号。\n\n    四空格缩进的中文没有句号\n\n\tTab 缩进的中文没有句号\n\n正文也有句号。"), []);
++  assert.deepEqual(flaggedLines("---\ntitle: 没有句号的中文标题\nauthor: 某人\n---\n\n正文有句号。"), []);
++  // 对照：同样几行挪出 frontmatter / 围栏 / 缩进 → 计入
++  assert.deepEqual(flaggedLines("正文有句号。\n\ntitle: 没有句号的中文标题"), [3]);
++  assert.deepEqual(flaggedLines("正文有句号。\n\n代码块外没有句号的中文"), [3]);
++});
++
++test("句末标点: 不计入——去掉行内代码与链接 URL 后不含汉字", () => {
++  const samples = [
++    "An English line without terminal punctuation",
++    "Run `中文命令` now",
++    "[a](https://example.com/文档) [b](https://example.com/文档)",
++    "（English only, no terminal punctuation）",
++  ];
++  for (const s of samples) assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  // 对照：汉字在代码之外 → 照常计入
++  assert.deepEqual(flaggedLines("运行 `npm install`"), [1]);
++});
++
++test("句末标点: 收尾装饰——加粗/斜体收尾符、右引号、右括号（剥掉后再看末字符）", () => {
++  const samples = [
++    "这是加粗收尾的句子。**",
++    "这是下划线加粗收尾的句子。__",
++    "这是斜体收尾的句子。*",
++    "这是下划线斜体收尾的句子。_",
++    "他说：“就这样。”",
++    "他轻声说‘好吧。’",
++    "他说「就这样。」",
++    "他说『就这样。』",
++    "右括号紧跟在句号之后。）",
++    "半角右括号紧跟在句号之后.)",
++  ];
++  for (const s of samples) assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  // 对照：同样的装饰、里面没有句末标点 → 仍计入（装饰不替译文补句号）
++  for (const s of ["这是加粗收尾但没有句号的句子**", "他说：“就这样”", "右括号前面没有句号）"]) {
++    assert.deepEqual(flaggedLines(s), [1], `应计入：${s}`);
++  }
++});
++
++test("句末标点: 尾部整段括注（金句格式）、剥完为空、冒号引导行、半角句号、行首引用标记", () => {
++  const samples = [
++    "他总结道，**中文译文。（English original）**", // 金句格式：句号在括注内侧，括注须整段剥掉才看得到
++    "他总结道，**中文译文。(English original)**", // 半角括注同理
++    "这是一句完整的话。（This is a complete sentence.）",
++    "结论如下。（见附录（A 节））", // 一层嵌套括注
++    "（译注：原文如此）", // 剥完为空也算
++    "他的主要观点如下：", // 冒号结尾的引导行
++    "中文句子里夹着 English.", // 半角句号
++  ];
++  for (const s of samples) assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  // 对照：括注前没有句末标点 → 仍计入
++  assert.deepEqual(flaggedLines("他总结道，**中文译文（English original）**"), [1]);
++  // 行内收尾的金句：括注剥除生效（独立成行的金句见下方 R4 用例）
++  assert.deepEqual(flaggedLines("前文，**中文译文。（English original）**"), []);
++  // 行首引用标记：引用的正文照常扫描，行号按原文件计
++  assert.deepEqual(flaggedLines("> 有句号的引用正文。\n>\n> 没有句号的引用正文"), [3]);
++  assert.deepEqual(findUnterminatedLines("> > 嵌套引用没有句号"), [{ line: 1, text: "> > 嵌套引用没有句号" }]);
++});
++
++// ---------- 第 2 轮裁定 R1~R4（真实语料回扫暴露的盲区）：每条规则一对——豁免成立 + 相邻反例没豁免过头 ----------
++
++test("R1 右引号清单补全: 直引号 / ' / 》 / 】 之内有句末标点不计入，之内没有仍计入", () => {
++  for (const s of [
++    '> "你好，Potato，这是我想让你负责的目标：<goal>。据此给自己挑一个名字和一张头像。"', // …头像。"：译文照原文用直引号
++    '> "……直到我们得到一个让我满意的目标吗？"', // 问号 + 直引号
++    "他轻声说'好吧。'", // 直单引号
++    "我读完了《三体》。", // 》
++    "详见【注 1】。", // 】
++  ]) {
++    assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  }
++  // 相邻反例：引号之内没有句末标点 → 仍计入（引号只剥壳，不替译文补句号）
++  for (const s of ['他叫我"机器人"', "他轻声说'好吧'", "我读完了《三体》", "详见【注 1】"]) {
++    assert.deepEqual(flaggedLines(s), [1], `应计入：${s}`);
++  }
++});
++
++test("R2 临时标记先去掉: 行内金句带 {golden quote} 收尾不计入，同一行去掉句号后计入", () => {
++  assert.deepEqual(flaggedLines("开头。**验证循环是基本构件。（Verification loops are the building block）{golden quote}**"), []);
++  assert.deepEqual(flaggedLines("开头。**验证循环是基本构件（Verification loops are the building block）{golden quote}**"), [1]);
++  // {slang/idiom} 标记同理（标记同样夹在括注与 ** 之间）
++  assert.deepEqual(flaggedLines("我想请你**暂且放下怀疑（suspend your disbelief）{slang/idiom}**。"), []);
++  assert.deepEqual(flaggedLines("我想请你**暂且放下怀疑（suspend your disbelief）{slang/idiom}**"), [1]);
++  // 相邻反例：标记不是通行证——标记之后还有缺句号的正文 → 仍计入
++  assert.deepEqual(flaggedLines("开头。**金句。（Golden）{golden quote}** 后续正文缺句号"), [1]);
++});
++
++test("R3 行尾占位符/标签不计入: 槽位与闭合标签收尾放行，占位符不在行尾的正文照常检查", () => {
++  for (const s of [
++    '> "Potato，我自己通常是这样完成这个目标的：<process>', // 多行提示词在模板槽位处换行
++    "第一行<br>",
++    '<div align="center">居中的正文</div>', // 行尾 HTML 闭合标签
++    '正文收尾</strong>"', // 剥掉引号后是闭合标签
++  ]) {
++    assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  }
++  // 相邻反例：标签不在行尾 / 不是字母开头 → 照常检查
++  for (const s of [
++    "把 <process> 替换成你自己的流程", // 占位符在行中，行尾是缺句号的正文
++    "先看 <div>这里是没有句号的正文",
++    "他给我发了 <3", // 非字母开头，不是标签
++  ]) {
++    assert.deepEqual(flaggedLines(s), [1], `应计入：${s}`);
++  }
++  // 普通正文行照常检查：有句号即过
++  assert.deepEqual(flaggedLines("把 <process> 换成你的流程。"), []);
++});
++
++test("R4 独立成行的金句按句子检查: 有句号不计入、缺句号计入；普通整行加粗与 {slang/idiom} 整行加粗仍不计入", () => {
++  assert.deepEqual(flaggedLines("**验证循环是基本构件。（Verification loops are the building block）{golden quote}**"), []);
++  assert.deepEqual(flaggedLines("**验证循环是基本构件（Verification loops are the building block）{golden quote}**"), [1]);
++  // 相邻反例：整行加粗的豁免没有被扩大
++  for (const s of [
++    "**没有证据，就不算完成**", // 伪标题式整行加粗
++    "**暂且放下怀疑（suspend your disbelief）{slang/idiom}**", // 只带 {slang/idiom}：仍是短语
++    "**5. SPECIALISTS（每个领域一份）**", // 带括注的伪标题：没有 {golden quote} 标记，仍属整行加粗
++  ]) {
++    assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  }
++});
++
++// ---------- 第 3 轮 G1~G9（评估者实测缺陷 + 边界）：每条一对——新规则成立 + 相邻反例没豁免过头 ----------
++
++test("G1 引用块里的代码: 带引用前缀的围栏与缩进代码不计入；引用块里不在代码块内的正文缺句号仍计入", () => {
++  for (const s of [
++    "> ```\n> 引用里代码块的中文没有句号\n> ```",
++    "> ```js\n> const x = 1\n> 中文注释没有句号\n> ```",
++    "> ~~~\n> 波浪线围栏里的中文没有句号\n> ~~~",
++    ">     缩进的引用代码没有句号",
++    "> > ```\n> > 嵌套引用里的代码中文没有句号\n> > ```",
++  ]) {
++    assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  }
++  // 开围栏带 > 而闭围栏不带也要能闭合：闭合之后的正文照常检查
++  assert.deepEqual(flaggedLines("> ```\n> 开围栏带引用标记\n闭围栏不带引用标记的代码行\n```\n正文有句号。\n正文没有句号"), [6]);
++  // 相邻反例：引用块里不在代码块内的正文行
++  assert.deepEqual(flaggedLines("> ```\n> 代码\n> ```\n>\n> 引用块里不在代码块内的正文没有句号"), [5]);
++  assert.deepEqual(flaggedLines("> 引用块里的正文没有句号"), [1]);
++});
++
++test("G2 跨行 HTML 注释: <!-- 单独成行的注释直到 --> 都不计入；注释态结束后的正文行照常检查", () => {
++  assert.deepEqual(flaggedLines("<!--\n这是跨行注释中间的中文没有句号\n-->"), []);
++  // derive-bilingual 生成的披露注释形态
++  const tail = "正文有句号。\n\n<!-- derive-bilingual：对齐覆盖率 2/3 节\n- 「某节」：配不齐\n-->\n\n注释后面的正文没有句号\n\n正文也有句号。";
++  assert.deepEqual(flaggedLines(tail), [7]);
++  assert.deepEqual(flaggedLines("> <!--\n> 引用块里的跨行注释没有句号\n> -->\n>\n> 引用正文没有句号"), [5]);
++  // 相邻反例：单行注释不改变状态，前后的正文照常检查
++  assert.deepEqual(flaggedLines("正文没有句号\n<!-- 单行注释 -->\n另一行正文也没有句号"), [1, 3]);
++});
++
++test("G3 frontmatter 闭合: 前 100 行内有闭合 --- 才跳过且正文照常检查；无闭合时开头的 --- 按分隔线", () => {
++  assert.deepEqual(flaggedLines("---\ntitle: 中文标题没有句号\nauthor: 某人\n---\n\n正文有句号。"), []);
++  assert.deepEqual(flaggedLines("---\ntitle: 中文标题没有句号\n---\n\n正文没有句号"), [5]);
++  assert.deepEqual(flaggedLines("---\n中文没有句号"), [2]);
++  // 闭合行恰在第 100 行 → 算 frontmatter；落到第 101 行 → 不算
++  const at100 = ["---", "title: 中文标题没有句号", ...Array(97).fill("x"), "---", "中文没有句号"].join("\n");
++  const at101 = ["---", "title: 中文标题没有句号", ...Array(98).fill("x"), "---", "中文没有句号"].join("\n");
++  assert.deepEqual(flaggedLines(at100), [101]);
++  assert.deepEqual(flaggedLines(at101), [2, 102]);
++});
++
++test("G4 行尾 HTML 实体: &nbsp; &mdash; &#160; &#xA0; 当收尾装饰剥掉；剥掉后没有句号仍然计入", () => {
++  for (const s of ["需要手动刷新页面&nbsp;", "一句话&mdash;", "句尾空格&#160;&#xA0;", "加粗收尾却没有句号**&nbsp;"]) {
++    assert.deepEqual(flaggedLines(s), [1], `应计入：${s}`);
++  }
++  // 相邻反例：实体之前有句末标点 → 通过（实体只是装饰，既不构成句号也不吞掉句号）
++  for (const s of ["请手动刷新页面。&nbsp;", "先读这一句话。&mdash;", "句子。&#160;"]) {
++    assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  }
++});
++
++test("G5 全角列表标记: 1）、全角数字加 ．、)） 认作列表项；小数与紧贴文字的数字行照常计入", () => {
++  for (const s of ["1）没有句号的列表项", "１２．全角序号的列表项", "３、顿号列表项没有句号", "１) 半角括号全角数字"]) {
++    assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  }
++  // 相邻反例：半角 . ) 后没有空格（小数 / 紧贴文字）不是列表；序号后面直接接文字也不是
++  for (const s of ["2.5 亿人使用的服务没有句号", "1)括号紧贴文字", "１２３４年的事情没有句号"]) {
++    assert.deepEqual(flaggedLines(s), [1], `应计入：${s}`);
++  }
++});
++
++test("G6 逗号/顿号收尾: 跨行句子的中间行不计入；在其他位置折行的续行仍计入", () => {
++  for (const s of ["上一句还没说完，", "还有并列的几项没有列完、", "他说“先别急，”"]) {
++    assert.deepEqual(flaggedLines(s), [], `不应计入：${s}`);
++  }
++  // 相邻反例：只豁免这两种——半角逗号、无标点折行的续行照常计入；连写三行无句号仍 FAIL
++  assert.deepEqual(flaggedLines("以半角逗号收尾,"), [1]);
++  assert.deepEqual(flaggedLines("上一句还没说完\n下半句在下一行"), [1, 2]);
++  const runon = "第一行没有句号\n第二行也没有句号\n第三行还是没有句号";
++  assert.deepEqual(flaggedLines(runon), [1, 2, 3]);
++  assert.equal(verify(O_PLAIN, runon).passed, false);
++});
++
++test("G7 setext 标题: 下一行是 === / --- 下划线时本行是标题；下划线之下是正文", () => {
++  assert.deepEqual(flaggedLines("标题文字\n===\n\n正文没有句号"), [4]);
++  assert.deepEqual(flaggedLines("小节标题\n---\n正文也没有句号"), [3]);
++  assert.deepEqual(flaggedLines("> 引用块里的标题文字\n> ===\n>\n> 引用正文没有句号"), [4]);
++  // 相邻反例：下划线不足 3 个 / 行内还有别的字符 → 不是标题，两行都按正文检查
++  assert.deepEqual(flaggedLines("标题文字\n=="), [1]);
++  assert.deepEqual(flaggedLines("标题文字\n=== 后面还有别的字符"), [1, 2]);
++});
++
++test("G8 无前导竖线的表格: 含 | 且下一行是分隔行 → 表头并进入表格态，到空行或不含 | 的行为止", () => {
++  assert.deepEqual(flaggedLines("列一 | 列二\n--- | ---\n单元格甲 | 单元格乙\n第二行也没有句号 | 列\n\n表格后面的正文没有句号"), [6]);
++  assert.deepEqual(flaggedLines("| 列一 | 列二 |\n| :---: | ---: |\n| 甲 | 乙 |"), []);
++  // 相邻反例：含 | 但下一行不是分隔行 → 不是表格；表格态在不含 | 的行结束，该行照常检查
++  assert.deepEqual(flaggedLines("按 a|b 分隔的正文没有句号\n下一行不是分隔行"), [1, 2]);
++  assert.deepEqual(flaggedLines("列一 | 列二\n--- | ---\n甲 | 乙\n表格结束后的正文没有句号"), [4]);
++});
++
++test("G9 **标签**：值 的豁免只给带引用前缀的行: 不带的计入，带的仍不计入", () => {
++  assert.deepEqual(flaggedLines("**核心观点**：这是正文第一句后面没有句号"), [1]);
++  assert.deepEqual(flaggedLines("> **来源**：https://example.com"), []);
++  // Step 10 元信息头形态
++  const head = "> **原文**：Example Title\n> **作者**：\n> **来源**：https://example.com\n> **字数**：3,303（中文）\n\n---\n\n正文有句号。";
++  assert.deepEqual(flaggedLines(head), []);
++  // 相邻反例：带句号的加粗标签行照常通过——上一条计入是因为缺句号，不是因为形态
++  assert.deepEqual(flaggedLines("**核心观点**：这是正文第一句。"), []);
++});
++
++test("句末标点: maxUnterminated 参数生效（传 0 时 1 行缺失即 FAIL；放宽后 3 行只 WARN）", () => {
++  const one = "有句号的段落。\n\n没有句号的段落";
++  assert.equal(verify(O_PLAIN, one).passed, true);
++  const strict = verify(O_PLAIN, one, { maxUnterminated: 0 });
++  assert.equal(strict.passed, false);
++  assert.deepEqual(strict.fails.map((f) => f.check), ["terminal-punct"]);
++  const three = "缺句号一\n\n缺句号二\n\n缺句号三";
++  assert.equal(verify(O_PLAIN, three).passed, false);
++  const loose = verify(O_PLAIN, three, { maxUnterminated: 5 });
++  assert.equal(loose.passed, true);
++  assert.deepEqual(loose.fails, []);
++  assert.equal(loose.warns.length, 1);
++});
++
++test("句末标点: stats 暴露 unterminatedCount / maxUnterminated（默认 2，非法阈值回落默认）", () => {
++  const t = "有句号。\n\n缺句号一\n\n缺句号二\n\n缺句号三";
++  const r = verify(O_PLAIN, t);
++  assert.equal(r.stats.unterminatedCount, 3);
++  assert.equal(r.stats.maxUnterminated, 2);
++  assert.equal(verify(O_PLAIN, t, { maxUnterminated: 10 }).stats.maxUnterminated, 10);
++  // 非法阈值不得把硬判关掉（NaN / 负数 → 默认 2 → 仍 FAIL）
++  for (const bad of [NaN, -1, "3", 2.5]) {
++    const x = verify(O_PLAIN, t, { maxUnterminated: bad });
++    assert.equal(x.stats.maxUnterminated, 2, `非法值 ${String(bad)} 应回落默认`);
++    assert.equal(x.passed, false);
++  }
++});
+diff --git a/yiyue31-translator/scripts/verify-mechanical.js b/yiyue31-translator/scripts/verify-mechanical.js
+index 8e4230c..fec5f17 100644
+--- a/yiyue31-translator/scripts/verify-mechanical.js
++++ b/yiyue31-translator/scripts/verify-mechanical.js
+@@ -12,8 +12,12 @@
+ //   6. 注释密度（仅 WARN）：译文（英文）括注计数（已剔除 URL/代码/markdown 链接与图片目标），
+ //      超阈值仅告警（计数含金句原文/引用/专名括注，
+ //      无法机械区分词级 spam；过注硬判留给语义层）。默认 --max-annotations 10，可调。
++//   7. 中文正文行句末标点：缺句末标点的中文正文行 > 阈值 → FAIL；1 ~ 阈值 → 仅 WARN。
++//      拦"照搬原文无句号行文"的系统性缺失（2026-11-25 一篇 X 长文 112 段漏句号，本关卡与
++//      四维审校全部放行，靠人工通读才发现）；零星的短行、图注可能合法无句号，故阈值内只告警。
++//      默认 --max-unterminated 2，可调。
+ //
+-// CLI: node verify-mechanical.js <original.md> <translated.md> [--keep-list <path>] [--max-annotations N] [--json]
++// CLI: node verify-mechanical.js <original.md> <translated.md> [--keep-list <path>] [--max-annotations N] [--max-unterminated N] [--json]
+ // Module: const verify = require('./verify-mechanical.js')
+ //
+ // 结果落盘：CLI 模式下当 <translated.md> 直接位于 translation 根目录（旁有 original-*.md 佐证
+@@ -170,11 +174,172 @@ function checkKeepList(original, translated, keepList) {
+   return violations;
+ }
+ 
++// ---------- 句末标点扫描（第 7 项） ----------
++
++const DEFAULT_MAX_UNTERMINATED = 2;
++const TERMINAL_PREVIEW_LINES = 5;
++
++const TERMINAL_CHAR_RE = /[。？！；：….?!;:]/;
++const HAN_RE = /\p{Script=Han}/u;
++// 阶段A 的临时标记（Step 10 才清理）。Step 4.6 检查的是带标记的工作稿：行内金句收尾形如
++// …基本构件。（English）{golden quote}**——标记夹在括注与 ** 之间，不先去掉就剥不到句号。
++const TEMP_MARKER_RE = /\{(?:golden quote|slang\/idiom)\}/g;
++// 整行金句的识别依据：带 {golden quote} 的整行加粗是完整句子，按正文检查（{slang/idiom} 的仍是短语）。
++const GOLDEN_QUOTE_MARKER_RE = /\{golden quote\}/;
++// 尾部整段括注：全/半角各认一层嵌套（外层（内层））。金句格式 **中文译文。（English original）**
++// 的英文原文、词级括注 中文（English）都落在句末——句号在括注内侧，不整段剥掉会把有句号的句子误判。
++const TRAILING_PAREN_RE = /(?:（(?:[^（）]|（[^（）]*）)*）|\((?:[^()]|\([^()]*\))*\))$/;
++// 收尾的引号与右括号。直引号 " ' 必须认：译文照原文用直引号时句号在引号内（…头像。"），
++// 只认弯引号会把已验收译文误判成整篇 FAIL（2026-11-25 automate 实战，5 行提示词引用块全中）。
++const TRAILING_QUOTE_RE = /["'”’」』】》）)]$/;
++// 行尾 HTML 实体（&nbsp; &mdash; &#160; &#xA0;，可连续多个）：收尾分号是半角 ;，属于句末标点清单，
++// 所以必须在句末判定之前当装饰剥掉，否则"页面&nbsp;"会被当成有句号的完整句子。
++const TRAILING_ENTITY_RE = /(?:&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);)+$/;
++// 跨行句子的中间行：以逗号/顿号收尾不是句末。只豁免这两种——在其他位置折行的续行照常计入，
++// "段落不空行连着写又通篇不加句号"的系统性缺失才仍然抓得到。
++const MID_SENTENCE_RE = /[，、]$/;
++const QUOTE_PREFIX_RE = /^(?:\s*> ?)+/;
++
++// 整行加粗/斜体：内侧不得再出现同一收尾符（**加粗** 普通 **加粗** 是两段加粗，不算整行）。
++const WHOLE_EMPHASIS_RE = /^(\*\*|__|\*|_)((?!\1)[\s\S])+\1$/;
++// 行尾占位符 / 标签：<process>、</div>——字母开头，内部不含尖括号。
++const TRAILING_TAG_RE = /<\/?[A-Za-z][^<>]*>$/;
++// 列表项：序号认半角与全角数字，闭口符认 .．、)）。半角 . ) 后须有空格（防 2.5 这类小数）；
++// 全角闭口符后中文习惯不空格，不作要求。
++const LIST_ITEM_RE = /^(?:[-*+]\s|[0-9０-９]+[.)]\s|[0-9０-９]+[．、）])/;
++const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
++const INDENTED_CODE_RE = /^(?: {4}|\t)/;
++const COMMENT_OPEN_RE = /^ {0,3}<!--/;
++// setext 标题的下划线：=== 或 ---（3 个以上，行内没有别的字符）。
++const SETEXT_UNDERLINE_RE = /^(?:={3,}|-{3,})$/;
++
++// 结构行：短语而非句子，无句末标点是常态（伪标题 **漏洞 1：…**、条目式清单、元信息头）。
++// quoted = 原始行带引用前缀：**标签**：值 的豁免只给它——Step 10 元信息头与源元信息引用块都是 > **标签**：值；
++// 不带 > 的同名形态是以加粗标签开头的定义式正文，缺句号要抓。
++function isStructuralLine(s, quoted) {
++  return (
++    /^#{1,6}(?:\s|$)/.test(s) || // 标题
++    /^!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])$/.test(s) || // 图片行
++    /^\|/.test(s) || // 表格行（带前导竖线；无前导竖线的由扫描器的表格态处理）
++    /^[-*_]{3,}$/.test(s.replace(/\s/g, "")) || // 分隔线
++    (s.includes("<") && s.replace(/<[^>]*>/g, "").trim() === "") || // HTML 标签行（可多个标签连写）
++    /^https?:\/\/\S+$/.test(s) || // 纯 URL 行
++    /^\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])$/.test(s) || // 纯链接行
++    /^(?:\[\^[^\]]+\]|\[[^\]]+\]):/.test(s) || // 脚注 / 链接引用定义行
++    LIST_ITEM_RE.test(s) ||
++    (WHOLE_EMPHASIS_RE.test(s) && !GOLDEN_QUOTE_MARKER_RE.test(s)) || // 整行加粗 / 整行斜体（例外见 GOLDEN_QUOTE_MARKER_RE）
++    (quoted && /^\*\*[^*]+\*\*：/.test(s)) // **标签**：值 元信息行（仅限带引用前缀）
++  );
++}
++
++// 汉字判定前先去掉行内代码与链接/图片的 URL 部分（锚文本保留）。
++function containsHan(s) {
++  return HAN_RE.test(s.replace(/`[^`]+`/g, "").replace(/(!?\[[^\]]*\])\([^)]*\)/g, "$1"));
++}
++
++// 行尾占位符 / 标签不是句末：多行提示词在模板槽位处换行（…完成这个目标的：<process>），
++// 那是槽位而不是句子结束；顺带覆盖行尾的 HTML 闭合标签。先剥掉收尾的加粗/斜体符与引号再看。
++function endsWithTag(s) {
++  const t = s.replace(/(?:\*\*|__|\*|_|["'”’」』】》])+$/, "").trimEnd();
++  return TRAILING_TAG_RE.test(t);
++}
++
++// 先去掉临时标记，再反复剥掉收尾装饰后看末字符。每轮开头先剥行尾 HTML 实体——必须先于句末判定：
++// 实体的收尾分号本身就在句末标点清单里，后剥就等于给缺句号的句子补了个句号。
++// 之后先试尾部整段括注（它必须先于单个右括号剥，否则金句的 。 会被右括号挡住），
++// 再是加粗/斜体收尾符，然后右引号/右括号。
++// 以逗号/顿号收尾的是跨行句子的中间行，不算缺句末标点；剥完为空也算有句末标点。
++function endsWithTerminalPunct(s) {
++  let t = s.replace(TEMP_MARKER_RE, "").trimEnd();
++  for (;;) {
++    t = t.replace(TRAILING_ENTITY_RE, "").trimEnd();
++    if (t === "" || TERMINAL_CHAR_RE.test(t[t.length - 1]) || MID_SENTENCE_RE.test(t)) return true;
++    const paren = t.match(TRAILING_PAREN_RE);
++    if (paren) {
++      t = t.slice(0, paren.index).trimEnd();
++    } else if (t.endsWith("*") || t.endsWith("_")) {
++      t = t.replace(/(\*\*|__|\*|_)$/, "").trimEnd();
++    } else if (TRAILING_QUOTE_RE.test(t)) {
++      t = t.slice(0, -1).trimEnd();
++    } else {
++      return false;
++    }
++  }
++}
++
++// 表格分隔行（--- | ---、|---|---|、| :---: | ---: |）：每格都是 :?-+:? 。
++function isTableDelimiterRow(s) {
++  const cells = s.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
++  return cells.length >= 1 && cells.every((c) => /^:?-+:?$/.test(c));
++}
++
++// 扫描译文，返回缺句末标点的中文正文行 [{ line, text }]（line 从 1 起，text = 去掉首尾空白的原行）。
++// 不计入：YAML frontmatter（开头 --- 且前 100 行内有闭合 ---）、fenced 代码块（含围栏行）、跨行 HTML 注释、
++// 缩进 4 空格或 Tab 的行、去引用标记后的结构行（含 setext 标题与无前导竖线的表格行）、
++// 去掉行内代码与链接 URL 后不含汉字的行、以逗号/顿号收尾的跨行中间行、行尾是占位符或标签的行。
++function findUnterminatedLines(text) {
++  const lines = String(text == null ? "" : text).replace(/^\uFEFF/, "").split(/\r?\n/);
++  const found = [];
++  let i = 0;
++  if (lines[0] !== undefined && lines[0].trim() === "---") {
++    // 只有前 100 行内有闭合 --- 才算 frontmatter；否则开头的 --- 是普通分隔线——
++    // 不设这道门，一个没闭合的 --- 就能让全文静默豁免。
++    const close = lines.slice(1, 100).findIndex((l) => l.trim() === "---");
++    if (close !== -1) i = close + 2; // 跳过 frontmatter 正文与闭合行
++  }
++  let fence = null; // { char, len }：当前围栏
++  let inComment = false; // 跨行 HTML 注释态（derive-bilingual 生成的披露注释就是这种形态）
++  let inTable = false; // 无前导竖线的表格态
++  for (; i < lines.length; i++) {
++    const raw = lines[i];
++    // 先去引用标记再判围栏与缩进：提示词类文章常把代码块放在引用块里（> ```）。
++    // 带着前缀判，围栏永远开不了，引用块里的代码行会被当成缺句末标点的正文。
++    const u = raw.replace(QUOTE_PREFIX_RE, "");
++    const f = FENCE_RE.exec(u);
++    if (fence) {
++      // 围栏内的行不论有没有 > 前缀都跳过；闭围栏不带 > 也要能闭合
++      if (f && f[1][0] === fence.char && f[1].length >= fence.len && f[2].trim() === "") fence = null;
++      continue;
++    }
++    if (inComment) {
++      if (u.includes("-->")) inComment = false;
++      continue;
++    }
++    if (f) {
++      fence = { char: f[1][0], len: f[1].length };
++      continue;
++    }
++    if (INDENTED_CODE_RE.test(u)) continue;
++    if (COMMENT_OPEN_RE.test(u)) {
++      // 单行即闭合的注释整行跳过；没闭合的进入注释态，直到出现 --> 的行
++      const open = u.indexOf("<!--");
++      if (u.indexOf("-->", open + 4) === -1) inComment = true;
++      continue;
++    }
++    const next = lines[i + 1];
++    const nextU = next === undefined ? "" : next.replace(QUOTE_PREFIX_RE, "").trim();
++    if (inTable) {
++      if (u.trim() === "" || !u.includes("|")) inTable = false; // 表格到空行或不含 | 的行为止，该行按普通行处理
++      else continue;
++    } else if (u.includes("|") && isTableDelimiterRow(nextU)) {
++      inTable = true; // 表头
++      continue;
++    }
++    if (SETEXT_UNDERLINE_RE.test(nextU)) continue; // 下一行是下划线：本行是 setext 标题
++    const s = u.trim();
++    if (s === "" || isStructuralLine(s, QUOTE_PREFIX_RE.test(raw)) || !containsHan(s)) continue;
++    if (!endsWithTag(s) && !endsWithTerminalPunct(s)) found.push({ line: i + 1, text: raw.trim() });
++  }
++  return found;
++}
++
+ // ---------- 主校验 ----------
+ 
+ function verify(originalText, translatedText, opts = {}) {
+   const keepList = opts.keepList || null;
+   const maxAnnotations = opts.maxAnnotations != null ? opts.maxAnnotations : 10;
++  // 非整数/负数回落默认：防 --max-unterminated 传错把一道硬判静默关掉
++  const maxUnterminated = Number.isInteger(opts.maxUnterminated) && opts.maxUnterminated >= 0 ? opts.maxUnterminated : DEFAULT_MAX_UNTERMINATED;
+   const fails = []; // {check, message, detail}
+   const warns = [];
+ 
+@@ -227,7 +392,34 @@ function verify(originalText, translatedText, opts = {}) {
+     warns.push(`（英文）括注数偏高：${annCount}/${maxAnnotations}，接近阈值`);
+   }
+ 
+-  return { passed: fails.length === 0, fails, warns, stats: { annotationCount: annCount, maxAnnotations } };
++  // 7. 中文正文行句末标点
++  //    超阈值 = 照搬原文无句号行文的系统性缺失信号 → FAIL；阈值内可能是零星的短行、图注
++  //    （机械层分不清"合法省略"与"漏句号"）→ 只 WARN 交人工确认。
++  const unterminated = findUnterminatedLines(translatedText);
++  if (unterminated.length > maxUnterminated) {
++    const shown = unterminated.slice(0, TERMINAL_PREVIEW_LINES);
++    fails.push({
++      check: "terminal-punct",
++      message:
++        `中文正文行缺句末标点 ${unterminated.length} 行 > 阈值 ${maxUnterminated}（疑似照搬原文无句号的系统性缺失）：` +
++        shown.map((u) => `L${u.line}「${preview(u.text)}」`).join("；") +
++        (unterminated.length > shown.length ? ` …（其余 ${unterminated.length - shown.length} 行见 --json 的 detail）` : "") +
++        "（--max-unterminated 可调阈值）",
++      detail: unterminated.map((u) => ({ line: u.line, text: preview(u.text) })),
++    });
++  } else if (unterminated.length > 0) {
++    warns.push(
++      `中文正文行缺句末标点 ${unterminated.length} 行（≤ 阈值 ${maxUnterminated}）：可能是零星的短行或图注，请人工确认：` +
++        unterminated.map((u) => `L${u.line}`).join("、")
++    );
++  }
++
++  return {
++    passed: fails.length === 0,
++    fails,
++    warns,
++    stats: { annotationCount: annCount, maxAnnotations, unterminatedCount: unterminated.length, maxUnterminated },
++  };
+ }
+ 
+ function preview(s) {
+@@ -276,11 +468,12 @@ function appendResultLog(translatedPath, record) {
+ 
+ function parseArgs(argv) {
+   const pos = [];
+-  const opts = { keepListPath: null, maxAnnotations: null, json: false };
++  const opts = { keepListPath: null, maxAnnotations: null, maxUnterminated: null, json: false };
+   for (let i = 0; i < argv.length; i++) {
+     const a = argv[i];
+     if (a === "--keep-list") opts.keepListPath = argv[++i];
+     else if (a === "--max-annotations") opts.maxAnnotations = parseInt(argv[++i], 10);
++    else if (a === "--max-unterminated") opts.maxUnterminated = parseInt(argv[++i], 10);
+     else if (a === "--json") opts.json = true;
+     else if (a === "-h" || a === "--help") opts.help = true;
+     else pos.push(a);
+@@ -292,7 +485,7 @@ function printHelp() {
+   console.log(`verify-mechanical.js — 翻译后机械校验
+ 
+ 用法:
+-  node verify-mechanical.js <original.md> <translated.md> [--keep-list <path>] [--max-annotations N] [--json]
++  node verify-mechanical.js <original.md> <translated.md> [--keep-list <path>] [--max-annotations N] [--max-unterminated N] [--json]
+ 
+ 校验项（FAIL 退出码 1）:
+   1. 代码块 / 行内代码：原文 ⊆ 译文（抓遗漏与误改）
+@@ -301,6 +494,7 @@ function printHelp() {
+   4. keep-list：原文出现的条目须原样保留英文
+   5. «» 标记残留 = 0
+   6. （英文）注释密度超阈值 → 仅 WARN（含金句原文/引用/专名括注时正常；过注硬判留给语义层）
++  7. 中文正文行句末标点：缺句末标点的正文行 > 阈值（默认 2，--max-unterminated）→ FAIL（拦照搬原文无句号行文的系统性缺失）；阈值内 → 仅 WARN（零星短行/图注可能合法，请人工确认）
+ 
+ 退出码: 0 = 通过, 1 = 打回重做`);
+ }
+@@ -328,7 +522,11 @@ function runCli(args) {
+       process.exit(1);
+     }
+   }
+-  const result = verify(originalText, translatedText, { keepList, maxAnnotations: opts.maxAnnotations });
++  const result = verify(originalText, translatedText, {
++    keepList,
++    maxAnnotations: opts.maxAnnotations,
++    maxUnterminated: opts.maxUnterminated,
++  });
+   appendResultLog(pos[1], {
+     time: new Date().toISOString(),
+     original: path.basename(pos[0]),
+@@ -367,6 +565,7 @@ module.exports = {
+   subsetDiff,
+   loadKeepList,
+   checkKeepList,
++  findUnterminatedLines,
+   verify,
+   runCli,
+ };
+diff --git a/yiyue31-xl-translator/SKILL.md b/yiyue31-xl-translator/SKILL.md
+index ee329dc..62397de 100644
+--- a/yiyue31-xl-translator/SKILL.md
++++ b/yiyue31-xl-translator/SKILL.md
+@@ -26,7 +26,7 @@ author: Yiyue31
+ 
+ ## 工作流程
+ 
+-> 执行者：`[脚本]` 确定性、零信任；`[subagent]` 独立调用（**严格串行**，一次一个等返回）；`[主]` 主 agent 编排与轻活。
++> 执行者：`[脚本]` 确定性、零信任；`[subagent]` 独立调用（**同阶段可 2-3 个并行**——用户 2026-10-28 指令：本机除编程任务外均可 2-3 并行，内存吃紧回退串行；统稿/冷读/终检仍单发）；`[主]` 主 agent 编排与轻活。
+ 
+ ### Step 0 发起与预检 `[主+脚本]`
+ - 取文→markdown 化→落 `original-<title>.md`（**落盘即归一 LF**——sha 按落盘字节算，防 CRLF 假错死锁）。brief 缺省（技术读者/意译/中等注释密度/发布用途/**标题双语锚开**/**双语对照关**）直接落盘**不问用户**；可得时附可选行 `来源:`/`作者:`（终检元信息头字段源）。
+@@ -112,7 +112,7 @@ author: Yiyue31
+ - **会话预算与派发守卫（S3①②）**：每会话 N 单元干净退出（N=保险丝兜底，水位为主信号；单元=一次 subagent 调用 ~11/chunk）；dispatch 前置守卫——RAM 可用 <500MB 拒派发收尾退出（exit 4，GUARD_RAM_MB 可注入测试）、剩余上下文水位 <20% 干净退出（exit 0）再生交接卡；剩余上下文百分比由主 agent 每轮派发前按已处理单元×实测成本估算、经 GUARD_CTX_PCT 注入（代理计数=events dispatchedSinceSessionEnd，缺省 WARN 放行）；守卫/水位/预算收尾均落 session-end 事件（R14 跨会话复位）。
+ - **subagent 回传纪律**：仅回传 落盘路径 + 一行结论 + FAIL 项计数，报告/产物全文只落盘——保主上下文 O(1)。
+ - **PENDING-USER 挂起态**：`pending.md` 存在即挂起；处理后自动续跑——零介入唯一合法例外；待决终态一律走此门（不带病交付）。菜单：①继续（换模型/调参并记录）②手修后说"继续翻译"（按新 sha 重审）③终止。
+-- **并发参数** `--concurrency N` 默认 1；仅限"尴尬并行"阶段（翻译/裁定/校验/审校）；统稿/冷读/终检永远单发；**禁止自动上调**。
++- **并发纪律**（用户 2026-10-28 指令，本地调度规则）：主 agent 同阶段派发可 **2-3 个 subagent 并行**（本机除编程任务外均适用；编程/测试任务仍串行）；仅限"尴尬并行"阶段（翻译/裁定/校验/审校/探针）；统稿/冷读/终检永远单发；RAM 可用 <500MB 或 OOM 迹象时回退串行。`--concurrency N` 脚本参数维持默认 1、**禁止自动上调**（并行由主 agent 派发层实现，不经脚本参数）。
+ - **原文变更 re-keying**：chunk 按内容 sha 匹配保留成果（非序号）；原文 sha 变更 → 仅内容 sha 变更的 chunk 作废重翻，下游仅 **N+1 邻 chunk** handoff②/串行增强段重生成，全局阶段（merge/统稿/冷读/终检）作废重走。
+ - **交付后**：交付物 sha 已锚入 REPORT，再入不符 = 用户手改 → 询问"保留手修 or 重新交付"（手修永不覆盖）。**术语统一轻命令**：glossary 更新 → 全稿机械替换（逐条 diff 落盘）→ 受影响 chunk 重跑 Step 5 → final-gate 重入（不重翻译）。
+ 
+diff --git a/yiyue31-xl-translator/docs/WORKLOG.md b/yiyue31-xl-translator/docs/WORKLOG.md
+index 547739d..fa9f997 100644
+--- a/yiyue31-xl-translator/docs/WORKLOG.md
++++ b/yiyue31-xl-translator/docs/WORKLOG.md
+@@ -36,3 +36,35 @@
+ - commit: f19c075（S1 批次首提交）
+ - 评估: Evaluator 核销 43/43 合格 → G1 五角色 5/5 有条件通过 → v1.1 处置完毕 → **用户批复（2026-10-16）§13 全部清单生效**（含 P1 熔断双计量 90/120/3.5 窗、错峰 runbook 前移两项计划变更，已落执行计划 v1.5）
+ - 遗留: ①冷读重跑补计——**已闭环**（Planner 采纳，落执行计划 v1.3）；②防造假上限 120 与 SKILL.md ≤16KB 软目标——**已随批复确认**（§13 生效）
++
++- 批次: P1（State-of-AI-Report-2026 实战验证）｜日期: 2026-10-18｜会话: P1 执行会话
++- 改动: 无 skill 文件改动（纯运行观测条目）。
++- **[窗#1] 2026-10-18 ~07:02 → 13:51（429 中断）| 有效派发: review 65 + fixer 2 | 中断点: chunk-01 fix-round 2 复欠队列 1/32 完成（acc s6 PASS），unit-002（acc s14）派发中被 429 终止（无报告落盘，sha 失配自愈回队）| 恢复路径: A（CronCreate 17:08 入队"继续翻译 State-of-AI-Report-2026"，session-only）**
++- 窗内大事记: import-draft（受 12/归档 2/隔离 13）→ probe soai-r2（4/4 命中）→ 13/13 verify PASS → chunk-01 首审四维（2 PASS/2 FAIL 31 项）→ 用户检查点确认继承路线 → 早期样张否决权行使完毕 → fix r1（修 30/不采纳 1）→ delta 56 单元（PASS 44/FAIL 12）→ fix r2（修 12/不采纳 3）→ verify PASS → R2 复欠 32 单元物化。事故: sec 格式错→伪物化 100→熔断计数污染 108（真实 65，已披露+R1 三条）→ 用户批复熔断基线 250/300（执行计划 v1.14）。
++- 熔断观测: 真实 review 派发 65/250｜状态机口径 108（含污染 100，披露）｜窗 1/3.5。
++- 遗留: R2 复欠 31 单元待派（映射 staging/.delta-map-r2.json 在位，status.mjs 可重推导）；chunk-02..13 首审 48 单元未启。
++
++- **[窗#2] 2026-10-18 ~20:15 → 20:59（429 中断）| 有效派发: review 7 + fixer 1（chunk-02 首审 4 + fixer r1 1 + delta 3 派发被 429 全灭无报告）| 中断点: chunk-02 fix-r1 复欠 40 单元刚启（0/40 完成）| 恢复路径: C（用户指令"完成handoff文档"——新会话交接续跑；cron 路径 A 已证不可靠：17:09 预约未触发，等待 3h 无进展）**
++- 窗内大事记: 手动复工（20:15）→ 用户全局指令：除测试外所有任务并行 2~3 subagent（写入 ~/.claude/CLAUDE.md + memory，v1.15 落档）→ R2 复欠 32/32 全 PASS **chunk-01 完成（1/13）** → chunk-02 首审（acc PASS 0/tra FAIL 10/tone PASS 0/rea FAIL 1）→ fixer r1（修 19/不采纳 1）→ verify PASS → 复欠 40 单元物化、3 发全灭于 429。
++- 熔断观测: 真实 review 派发 106（有效）/109（含灭失）｜窗 2/3.5｜修复环：chunk-01 完成（用 2 轮）、chunk-02 r1 已用。
++- **[窗#3] 2026-10-19 06:45 → 07:13（429 中断）| 有效派发: review 43 + fixer 0（chunk-02 复欠 40 单元全部完成 + fixer r2 首发被灭无落盘）| 中断点: fixer r2 待重发 | 恢复路径: B（用户"继续任务"，10:35 重发）**
++- **[窗#4] 2026-10-19 10:35 →（进行中）| 已派发: fixer 1 + review 8（chunk-02 r2 复欠 8/8 全 PASS，chunk-02 完成 2/13）| 熔断复批落档 v1.16：700/700/8 窗 + fixer 只修 FAIL**。
++- **[窗#4收口] 2026-10-19 10:35 → 11:46（429 中断，重置 14:43）| 有效派发: review 20 + fixer 2（chunk-03 首审4+fixer1+delta12 全 PASS【chunk-03 完成 3/13】；chunk-04 首审4+fixer1；chunk-04 delta 3 发被灭无落盘）| 恢复路径: B（用户"继续任务"，19:09 复工）**。观测点复核（v1.14④）：密度 92→52→16 锐降（v1.16 只修 FAIL 生效），剩余投影 160-300 单元，全程 328-468 < 700 ✓ 无需复批。
++- **[窗#5] 2026-10-19 19:09 → 20:25（429 中断，重置 10-20 00:44）| 有效派发: review 32 + fixer 1（chunk-04 r2 收口 4 单元全 PASS【chunk-04 完成 4/13】；chunk-05 首审 4 + fixer 1 + 复欠 32/37 完成，rea s8 派发被灭）| 恢复路径: B（用户"继续任务"，10-20 06:01 复工）**。
++- **[窗#6] 2026-10-20 06:01 → 06:38（429 中断，重置 11:01）| 有效派发: review 16 + fixer 1（chunk-05 r2 复欠 12 + r3 fixer + r3 复欠 5 全 PASS【chunk-05 完成 5/13】；chunk-06 首审 3/4 完成，readability 派发被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#7] 2026-10-20 12:25 → 13:03（429 中断，重置 17:23）| 有效派发: review 17 + fixer 1（chunk-06 复欠 16 全 PASS【chunk-06 完成 6/13】；chunk-07 首审 4 + fixer 1；chunk-07 复欠 3 发被灭）| 恢复路径: B（用户"继续任务"）——注意：复工即进入窗#8（v1.16 批复上限），用尽须复批**。
++- **[窗#8] 2026-10-20 19:40 → 20:11（429 中断，重置 22:33）| 有效派发: review 23（chunk-07 复欠 23/32 完成：acc 8/8 全过、tra 8/8〔s2 FAIL 1 轻度记账〕、tone 8/8 全过；rea 2 发被灭）| 窗数 8/8 触顶——按 v1.16 须复批后才能续**。
++- **[窗#9] 2026-10-20 23:37 → 10-21 00:19（429 中断，重置 04:37）| 有效派发: review 23 + fixer 1（chunk-07 r2 复欠 4 全 PASS【chunk-07 完成 7/13】；chunk-08 首审 4 + fixer 1 + 复欠 4/20 完成〔acc 4 + tra s3〕，3 发被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#10] 2026-10-21 06:21 → 12:43（429 中断，重置 16:29）| 有效派发: review 19 + fixer 1×2（chunk-08 r2 复欠 4 全 PASS【chunk-08 完成 8/13】；chunk-09 fixer r1+verify-reject 补修 + 复欠 19/32 完成，3 发被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#11] 2026-10-21 19:10 → 19:40（429 中断，重置 21:32）| 有效派发: review 15 + fixer 1（chunk-09 复欠 32 全完成 + fixer r2 + r2 复欠 4 全 PASS【chunk-09 完成 9/13】；chunk-10 首审 2/4 完成〔tone PASS、tra FAIL 8〕，acc/rea 被灭）| 恢复路径: B（用户"继续任务"）**。观测点复核：累计真实 review ≈425/700，剩余 4 chunk+收尾投影 520-590 ✓ 预算内。
++- **[窗#12] 2026-10-21 22:57 → 23:34（429 中断，重置 10-22 03:57）| 有效派发: review 12 + fixer 1×2（chunk-10 首审 4 维齐 + fixer r1 + verify-reject 补修；复欠 14/28 完成，3 发被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#13] 2026-10-22 05:30 → 05:50（429 中断，重置 10:30）| 有效派发: review 16 + fixer 1（chunk-10 复欠 28 全完成 + fixer r2 + r2 复欠 4 全 PASS【chunk-10 完成 10/13】；chunk-11 首审 1/4〔tone PASS〕，acc/tra/rea 被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#14] 2026-10-22 10:31 → 11:20（429 中断，重置 15:31）| 有效派发: review 18 + fixer 1×2（chunk-11 首审 4 维齐〔acc/tone/rea PASS、tra FAIL 8〕+ fixer r1 + verify-reject 补修；复欠 14/28 完成〔acc 7/7 全过、tra 7/7 完成〕，3 发被灭）| 恢复路径: B（用户"继续任务"）——窗 14/14 已越 v1.17 工作假设线，按惯例顺延+披露**。
++- **[窗#15] 2026-10-22 18:14 → 18:42（429 中断，重置 20:55）| 有效派发: review 16 + fixer 1（chunk-11 复欠 28 全完成 + fixer r2 + r2 复欠 4 全 PASS【chunk-11 完成 11/13】；chunk-12 首审 3 发被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#16] 2026-10-22 23:51 → 10-23 00:23（429 中断，重置 04:50）| 有效派发: review 12 + fixer 1（chunk-12 首审 4 维齐〔tone/rea PASS、acc FAIL 2、tra FAIL 4〕+ fixer r1〔修 4 不采纳 2 标题类〕+ 复欠 10/16 完成〔acc 4/4、tra 4/4、tone 4/4 全过〕，rea 2 发被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#17] 2026-10-23 05:31 → 06:01（429 中断，重置 10:31）| 有效派发: review 19 + fixer 1（chunk-12 复欠 16 全 PASS【chunk-12 完成 12/13】；chunk-13 首审 4 维齐〔acc/tone PASS、tra FAIL 4、rea FAIL 1〕+ fixer r1 + 复欠 8/16 完成〔acc 4/4、tra 4/4 全过〕，tone 3 发被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#18] 2026-10-23 10:57 → 11:42（429 中断，重置 15:56）| 有效派发: review 0 + 统稿/冷读 3（收尾链：merge 13/13 + 统稿轮 1 三段式〔扫描→决策→终裁零改动，决策落盘 §三十一〕+ 冷读 1 号第 1 段完成〔6 发现：3 源侧截断镜像+2 空格笔误+context 译名分裂〕，第 2 段被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#19] 2026-10-23 16:19 → 16:47（429 中断，重置 21:19）| 有效派发: 冷读 3 段（1 号第 2/3/4 段完成——全程 4 段+收尾专读收口：错误 0/文风 5/源截断家族登记，建议放行；2 号第 1 段被灭）| 恢复路径: B（用户"继续任务"）**。
++- **[窗#20] 2026-10-23 21:39 → 22:42（429 中断，重置 10-24 02:39）| 有效派发: 6（冷读 2 号第 3/4 段完成〔全稿：错误 0/文风 4，建议放行〕+ 统稿轮 2 定点修〔4/5 落地+1 no-op 重裁登记〕+ verify×3 + re-merge + 冻结窗补审 6/16 完成〔c2s5 4/4 全 PASS、c4s2 acc PASS、c4s2 tra/tone 被灭〕）| 恢复路径: B（用户"继续任务"）**。staging 未随冻结窗重物化（旧批次残留），审校者已按 sha 锚从 chunk 文件切片自适应——gate 只读报告头 sha，无碍。
++- **[窗#21] 2026-10-24 03:43 → 09:07（429 中断，重置 13:45）| 有效派发: 16（冷读/统稿终检链：final-gate round-1 FAIL 27 项诊断 + 冷读覆盖行机器重生成〔手抄 sha 少 1 位致 chunk 08 拒配〕+ pm-review 合规表补四维 + 修复批 7 项〔A 类 4 括注/台账 + B 类 5 条 R23 金句括注兑现〕+ chunk-02 s3 过删补正〔MoE router replay 源内容恢复行内〕+ 6 undersize 报告重做 + 1 c4 补报〔ai-tone c01-s25——02:06 重锚自愈事件无报告〕；fw2 delta 3 发被灭）| 恢复路径: B（用户"继续任务"）**。R23 括注实落 s16（fixer 报 s15 有偏，s15 未变仍锚定）——fw2 终版 7 节×4=28。
++- **[窗#22] 2026-10-24 14:11 → 14:34（429 中断，重置 19:11）| 有效派发: 12（fw2 delta 12/28：c02-s3 ✓4/4、c07-s6 ✓4/4、c10-s16 首锚 4/4——acc/rea 各 1 FAIL〔R23 引号字形〕→ 引号外科修复 + verify PASS + re-merge 13/13 + merged-sha 09de0dcf24ee；终锚 3 发被灭。R23 复演仅 chunk-10 FAIL 其余 OK；16 份 c11/c12 旧报告锚 stale 待重锚）| 恢复路径: B（用户"继续任务"）**。R23 括注字形教训：fixer 首次未按 special-phrases 锁定字面（直/弯引号方向）——R23 候选登记。
