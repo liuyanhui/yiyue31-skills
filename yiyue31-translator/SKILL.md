@@ -1,7 +1,7 @@
 ---
 name: yiyue31-translator
 description: 当用户要求翻译英文内容（小文章 ≤40KB）时启用。触发词：翻译、translate、改成中文、要双语对照、双语对照。输入形式：URL、文件路径、粘贴内容。超过 40KB 的大文档请用 yiyue31-xl-translator（说「翻译大文档」）。
-version: 3.0.5
+version: 3.0.6
 author: Yiyue31
 ---
 
@@ -120,7 +120,7 @@ author: Yiyue31
 node {skill-dir}/scripts/verify-mechanical.js "{title}/translation/original-{title}.md" "{title}/translation/translated-draft.md" --keep-list "{title}/translation/keep-list-{title}.json"
 ```
 
-**脚本不过即打回重做，不得进入 Step 5+ 质检。** 硬判校验项（不过即打回）：代码块/行内代码原文⊆译文（抓遗漏与误改）、内联 SVG 字节一致、URL 原样、keep-list 条目未被改写、`«»` 残留 = 0。`（英文）` 括注密度超阈值仅 **WARN**——该计数无法区分金句原文/引用/专名括注与词级 spam，过注与否的硬判留给 Step 6 翻译腔语义检查（"括号英文堆砌"规则）。退出码 0 = 通过，1 = 打回。每次运行的结果自动追加落盘到 `verify-results.json`（translation 根目录——工作稿与原文同在根目录，落盘链路天然命中；供 Step 11 终检交叉核验）。**审阅修复改动译文后，重跑本关卡**（终检按最新落盘记录判闭环）。详见 `scripts/verify-mechanical.js` 顶部说明。
+**脚本不过即打回重做，不得进入 Step 5+ 质检。** 硬判校验项（不过即打回）：代码块/行内代码原文⊆译文（抓遗漏与误改）、内联 SVG 字节一致、URL 原样、keep-list 条目未被改写、`«»` 残留 = 0、中文正文行句末标点（缺句末标点的正文行**超过阈值即打回**〔默认 2，`--max-unterminated` 可调〕——拦"照搬原文无句号行文"的系统性缺失；**阈值内仅 WARN**——零星的短行、图注可能合法无句号，机械层分不清，交人工确认）。`（英文）` 括注密度超阈值仅 **WARN**——该计数无法区分金句原文/引用/专名括注与词级 spam，过注与否的硬判留给 Step 6 翻译腔语义检查（"括号英文堆砌"规则）。退出码 0 = 通过，1 = 打回。每次运行的结果自动追加落盘到 `verify-results.json`（translation 根目录——工作稿与原文同在根目录，落盘链路天然命中；供 Step 11 终检交叉核验）。**审阅修复改动译文后，重跑本关卡**（终检按最新落盘记录判闭环）。详见 `scripts/verify-mechanical.js` 顶部说明。
 
 ### 审校循环（Step 5–7：准确性 / 翻译腔 / AI 味）
 
@@ -187,7 +187,7 @@ PM（执行本 skill 的主 agent）亲自验收最终产物。这是修"PM 转�
 node {skill-dir}/scripts/verify-pipeline.js "{title}/translation"
 ```
 
-脚本从文件系统事实核验过程真实性（完备性矩阵 / 模板占位符 / 跨维度查重 / 尺寸下限 / 批量写入签名 / 时序 / 机械校验落盘与重跑，各检查去留见脚本顶部说明），产出 `verify-pipeline-report.md` + `verify-report.json`（终检报告——与 Step 4.6 的机械校验流水 `verify-results.json` 是两个文件：前者终检产出、后者逐次校验追加）。终检还会**以当前工作稿 × 原文重跑一遍机械校验**（不信明文流水记录）——改稿后未重跑 Step 4.6 会被此处抓回。**FAIL = 不得交付**——终检不过说明存在未披露的步骤缺失或伪造签名，先按报告定位问题打回对应步骤。机械校验的注释密度 WARN → 列为下方人工通读候选。
+脚本从文件系统事实核验过程真实性（完备性矩阵 / 模板占位符 / 跨维度查重 / 尺寸下限 / 批量写入签名 / 时序 / 机械校验落盘与重跑，各检查去留见脚本顶部说明），产出 `verify-pipeline-report.md` + `verify-report.json`（终检报告——与 Step 4.6 的机械校验流水 `verify-results.json` 是两个文件：前者终检产出、后者逐次校验追加）。终检还会**以当前工作稿 × 原文重跑一遍机械校验**（不信明文流水记录）——改稿后未重跑 Step 4.6 会被此处抓回。**FAIL = 不得交付**——终检不过说明存在未披露的步骤缺失或伪造签名，先按报告定位问题打回对应步骤。机械校验的注释密度 WARN、句末标点 WARN（阈值内的零星缺句号行，可能是合法的短行/图注）→ 列为下方人工通读候选。
 
 **② 风险定向抽样通读**：PM 以读者视角**通读 ≥2 个章节（短文可全文）+ 密度 WARN 触发段**。判断范围：clutter 消除、流畅、顺眼可见的明显错（错数字/明显误译）。**不系统重校每个数据点**——那是 Step 5 的活。
 
