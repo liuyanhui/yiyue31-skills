@@ -1,5 +1,5 @@
 // termbase.mjs — xl-translator 术语一致性的地基模块（术语表 / 裁定台账 / 精选表解析 + 形态归一 + sha 锚 / 原子写
-//                + 术语候选提取 / 候选件渲染）
+//                + 术语候选提取 / 候选件渲染 + 登记表读取 / 覆盖判定）
 //
 // 依赖纪律（D1 / S1）：import 只允许 node:fs、node:path、node:crypto、node:url、./cli-guard.mjs。
 // 为什么：handoff.mjs 已 import status.mjs，本模块若反向 import status / handoff / verify-mech /
@@ -10,7 +10,9 @@
 // 不变；parseGlossary 只在表头识别上变（字面比对 → 结构化识别，S2）。
 //
 // 确定性：产物无时间戳（sha 锚是内容派生），同输入重跑字节相同（M5 同款纪律）。
-// CLI：node termbase.mjs <workdir> --verb candidates [--json]（S7；文末）；被 import 时零副作用。
+// CLI：node termbase.mjs <workdir> --verb candidates [--json]
+//      node termbase.mjs <workdir> --verb coverage [--min-freq N] [--json]（S7；文末）；被 import 时零副作用。
+// 生成与判定分开（D3）：candidates 写盘，coverage 只读、零副作用。
 
 import fs from "node:fs";
 import path from "node:path";
@@ -244,9 +246,143 @@ export function renderCandidates(candidates, { originalSha, chunkCount } = {}) {
   return [...head, ...rows, ""].join("\n");
 }
 
+// ---------- 登记表读取与落位判定（术语一致性批 A；S5 / S6 / S7 的 coverage 部分） ----------
+//
+// 为什么：长文里同一个专名的译法会漂——频次达门槛的每个候选都必须被评审者"落位"到某处（glossary 行 /
+// keep-list 三列表 / 带理由的 ignored / scoped），没落位的逐条列出、关卡不放行，评审者补登记后重跑。
+// 零信任：候选一律从原文重推导，不读落盘候选件下结论——候选件被删行、改频次、塞假候选都改不了判定。
+
+// keep-list 登记表：loadKeepList（verify-mech.mjs:162-182）的四键之上多读一个可选键 ignored。
+// 为什么自己读原始 JSON 而不调 loadKeepList：它只保留 keep / properNouns / abbreviations / scoped 四个键，
+// 新加的 ignored 会被丢掉；本模块也不得 import verify-mech（D1）。前四键的取值与它逐式相同，所以返回值
+// 可以直接当 keepList 传给 verify()。
+// p 为空 → null（同 loadKeepList）；读盘 / 解析失败抛 Error，文案同 loadKeepList。
+// ignored 缺省 []；元素缺 term 或 term 为空白的丢弃（非对象元素视同缺 term）。
+export function loadRegistry(p) {
+  if (!p) return null;
+  let raw;
+  try {
+    raw = fs.readFileSync(p, "utf-8");
+  } catch (e) {
+    throw new Error(`keep-list 文件读取失败（${p}）：${e.message}`);
+  }
+  let json;
+  try {
+    json = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`keep-list JSON 解析失败（${p}）：${e.message}`);
+  }
+  return {
+    keep: Array.isArray(json.keep) ? json.keep : [],
+    properNouns: Array.isArray(json.properNouns) ? json.properNouns : [],
+    abbreviations: Array.isArray(json.abbreviations) ? json.abbreviations : [],
+    scoped: json.scoped && typeof json.scoped === "object" ? json.scoped : {},
+    ignored: Array.isArray(json.ignored)
+      ? json.ignored.filter((e) => e != null && typeof e === "object" && String(e.term ?? "").trim() !== "")
+      : [],
+  };
+}
+
+const lower = (s) => String(s ?? "").toLowerCase();
+const hasAsciiLetter = (s) => /[A-Za-z]/.test(s);
+
+// 落位判定（S6；纯函数）。candidates 是 extractTermCandidates 的结果（或任一 [{ term, count, firstNn, kind }]），
+// glossary 是 parseGlossary 的结果，registry 是 loadRegistry 的结果或 null（无 keep-list 文件 → 按空表）。
+// 只考察 count ≥ minFreq 的候选：examined = 这些候选的个数，resolved = 其中落位的个数。
+// 落位规则（逐条按 S6，**不做子串包含，两个方向都不做**——子串包含会造成假落位，让关卡形同虚设）：
+//   ① glossary：存在条目 g 使 enVariants(g.en) 含 term.toLowerCase()——单向：条目 agent 接得住候选 Agents，
+//      条目 Agents 接不住候选 agent（是否对称由标定 TC-A-04 量，不在此"顺手对称化"）；
+//   ② keep-list 三列表：有与 term 大小写不敏感相等的条目（整串相等，不 trim、不做单复数归一）；
+//   ③ ignored：term 大小写不敏感相等且 reason.trim() 非空（非字符串 reason 视同空）；
+//   ④ scoped：term 是 scoped 的键（原样查找，同 checkKeepList 的 scoped[t]）但不在三列表 → 落位并出 WARN——
+//      死键是登记表自身的事实，候选已由 glossary / ignored 落位时 WARN 照出；
+//   ⑤ 只有理由为空的 ignored 条目 → why = "ignored 理由为空"；其余 → why = "未落位"。
+// warns 是字符串数组，每条自带前缀词。考察范围：scoped 死条目、登记冲突只看入关候选；ignored 非候选看
+// 任何频次的候选；多源一译与候选无关。顺序确定：逐候选（码位序）的 scoped 死条目、登记冲突 →
+// ignored 非候选（登记表顺序）→ 多源一译（术语表顺序）。
+export function resolveCoverage(candidates, glossary, registry, { minFreq = 3 } = {}) {
+  const cands = Array.isArray(candidates) ? candidates : [];
+  const reg = registry ?? {};
+  const listKeys = new Set(
+    [reg.keep, reg.properNouns, reg.abbreviations].flatMap((l) => (Array.isArray(l) ? l : [])).map(lower)
+  );
+  const scoped = reg.scoped && typeof reg.scoped === "object" ? reg.scoped : {};
+  const ignored = (Array.isArray(reg.ignored) ? reg.ignored : [])
+    .map((e) => ({ term: String(e?.term ?? ""), reason: typeof e?.reason === "string" ? e.reason : "" }))
+    .filter((e) => e.term.trim() !== "");
+  const gEntries = (Array.isArray(glossary) ? glossary : [])
+    .filter((g) => g != null && typeof g.en === "string")
+    .map((g) => ({ g, variants: enVariants(g.en) }));
+  const candKeys = new Set(cands.map((c) => lower(c?.term)));
+
+  const unresolved = [];
+  const warns = [];
+  let examined = 0;
+  let resolved = 0;
+  for (const c of cands) {
+    if (!(c.count >= minFreq)) continue;
+    examined++;
+    const term = String(c.term);
+    const tl = term.toLowerCase();
+    const gHits = gEntries.filter((x) => x.variants.includes(tl)).map((x) => x.g);
+    const inLists = listKeys.has(tl);
+    const igHits = ignored.filter((e) => e.term.toLowerCase() === tl);
+    const scopedDead = Object.hasOwn(scoped, term) && !inLists;
+    // "存在"一条理由非空的 ignored 即落位；"只有"空理由条目才算「ignored 理由为空」
+    if (gHits.length || inLists || igHits.some((e) => e.reason.trim() !== "") || scopedDead) {
+      resolved++;
+    } else {
+      unresolved.push({ term, count: c.count, firstNn: c.firstNn, kind: c.kind, why: igHits.length ? "ignored 理由为空" : "未落位" });
+    }
+    if (scopedDead) {
+      warns.push(`scoped 死条目：${term}（scoped 的键不在 keep / properNouns / abbreviations 三列表里，chunk 限定不生效——补进三列表或删除该键）`);
+    }
+    if (inLists) {
+      // term 同时落位 keep-list 与 glossary，且 glossary 译名是纯中文（不含 ASCII 字母）——两处指令互相矛盾
+      for (const g of gHits) {
+        if (g.zh && !hasAsciiLetter(g.zh)) warns.push(`登记冲突：${term}（keep-list 要求保留原文，glossary 译作「${g.zh}」）`);
+      }
+    }
+  }
+  for (const e of ignored) {
+    if (!candKeys.has(e.term.toLowerCase())) warns.push(`ignored 非候选：${e.term}`);
+  }
+  // 多源一译：术语表自身的性质，与候选无关——两个不同英文条目的主译名相同且不含 ASCII 字母
+  const byZh = new Map();
+  for (const { g } of gEntries) {
+    if (!g.zh || hasAsciiLetter(g.zh)) continue;
+    const ens = byZh.get(g.zh) ?? new Set();
+    ens.add(g.en);
+    byZh.set(g.zh, ens);
+  }
+  for (const [zh, ens] of byZh) {
+    if (ens.size >= 2) warns.push(`多源一译：「${zh}」← ${[...ens].join("、")}`);
+  }
+  return { unresolved, warns, examined, resolved };
+}
+
+// 落盘候选件与重推导不一致时的提示（S8 文案逐字）
+const CANDIDATES_STALE_WARN = "候选件与重推导不一致——判以重推导为准，建议重跑 termbase.mjs --verb candidates";
+
+// 覆盖判定的编排：读盘之后的输入 → 判定结果。CLI 与终检（TC-A-05）共用这一条路径——终检手里只有 inv
+// （工作目录清单），要在不调 CLI 的情况下走同一判定。纯函数：不读盘、不写盘。
+//   chunks：[{ nn, text }]（chunk 原文；候选从这里重推导，S3）
+//   glossary：parseGlossary 的结果（缺术语表 → null / []）；registry：loadRegistry 的结果或 null
+//   candidatesOnDisk：落盘候选件全文；null（文件不存在）→ 不比对。非 null 时须同时给 originalSha 与
+//   chunkCount（candidates 动词写盘时的同参数）——不一致只追加一条 warns，不影响判定。
+export function judgeCoverage(chunks, glossary, registry, { minFreq = 3, candidatesOnDisk = null, originalSha, chunkCount } = {}) {
+  const { candidates } = extractTermCandidates(Array.isArray(chunks) ? chunks : []);
+  const r = resolveCoverage(candidates, glossary, registry, { minFreq });
+  if (candidatesOnDisk != null && candidatesOnDisk !== renderCandidates(candidates, { originalSha, chunkCount })) {
+    r.warns.push(CANDIDATES_STALE_WARN);
+  }
+  return { unresolved: r.unresolved, warns: r.warns, examined: r.examined, resolved: r.resolved, minFreq };
+}
+
 // ---------- CLI（S7） ----------
 //
 // node termbase.mjs <workdir> --verb candidates [--json]
+// node termbase.mjs <workdir> --verb coverage [--min-freq N] [--json]
 // 目录自读，不经 scanWorkdir（D1：不得 import status.mjs）。
 
 // 工作目录自读：original-<title>.md 定 title 与源锚；chunks/ 下文件名匹配 chunk-(\d{2,3})X?- 的按 NN 排序
@@ -281,12 +417,61 @@ function runCandidates(dir) {
   return { exitCode: 0, candidates, outPath, chunkCount: w.chunks.length };
 }
 
+// coverage 动词的读盘部分（判定之前的全部读；之后交给 judgeCoverage）。只读——不建目录、不写 .tmp。
+// glossary-<title>.md 与 keep-list-<title>.json 缺失 → 按空表（术语表 []、登记表 null），不抛错；
+// 落盘候选件 termbase/candidates-<title>.md 缺失 → 不比对、不出提示。
+function readCoverageInputs(dir, title) {
+  const readOrNull = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : null);
+  const keepListFile = path.join(dir, `keep-list-${title}.json`);
+  const registry = fs.existsSync(keepListFile) ? loadRegistry(keepListFile) : null; // 先解析登记表；失败抛出 → exit 2
+  return {
+    registry,
+    glossary: parseGlossary(readOrNull(path.join(dir, `glossary-${title}.md`))),
+    candidatesOnDisk: readOrNull(path.join(dir, "termbase", `candidates-${title}.md`)),
+  };
+}
+
+// coverage 动词：只读判定（D3）。工作目录异常 / 登记表解析失败 → { exitCode: 2, errors }；
+// 否则判定结果 + exitCode（0 = 无未落位；1 = 有未落位——warns 不影响退出码）。
+function runCoverage(dir, { minFreq = 3 } = {}) {
+  const w = readWorkdir(dir);
+  if (w.errors) return { exitCode: 2, errors: w.errors };
+  let inputs;
+  try {
+    inputs = readCoverageInputs(dir, w.title);
+  } catch (e) {
+    return { exitCode: 2, errors: [e.message] };
+  }
+  const r = judgeCoverage(w.chunks, inputs.glossary, inputs.registry, {
+    minFreq,
+    candidatesOnDisk: inputs.candidatesOnDisk,
+    originalSha: w.originalSha,
+    chunkCount: w.chunks.length,
+  });
+  return { ...r, exitCode: r.unresolved.length ? 1 : 0 };
+}
+
+// coverage 的人话输出（S7）：一行结论 → 逐条未落位 → 逐条提示
+function coverageLines(r) {
+  const n = r.unresolved.length;
+  const head = n
+    ? `❌ 覆盖判定未过：频次 ≥${r.minFreq} 的候选 ${r.examined} 个，落位 ${r.resolved} 个，未落位 ${n} 个`
+    : `✅ 覆盖判定通过：频次 ≥${r.minFreq} 的候选 ${r.examined} 个，全部落位`;
+  const items = r.unresolved.map(
+    (u) =>
+      `- 候选「${u.term}」（频次 ${u.count}，首现 chunk ${String(u.firstNn).padStart(2, "0")}，${u.kind}）未落位` +
+      `${u.why === "未落位" ? "" : `（${u.why}）`}——补 glossary 行 / keep-list 条目 / ignored 带理由后重跑`
+  );
+  return [head, ...items, ...r.warns.map((x) => `⚠ ${x}`)];
+}
+
 function parseArgs(argv) {
   const pos = [];
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--verb") opts.verb = argv[++i];
+    else if (a === "--min-freq") { opts.minFreqGiven = true; opts.minFreqRaw = argv[++i]; }
     else if (a === "--json") opts.json = true;
     else if (a === "--help" || a === "-h") opts.help = true;
     else pos.push(a);
@@ -294,19 +479,26 @@ function parseArgs(argv) {
   return { pos, opts };
 }
 
-const __help = `termbase.mjs — 术语一致性地基模块 + 候选件生成（术语一致性批 A）
+const __help = `termbase.mjs — 术语一致性地基模块 + 候选件生成 + 覆盖判定（术语一致性批 A）
 
 用法:
   node termbase.mjs <workdir> --verb candidates [--json]
+  node termbase.mjs <workdir> --verb coverage [--min-freq N] [--json]
 
 动词:
   candidates   从 chunks/ 原文抽术语候选（camel / caps / medial 三类，停用表过滤），计频次与首现 chunk，
                写 termbase/candidates-<title>.md（幂等重生成：同输入字节相同、无时间戳）。
-               目录自读：original-<title>.md 定 title；chunks/ 下 chunk-<NN[X]>-<slug>.md 按 NN 排序。
+  coverage     覆盖关卡（只读，不写任何文件）：频次 ≥ N（缺省 3）的候选逐个判落位——glossary 行 /
+               keep-list 三列表 / 带理由的 ignored / scoped；没落位的逐条列出，补登记后重跑。
+               零信任：候选一律从 chunks/ 原文重推导，不拿落盘候选件下结论（它与重推导不一致只提示）。
+  两个动词都目录自读：original-<title>.md 定 title；chunks/ 下 chunk-<NN[X]>-<slug>.md 按 NN 排序；
+  coverage 另读 glossary-<title>.md 与 keep-list-<title>.json（缺失按空表）。
 
---json: { candidates, outPath }（出错时 { exitCode, errors }）
+--json: candidates → { candidates, outPath }；coverage → { unresolved, warns, examined, resolved, minFreq }
+        （出错时 { exitCode, errors }）
 
-退出码: 0 正常 / 1 用法错（缺 --verb、未知动词）/ 2 工作目录异常（缺 original-<title>.md 或 chunks/ 无 chunk）/
+退出码: 0 正常（coverage 无未落位）/ 1 coverage 有未落位，或用法错（缺 --verb、未知动词、--min-freq 非法——
+       用法错只走 stderr）/ 2 工作目录异常（缺 original-<title>.md 或 chunks/ 无 chunk）或 keep-list 解析失败 /
        4 symlink 调用防呆（S3⑤）`;
 
 // S3⑤ symlink 调用防呆：经 symlink 调用（argv[1] ≠ realpath）时 CLI 守卫将静默失配——前置拦截
@@ -317,14 +509,32 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
     console.log(__help);
     process.exit(pos.length < 1 && !opts.help ? 1 : 0);
   }
-  if (!opts.verb) { console.error("❌ 缺 --verb（candidates）"); process.exit(1); }
-  if (opts.verb !== "candidates") { console.error(`❌ 未知动词：${opts.verb}`); process.exit(1); }
+  if (!opts.verb) { console.error("❌ 缺 --verb（candidates / coverage）"); process.exit(1); }
+  if (opts.verb !== "candidates" && opts.verb !== "coverage") { console.error(`❌ 未知动词：${opts.verb}`); process.exit(1); }
+  // --min-freq 只属于 coverage；非整数或 < 1 → 用法错（同缺 --verb：exit 1、只走 stderr、不碰工作目录）
+  let minFreq = 3;
+  if (opts.verb === "coverage" && opts.minFreqGiven) {
+    const raw = opts.minFreqRaw;
+    if (typeof raw !== "string" || !/^\d+$/.test(raw) || Number(raw) < 1) {
+      console.error(`❌ --min-freq 须为 ≥1 的整数（收到：${raw === undefined ? "缺值" : raw}）`);
+      process.exit(1);
+    }
+    minFreq = Number(raw);
+  }
   const workdir = path.resolve(pos[0]);
-  const r = runCandidates(workdir);
+  const r = opts.verb === "coverage" ? runCoverage(workdir, { minFreq }) : runCandidates(workdir);
   if (opts.json) {
-    console.log(JSON.stringify(r.exitCode === 0 ? { candidates: r.candidates, outPath: r.outPath } : { exitCode: r.exitCode, errors: r.errors }, null, 2));
-  } else if (r.exitCode === 0) {
+    const payload =
+      r.exitCode === 2 ? { exitCode: r.exitCode, errors: r.errors }
+      : opts.verb === "coverage" ? { unresolved: r.unresolved, warns: r.warns, examined: r.examined, resolved: r.resolved, minFreq: r.minFreq }
+      : { candidates: r.candidates, outPath: r.outPath };
+    console.log(JSON.stringify(payload, null, 2));
+  } else if (r.exitCode === 2) {
+    for (const e of r.errors) console.error(`❌ ${e}`);
+  } else if (opts.verb === "coverage") {
+    for (const line of coverageLines(r)) console.log(line);
+  } else {
     console.log(`✅ 候选件已写入 ${path.relative(workdir, r.outPath)}（chunk ${r.chunkCount} 个｜候选 ${r.candidates.length} 个）`);
-  } else for (const e of r.errors) console.error(`❌ ${e}`);
+  }
   process.exit(r.exitCode);
 }

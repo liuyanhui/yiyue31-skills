@@ -1,4 +1,4 @@
-// termbase.test.mjs — termbase.mjs 地基模块 + 术语候选提取（术语一致性批 A；TC-A-01 / TC-A-02）
+// termbase.test.mjs — termbase.mjs 地基模块 + 术语候选提取 + 覆盖判定（术语一致性批 A；TC-A-01 / TC-A-02 / TC-A-03）
 //
 // 覆盖：
 //   - TA1：parseGlossary 表头结构化识别（S2）——四种表头夹具，解析结果不含表头行、数据行逐条正确
@@ -11,6 +11,10 @@
 //   - sha12 / writeAtomic：内容锚、先写 .tmp 再 rename、无残留、覆盖旧件、失败不吞错
 //   - TA2：候选提取（S3 / S4 / S7 的 candidates 部分）——固定夹具逐字节、确定性、视图剥离与 medial 位置规则、
 //     停用表、D13 标题行计入频次 + 超限原子块文件名、CLI（退出码 0/1/2/4、--json 形态、源锚与 status.mjs 同值）
+//   - loadRegistry（S5）：前四键与 loadKeepList 逐键相同、ignored 过滤、失败文案逐字相同
+//   - TA3：覆盖关卡（S7 的 coverage 部分）——退出码 0 / 1 / 2 / 4、--json 形态、只读性、无 keep-list 按空表
+//   - TA4：落位判定（S6）——整串相等不做子串包含、单向单复数、ignored 理由非空、四类 WARN 及其边界、
+//     落盘候选件被篡改判定不变
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -35,6 +39,9 @@ import {
   candidateView,
   extractTermCandidates,
   renderCandidates,
+  loadRegistry,
+  resolveCoverage,
+  judgeCoverage,
 } from "../../termbase.mjs";
 import * as termbase from "../../termbase.mjs";
 import * as handoff from "../../handoff.mjs";
@@ -42,6 +49,7 @@ import * as finalGate from "../../final-gate.mjs";
 import * as consistency from "../../consistency.mjs";
 import { scanWorkdir } from "../../status.mjs";
 import { symlinkCliGuard } from "../../cli-guard.mjs";
+import { loadKeepList, checkKeepList } from "../../verify-mech.mjs";
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "termbase.mjs");
 
@@ -662,4 +670,641 @@ test("TA2-10 源锚同值：候选件头部的原文 sha == status.mjs scanWorkd
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------- TA3 / TA4：覆盖关卡与落位判定（S5 / S6 / S7 的 coverage 部分；TC-A-03） ----------
+//
+// 落位规则与 warns 文案按 S6 逐字；规格没写死处按实现选择钉住（见各用例注释）——改它得是一次有意识的改动。
+// 现成夹具（文件顶部 mkWorkdir）：Zuckerberg 频次 3（首现 chunk 01）、Sandberg 频次 2（首现 chunk 02），都是 medial。
+
+const CAND = (term, count = 3, firstNn = 1, kind = "medial") => ({ term, count, firstNn, kind });
+const EMPTY_REGISTRY = { keep: [], properNouns: [], abbreviations: [], scoped: {}, ignored: [] };
+const withReg = (patch) => ({ ...EMPTY_REGISTRY, ...patch });
+const G = (en, zh, aliases = []) => ({ en, zh, aliases });
+const ZUCK_UNRESOLVED = { term: "Zuckerberg", count: 3, firstNn: 1, kind: "medial", why: "未落位" };
+const TAIL = "——补 glossary 行 / keep-list 条目 / ignored 带理由后重跑";
+const STALE_WARN = "候选件与重推导不一致——判以重推导为准，建议重跑 termbase.mjs --verb candidates";
+const scopedDeadWarn = (term) =>
+  `scoped 死条目：${term}（scoped 的键不在 keep / properNouns / abbreviations 三列表里，chunk 限定不生效——补进三列表或删除该键）`;
+const whys = (r) => r.unresolved.map((u) => u.why);
+
+// 自定内容的工作目录：original 定 title；chunk 正文按序号写成 chunk-<NN>-c.md
+const mkWorkdirWith = (title, chunkTexts, original = "# Source\n\nSome text.\n") => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ta3-"));
+  fs.writeFileSync(path.join(dir, `original-${title}.md`), original, "utf-8");
+  fs.mkdirSync(path.join(dir, "chunks"));
+  chunkTexts.forEach((text, i) => fs.writeFileSync(path.join(dir, "chunks", `chunk-${String(i + 1).padStart(2, "0")}-c.md`), text, "utf-8"));
+  return dir;
+};
+const writeRegistry = (dir, title, data) =>
+  fs.writeFileSync(path.join(dir, `keep-list-${title}.json`), typeof data === "string" ? data : JSON.stringify(data, null, 2), "utf-8");
+const writeGlossary = (dir, title, rows) =>
+  fs.writeFileSync(
+    path.join(dir, `glossary-${title}.md`),
+    "| English | Translation | Context |\n|---|---|---|\n" + rows.map((r) => `| ${r[0]} | ${r[1]} | ${r[2] ?? "语境"} |`).join("\n") + "\n",
+    "utf-8"
+  );
+// 工作目录快照：递归清单（目录只记路径）+ 每个文件的 sha1
+const snapshot = (root) => {
+  const out = [];
+  const walk = (rel) => {
+    for (const name of fs.readdirSync(path.join(root, rel)).sort()) {
+      const r = path.join(rel, name);
+      if (fs.statSync(path.join(root, r)).isDirectory()) {
+        out.push(`${r}/`);
+        walk(r);
+      } else {
+        out.push(`${r}  ${crypto.createHash("sha1").update(fs.readFileSync(path.join(root, r))).digest("hex")}`);
+      }
+    }
+  };
+  walk("");
+  return out;
+};
+
+// ---------- loadRegistry（S5） ----------
+
+test("loadRegistry（S5）：前四键与 loadKeepList 逐键深相等（可直接当 keepList 用）；ignored 缺省 []，缺 term / 空白 term / 非对象元素丢弃，其余元素原样保留", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ta3-reg-"));
+  try {
+    const p = path.join(dir, "keep-list-x.json");
+    fs.writeFileSync(
+      p,
+      JSON.stringify({
+        keep: ["OpenAI", 42, "Teams"], // Teams 在三列表里且带 scoped 限定 → scope 才生效（只写 scoped 不写三列表是死条目，checkKeepList 不遍历）
+        properNouns: ["Zuckerberg"],
+        abbreviations: ["MCP"],
+        scoped: { Teams: [4] },
+        ignored: [
+          { term: "July", reason: "月份" },
+          { term: "   ", reason: "空白 term" },
+          { reason: "缺 term" },
+          { term: "" },
+          { term: null, reason: "null term" },
+          "裸字符串",
+          null,
+          7,
+          // 理由为空的条目在读取层保留——它是不是落位由 resolveCoverage 判（why「ignored 理由为空」），不在读取层丢
+          { term: "gpt", reason: "" },
+          // 非字符串 term 按字符串形态保留（与 checkKeepList 的 String(term) 同款宽松），丢弃反而让它不可见
+          { term: 42, reason: "非字符串 term" },
+        ],
+      }),
+      "utf-8"
+    );
+    const reg = loadRegistry(p);
+    const kl = loadKeepList(p);
+    assert.deepEqual({ keep: reg.keep, properNouns: reg.properNouns, abbreviations: reg.abbreviations, scoped: reg.scoped }, kl);
+    assert.deepEqual(Object.keys(reg), ["keep", "properNouns", "abbreviations", "scoped", "ignored"]);
+    assert.deepEqual(reg.ignored, [{ term: "July", reason: "月份" }, { term: "gpt", reason: "" }, { term: 42, reason: "非字符串 term" }]);
+    // 直接当 keepList 用：checkKeepList（verify 的第 4 项）对两份登记表输出相同——scoped 在生效的 chunk 判、不在的不判
+    for (const nn of [4, 5]) {
+      assert.deepEqual(checkKeepList("Uses Teams here", "这里用", reg, nn), checkKeepList("Uses Teams here", "这里用", kl, nn));
+    }
+    assert.deepEqual(checkKeepList("Uses Teams here", "这里用", reg, 4), ["Teams"], "chunk 4 在 scope 内 → 判");
+    assert.deepEqual(checkKeepList("Uses Teams here", "这里用", reg, 5), [], "chunk 5 不在 scope 内 → 不判");
+    // 键缺省 / 类型不对 → 与 loadKeepList 相同的缺省；ignored 缺省 []
+    const p2 = path.join(dir, "keep-list-y.json");
+    for (const text of ["{}", '{"keep":"x","scoped":"y","ignored":"z"}', "[]"]) {
+      fs.writeFileSync(p2, text);
+      assert.deepEqual(loadRegistry(p2), EMPTY_REGISTRY, text);
+    }
+    assert.equal(loadRegistry(null), null);
+    assert.equal(loadRegistry(""), null);
+    assert.equal(loadRegistry(undefined), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadRegistry（S5）：失败文案同 loadKeepList——读不出（路径是目录 / 文件不存在）与 JSON 解析失败各抛 Error，message 与 loadKeepList 逐字相等", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ta3-req-"));
+  try {
+    const bad = path.join(dir, "bad.json");
+    fs.writeFileSync(bad, "{bad");
+    const msgOf = (fn) => {
+      try {
+        fn();
+        return null;
+      } catch (e) {
+        return e.message;
+      }
+    };
+    const parseMsg = msgOf(() => loadRegistry(bad));
+    assert.ok(parseMsg.startsWith(`keep-list JSON 解析失败（${bad}）：`), parseMsg);
+    assert.equal(parseMsg, msgOf(() => loadKeepList(bad)));
+    const readMsg = msgOf(() => loadRegistry(dir));
+    assert.ok(readMsg.startsWith(`keep-list 文件读取失败（${dir}）：EISDIR`), readMsg);
+    assert.equal(readMsg, msgOf(() => loadKeepList(dir)));
+    assert.ok(msgOf(() => loadRegistry(path.join(dir, "nope.json"))).startsWith("keep-list 文件读取失败（"), "文件不存在也是读盘失败");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TA3：覆盖关卡（退出码与只读性） ----------
+
+test("TA3-1 有频次 ≥3 的未落位候选 → exit 1，人话逐条列出（结论行 + `- 候选「X」…未落位…`，只走 stdout）；补 glossary 行后全部落位 → exit 0", () => {
+  const dir = mkWorkdir("ta31");
+  try {
+    const r = cli([dir, "--verb", "coverage"]);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr, "", "未落位不是用法错：不走 stderr");
+    assert.equal(
+      r.stdout,
+      [
+        "❌ 覆盖判定未过：频次 ≥3 的候选 1 个，落位 0 个，未落位 1 个",
+        `- 候选「Zuckerberg」（频次 3，首现 chunk 01，medial）未落位${TAIL}`,
+        "",
+      ].join("\n")
+    );
+    assert.ok(!fs.existsSync(path.join(dir, "termbase")), "coverage 不建 termbase/");
+    writeGlossary(dir, "ta31", [["Zuckerberg", "扎克伯格"]]);
+    const ok = cli([dir, "--verb", "coverage"]);
+    assert.equal(ok.status, 0);
+    assert.equal(ok.stderr, "");
+    assert.equal(ok.stdout, "✅ 覆盖判定通过：频次 ≥3 的候选 1 个，全部落位\n");
+    assert.ok(!fs.existsSync(path.join(dir, "termbase")), "exit 0 的跑法同样不建 termbase/");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA3-2 频次恰 3 入关、频次 2 不入关：默认门槛只考察 Zuckerberg；--min-freq 2 才把 Sandberg 纳入；--min-freq 4 无人入关 → exit 0", () => {
+  const { candidates } = extractTermCandidates(CHUNKS());
+  assert.deepEqual(candidates.map((c) => [c.term, c.count]), [["Sandberg", 2], ["Zuckerberg", 3]], "夹具自证：Sandberg 2、Zuckerberg 3");
+  const r = resolveCoverage(candidates, [], null);
+  assert.deepEqual(r, { unresolved: [ZUCK_UNRESOLVED], warns: [], examined: 1, resolved: 0 });
+  // Sandberg 登进了 keep-list 也不改变"不入关"：不被考察，也不计入 resolved
+  const r2 = resolveCoverage(candidates, [], withReg({ keep: ["Sandberg"] }));
+  assert.deepEqual([r2.examined, r2.resolved], [1, 0]);
+  assert.deepEqual(r2.unresolved, r.unresolved);
+  // 门槛降到 2：Sandberg 入关并落位
+  const r3 = resolveCoverage(candidates, [], withReg({ keep: ["Sandberg"] }), { minFreq: 2 });
+  assert.deepEqual(r3, { unresolved: [ZUCK_UNRESOLVED], warns: [], examined: 2, resolved: 1 });
+  // 门槛升到 4：无人入关
+  assert.deepEqual(resolveCoverage(candidates, [], null, { minFreq: 4 }), { unresolved: [], warns: [], examined: 0, resolved: 0 });
+  // CLI
+  const dir = mkWorkdir("ta32");
+  try {
+    const a = cli([dir, "--verb", "coverage", "--min-freq", "2"]);
+    assert.equal(a.status, 1);
+    assert.equal(a.stderr, "");
+    assert.equal(
+      a.stdout,
+      [
+        "❌ 覆盖判定未过：频次 ≥2 的候选 2 个，落位 0 个，未落位 2 个",
+        `- 候选「Sandberg」（频次 2，首现 chunk 02，medial）未落位${TAIL}`,
+        `- 候选「Zuckerberg」（频次 3，首现 chunk 01，medial）未落位${TAIL}`,
+        "",
+      ].join("\n")
+    );
+    const b = cli([dir, "--verb", "coverage", "--min-freq", "4"]);
+    assert.equal(b.status, 0);
+    assert.equal(b.stdout, "✅ 覆盖判定通过：频次 ≥4 的候选 0 个，全部落位\n");
+    const j = JSON.parse(cli([dir, "--verb", "coverage", "--json", "--min-freq", "2"]).stdout);
+    assert.deepEqual([j.examined, j.resolved, j.minFreq], [2, 0, 2]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA3-3 只读性：coverage 跑前跑后，工作目录的递归清单与每个文件的 sha 逐项相等（exit 0 / exit 1 / exit 2 / --json 四种跑法，含候选件被篡改时），无 .tmp 残留", () => {
+  const dir = mkWorkdir("ta33");
+  try {
+    // 备齐 coverage 会读的全部输入：候选件（candidates 动词生成）、glossary、keep-list
+    assert.equal(cli([dir, "--verb", "candidates"]).status, 0);
+    writeGlossary(dir, "ta33", [["Zuckerberg", "扎克伯格"]]);
+    writeRegistry(dir, "ta33", { ignored: [{ term: "Ghost", reason: "x" }] }); // 出一条 ignored 非候选 WARN——有 WARN 也不写盘
+    const before = snapshot(dir);
+    assert.ok(
+      // original、chunks/ 与 3 个 chunk、glossary、keep-list、termbase/ 与候选件 = 9 项
+      before.length === 9 && before.includes("chunks/") && before.includes("termbase/") && before.some((l) => l.startsWith("termbase/candidates-ta33.md  ")),
+      "夹具自证：清单含 original、3 个 chunk、glossary、keep-list、候选件"
+    );
+    // [参数, 期望退出码]：全部落位 + WARN（0）；Sandberg 未落位（1）；--json（0）
+    const runs = [
+      [[dir, "--verb", "coverage"], 0],
+      [[dir, "--verb", "coverage", "--min-freq", "2"], 1],
+      [[dir, "--verb", "coverage", "--json"], 0],
+    ];
+    for (const [args, code] of runs) {
+      const r = cli(args);
+      assert.equal(r.status, code, r.stderr);
+      assert.deepEqual(snapshot(dir), before, `跑 ${args.slice(2).join(" ")} 后清单不变`);
+    }
+    // 登记表解析失败（exit 2）同样不动盘
+    const keepFile = path.join(dir, "keep-list-ta33.json");
+    const goodRegistry = fs.readFileSync(keepFile);
+    fs.writeFileSync(keepFile, "{bad");
+    const broken = snapshot(dir);
+    assert.equal(cli([dir, "--verb", "coverage"]).status, 2);
+    assert.deepEqual(snapshot(dir), broken, "exit 2 后清单不变");
+    fs.writeFileSync(keepFile, goodRegistry);
+    assert.deepEqual(snapshot(dir), before, "还原后与基线一致（夹具自证）");
+    // 候选件被篡改：只提示，不被"顺手修复"，也不动别的
+    const candFile = path.join(dir, "termbase", "candidates-ta33.md");
+    fs.writeFileSync(candFile, "tampered\n");
+    const tampered = snapshot(dir);
+    const rt = cli([dir, "--verb", "coverage"]);
+    assert.equal(rt.status, 0);
+    assert.ok(rt.stdout.includes(`⚠ ${STALE_WARN}`));
+    assert.deepEqual(snapshot(dir), tampered, "篡改件原样留着");
+    assert.ok(!fs.readdirSync(path.join(dir, "termbase")).some((f) => f.endsWith(".tmp")), "无 .tmp 残留");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA3-4 registry 为 null（没有 keep-list 文件）时按空表处理、不抛错：纯函数结果与空登记表逐项相等；CLI 不因缺 keep-list 报 exit 2", () => {
+  const { candidates } = extractTermCandidates(CHUNKS());
+  const viaNull = resolveCoverage(candidates, [], null);
+  assert.deepEqual(Object.keys(viaNull), ["unresolved", "warns", "examined", "resolved"]);
+  assert.deepEqual(viaNull, { unresolved: [ZUCK_UNRESOLVED], warns: [], examined: 1, resolved: 0 });
+  assert.deepEqual(viaNull, resolveCoverage(candidates, [], EMPTY_REGISTRY));
+  // undefined / 空对象 / 字段类型不对的登记表同样按空表
+  for (const reg of [undefined, {}, { keep: "x", ignored: "x", scoped: "x", properNouns: null }]) {
+    assert.deepEqual(resolveCoverage(candidates, null, reg), viaNull, JSON.stringify(reg) ?? "undefined");
+  }
+  // 有 glossary、没 keep-list：照样按 glossary 落位
+  assert.deepEqual(resolveCoverage(candidates, [G("Zuckerberg", "扎克伯格")], null), { unresolved: [], warns: [], examined: 1, resolved: 1 });
+  // 编排函数与 CLI：工作目录没有 keep-list 文件
+  const dir = mkWorkdir("ta34");
+  try {
+    assert.ok(!fs.existsSync(path.join(dir, "keep-list-ta34.json")), "夹具自证：无 keep-list 文件");
+    assert.deepEqual(judgeCoverage(CHUNKS(), [], null), { unresolved: [ZUCK_UNRESOLVED], warns: [], examined: 1, resolved: 0, minFreq: 3 });
+    const r = cli([dir, "--verb", "coverage"]);
+    assert.equal(r.status, 1, "未落位是 1，不是 2");
+    assert.equal(r.stderr, "");
+    assert.equal(r.stdout, `❌ 覆盖判定未过：频次 ≥3 的候选 1 个，落位 0 个，未落位 1 个\n- 候选「Zuckerberg」（频次 3，首现 chunk 01，medial）未落位${TAIL}\n`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA3-5 登记表解析失败 → exit 2：stderr 一行 `❌ keep-list JSON 解析失败（<路径>）：…`、stdout 空、不判定；--json 出 { exitCode, errors }；读不出（路径是目录）同样 exit 2", () => {
+  const dir = mkWorkdir("ta35");
+  try {
+    const p = path.join(dir, "keep-list-ta35.json");
+    writeRegistry(dir, "ta35", "{bad");
+    const r = cli([dir, "--verb", "coverage"]);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, "", "解析失败不输出判定");
+    assert.ok(r.stderr.startsWith(`❌ keep-list JSON 解析失败（${p}）：`) && r.stderr.endsWith("\n") && r.stderr.trimEnd().split("\n").length === 1, r.stderr);
+    assert.ok(!r.stderr.includes("候选「"), "先解析登记表、后判定：解析失败时没有任何候选行");
+    const rj = cli([dir, "--verb", "coverage", "--json"]);
+    assert.equal(rj.status, 2);
+    assert.equal(rj.stderr, "", "--json 时错误只走 stdout 的 JSON");
+    const j = JSON.parse(rj.stdout);
+    assert.deepEqual(Object.keys(j), ["exitCode", "errors"]);
+    assert.equal(j.exitCode, 2);
+    assert.equal(j.errors.length, 1);
+    assert.ok(j.errors[0].startsWith(`keep-list JSON 解析失败（${p}）：`), j.errors[0]);
+    // 读不出：keep-list 路径是个目录
+    fs.rmSync(p);
+    fs.mkdirSync(p);
+    const rd = cli([dir, "--verb", "coverage"]);
+    assert.equal(rd.status, 2);
+    assert.equal(rd.stdout, "");
+    assert.ok(rd.stderr.startsWith(`❌ keep-list 文件读取失败（${p}）：EISDIR`), rd.stderr);
+    assert.ok(!fs.existsSync(path.join(dir, "termbase")), "出错不建目录");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA3-6 CLI --json 形态：{ unresolved, warns, examined, resolved, minFreq }（恰五键、键序同 S7），与纯函数 judgeCoverage 的结果深相等；--min-freq 原样入 minFreq", () => {
+  const dir = mkWorkdir("ta36");
+  try {
+    writeRegistry(dir, "ta36", { ignored: [{ term: "Ghost", reason: "x" }] });
+    const expected = (minFreq, examined) => ({
+      unresolved: examined === 1 ? [ZUCK_UNRESOLVED] : [CAND("Sandberg", 2, 2), ZUCK_UNRESOLVED].map((c) => ({ ...c, why: "未落位" })),
+      warns: ["ignored 非候选：Ghost"],
+      examined,
+      resolved: 0,
+      minFreq,
+    });
+    const r = cli([dir, "--verb", "coverage", "--json"]);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr, "");
+    assert.equal(r.stdout, JSON.stringify(expected(3, 1), null, 2) + "\n");
+    const r2 = cli([dir, "--verb", "coverage", "--json", "--min-freq", "2"]);
+    assert.equal(r2.status, 1);
+    assert.equal(r2.stdout, JSON.stringify(expected(2, 2), null, 2) + "\n");
+    assert.deepEqual(JSON.parse(r2.stdout), expected(2, 2));
+    // 与纯函数同值（无候选件 → candidatesOnDisk 为 null）
+    const pure = judgeCoverage(CHUNKS(), [], loadRegistry(path.join(dir, "keep-list-ta36.json")), { minFreq: 2, candidatesOnDisk: null });
+    assert.deepEqual(JSON.parse(r2.stdout), pure);
+    assert.deepEqual(Object.keys(pure), ["unresolved", "warns", "examined", "resolved", "minFreq"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA3-7 用法错与守卫：--min-freq 非整数 / 0 / 负数 / 缺值 → exit 1，只走 stderr、不碰工作目录；exit 1 的两个来源在输出上不混淆；--help 列出两个动词与 --min-freq；coverage 经 symlink 调用 → exit 4", () => {
+  const dir = mkWorkdir("ta37");
+  try {
+    const before = snapshot(dir);
+    for (const [raw, shown] of [["x", "x"], ["3.5", "3.5"], ["0", "0"], ["-1", "-1"], ["1e3", "1e3"], [undefined, "缺值"]]) {
+      const args = raw === undefined ? [dir, "--verb", "coverage", "--min-freq"] : [dir, "--verb", "coverage", "--min-freq", raw];
+      const r = cli(args);
+      assert.equal(r.status, 1, `--min-freq ${shown}`);
+      assert.equal(r.stdout, "", `--min-freq ${shown}：用法错不走 stdout`);
+      assert.equal(r.stderr, `❌ --min-freq 须为 ≥1 的整数（收到：${shown}）\n`);
+    }
+    assert.deepEqual(snapshot(dir), before, "用法错不碰工作目录");
+    // 同为 exit 1：未落位走 stdout、stderr 为空，行文点明"候选…未落位"；用法错反之
+    const unresolved = cli([dir, "--verb", "coverage"]);
+    assert.equal(unresolved.status, 1);
+    assert.equal(unresolved.stderr, "");
+    assert.ok(unresolved.stdout.includes("候选「Zuckerberg」") && unresolved.stdout.includes("未落位"));
+    assert.ok(!unresolved.stdout.includes("❌ --min-freq"));
+    // 合法值：前导零按整数认
+    const ok = cli([dir, "--verb", "coverage", "--json", "--min-freq", "03"]);
+    assert.equal(JSON.parse(ok.stdout).minFreq, 3);
+    // candidates 动词不理会 --min-freq（它的输出不属于本用例，只看退出码）
+    assert.equal(cli([dir, "--verb", "candidates", "--min-freq", "0"]).status, 0);
+    // --help 与缺 --verb 的提示都列出 coverage
+    const help = cli(["--help"]);
+    assert.equal(help.status, 0);
+    for (const s of ["--verb coverage [--min-freq N] [--json]", "只读，不写任何文件", "minFreq", "keep-list 解析失败"]) {
+      assert.ok(help.stdout.includes(s), `--help 应含：${s}`);
+    }
+    assert.equal(cli([dir]).stderr, "❌ 缺 --verb（candidates / coverage）\n");
+    // symlink 守卫先于动词分派：coverage 也拦
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ta3-link-"));
+    try {
+      const fake = path.join(tmp, "fake-termbase.mjs");
+      fs.symlinkSync(SCRIPT, fake);
+      const r = spawnSync(process.execPath, [fake, dir, "--verb", "coverage"], { encoding: "utf-8" });
+      assert.equal(r.status, 4, r.stderr);
+      assert.ok(r.stderr.includes("symlink 防呆") && r.stderr.includes(SCRIPT), r.stderr);
+      assert.equal(r.stdout, "");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TA4：落位判定（S6） ----------
+
+test("TA4-1 候选 Zuckerberg 对 ignored 的 zuckerberg → 落位（大小写不敏感、理由非空）：resolved 计 1，不报未落位，也不报「ignored 非候选」；CLI exit 0", () => {
+  const zuck = CAND("Zuckerberg");
+  const ig = { term: "zuckerberg", reason: "人名" };
+  assert.deepEqual(resolveCoverage([zuck], [], withReg({ ignored: [ig] })), { unresolved: [], warns: [], examined: 1, resolved: 1 });
+  // 不只是"没报未落位"：同一条 ignored 不触发非候选 WARN；真正不在候选里的条目照报
+  assert.deepEqual(resolveCoverage([zuck], [], withReg({ ignored: [ig, { term: "Sandberg", reason: "人名" }] })).warns, ["ignored 非候选：Sandberg"]);
+  // 按字面"整串相等"、不 trim：带前导空格的 term 不等于候选
+  const padded = resolveCoverage([zuck], [], withReg({ ignored: [{ term: " zuckerberg", reason: "人名" }] }));
+  assert.deepEqual([padded.resolved, padded.unresolved, padded.warns], [0, [ZUCK_UNRESOLVED], ["ignored 非候选： zuckerberg"]]);
+  // CLI
+  const dir = mkWorkdir("ta41");
+  try {
+    writeRegistry(dir, "ta41", { ignored: [{ term: "zuckerberg", reason: "人名" }] });
+    const r = cli([dir, "--verb", "coverage"]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, "");
+    assert.equal(r.stdout, "✅ 覆盖判定通过：频次 ≥3 的候选 1 个，全部落位\n");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA4-2 不做子串包含（两个方向）：候选 GPT 不因 keep 条目 GPT-5 落位；候选 agent 不因 glossary 条目 agentic 落位；短条目同样接不住长候选", () => {
+  const gpt = CAND("GPT", 3, 1, "caps");
+  // 候选 GPT × 三列表条目 GPT-5：三张表都一样
+  for (const list of ["keep", "properNouns", "abbreviations"]) {
+    assert.deepEqual(resolveCoverage([gpt], [], withReg({ [list]: ["GPT-5"] })).unresolved, [{ ...gpt, why: "未落位" }], list);
+  }
+  // 候选 GPT × glossary / ignored / scoped 键 GPT-5：其余三处也不是子串匹配
+  assert.deepEqual(whys(resolveCoverage([gpt], [G("GPT-5", "生成式预训练模型")], null)), ["未落位"]);
+  assert.deepEqual(whys(resolveCoverage([gpt], [], withReg({ ignored: [{ term: "GPT-5", reason: "x" }] }))), ["未落位"]);
+  assert.deepEqual(whys(resolveCoverage([gpt], [], withReg({ scoped: { "GPT-5": [1] } }))), ["未落位"]);
+  // 候选 agent × glossary 条目 agentic：agent 是评估标准字面的手造候选；Agent 是原文抽得出的同形
+  const agent = CAND("agent");
+  assert.deepEqual(resolveCoverage([agent], [G("agentic", "智能体的")], null).unresolved, [{ ...agent, why: "未落位" }]);
+  assert.deepEqual(whys(resolveCoverage([CAND("Agent")], [G("agentic", "智能体的")], null)), ["未落位"]);
+  // 反向：短条目接不住长候选
+  assert.deepEqual(whys(resolveCoverage([CAND("OpenAI", 3, 1, "camel")], [], withReg({ abbreviations: ["AI"] }))), ["未落位"]);
+  assert.deepEqual(whys(resolveCoverage([CAND("Agentic")], [G("agent", "智能体")], null)), ["未落位"]);
+  // 落位只看 g.en：主译名 / 别名里出现英文不算
+  assert.deepEqual(whys(resolveCoverage([agent], [G("agentic", "智能体", ["agent"])], null)), ["未落位"]);
+  assert.deepEqual(whys(resolveCoverage([gpt], [G("生成式模型", "GPT")], null)), ["未落位"]);
+  // 对照：整串相等即落位
+  assert.equal(resolveCoverage([gpt], [], withReg({ keep: ["GPT"] })).resolved, 1);
+  assert.equal(resolveCoverage([gpt], [G("gpt", "生成式预训练模型")], null).resolved, 1);
+  assert.equal(resolveCoverage([CAND("OpenAI", 3, 1, "camel")], [G("OpenAI", "开放人工智能")], null).resolved, 1);
+});
+
+test("TA4-3 ignored 理由为空或纯空白 → unresolved 且 why 为「ignored 理由为空」→ CLI exit 1；缺 reason / 非字符串 reason 同样算空；别处能落位就不算未落位", () => {
+  const zuck = CAND("Zuckerberg");
+  const blankOnly = (ignored, patch = {}) => resolveCoverage([zuck], [], { ...withReg({ ignored }), ...patch });
+  const expected = [{ ...zuck, why: "ignored 理由为空" }];
+  for (const ig of [
+    [{ term: "Zuckerberg", reason: "" }],
+    [{ term: "Zuckerberg", reason: "   " }],
+    [{ term: "Zuckerberg" }], // 缺 reason
+    [{ term: "zuckerberg", reason: null }], // 非字符串 reason
+    [{ term: "Zuckerberg", reason: 42 }],
+  ]) {
+    const r = blankOnly(ig);
+    assert.deepEqual([r.unresolved, r.examined, r.resolved, r.warns], [expected, 1, 0, []], JSON.stringify(ig));
+  }
+  // 空理由条目挡不住别处的落位：同词在 glossary / 三列表 / scoped 死键 → 照常落位
+  const blank = [{ term: "Zuckerberg", reason: "  " }];
+  assert.deepEqual(resolveCoverage([zuck], [G("Zuckerberg", "扎克伯格")], withReg({ ignored: blank })).unresolved, []);
+  assert.deepEqual(resolveCoverage([zuck], [], withReg({ keep: ["Zuckerberg"], ignored: blank })), { unresolved: [], warns: [], examined: 1, resolved: 1 });
+  assert.deepEqual(resolveCoverage([zuck], [], withReg({ scoped: { Zuckerberg: [2] }, ignored: blank })), { unresolved: [], warns: [scopedDeadWarn("Zuckerberg")], examined: 1, resolved: 1 });
+  // 同词两条 ignored，一条空一条非空 → "存在"非空理由即落位（不看先后）
+  assert.deepEqual(resolveCoverage([zuck], [], withReg({ ignored: [{ term: "Zuckerberg", reason: "" }, { term: "Zuckerberg", reason: "人名" }] })), { unresolved: [], warns: [], examined: 1, resolved: 1 });
+  assert.deepEqual(resolveCoverage([zuck], [], withReg({ ignored: [{ term: "Zuckerberg", reason: "人名" }, { term: "Zuckerberg", reason: "" }] })).resolved, 1);
+  // 对照：非空理由（两侧带空白）→ 落位
+  assert.equal(resolveCoverage([zuck], [], withReg({ ignored: [{ term: "Zuckerberg", reason: " 人名 " }] })).resolved, 1);
+  // CLI：空理由 → exit 1，人话行点明原因；补上理由 → exit 0
+  const dir = mkWorkdir("ta43");
+  try {
+    writeRegistry(dir, "ta43", { ignored: [{ term: "Zuckerberg", reason: "   " }] });
+    const r = cli([dir, "--verb", "coverage"]);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr, "");
+    assert.equal(
+      r.stdout,
+      [
+        "❌ 覆盖判定未过：频次 ≥3 的候选 1 个，落位 0 个，未落位 1 个",
+        `- 候选「Zuckerberg」（频次 3，首现 chunk 01，medial）未落位（ignored 理由为空）${TAIL}`,
+        "",
+      ].join("\n")
+    );
+    const j = JSON.parse(cli([dir, "--verb", "coverage", "--json"]).stdout);
+    assert.equal(j.unresolved[0].why, "ignored 理由为空");
+    writeRegistry(dir, "ta43", { ignored: [{ term: "Zuckerberg", reason: "人名" }] });
+    assert.equal(cli([dir, "--verb", "coverage"]).status, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// TA4-4 夹具：三个词各在句中出现 3 次（标题行不产候选；行首的 One / Two / Three 不入 medial）
+const TA44_CHUNK = ["One Alpha with Beta and Gamma.", "Two Alpha with Beta and Gamma.", "Three Alpha with Beta and Gamma."].join("\n");
+const TA44_REGISTRY = {
+  keep: ["Gamma"],
+  scoped: { Beta: [1] },
+  ignored: [
+    { term: "Alpha", reason: "内部代号" },
+    { term: "Nosuch", reason: "手滑多写" },
+  ],
+};
+const TA44_GLOSSARY = [
+  ["Gamma", "伽马", "代号"],
+  ["Delta", "得尔塔", "甲"],
+  ["Epsilon", "得尔塔", "乙"],
+];
+const SCOPED_DEAD_WARN = scopedDeadWarn("Beta");
+const CONFLICT_WARN = "登记冲突：Gamma（keep-list 要求保留原文，glossary 译作「伽马」）";
+const NOT_CANDIDATE_WARN = "ignored 非候选：Nosuch";
+const MULTI_SOURCE_WARN = "多源一译：「得尔塔」← Delta、Epsilon";
+
+test("TA4-4 四类 WARN：ignored 含非候选项 → WARN；scoped 死键 → 落位 + WARN；同一词既在 keep 又在 glossary（纯中文译名）→ WARN；两条 glossary 译名相同 → 多源一译 WARN", () => {
+  const cands = extractTermCandidates([{ nn: 1, text: TA44_CHUNK }]).candidates;
+  assert.deepEqual(cands, ["Alpha", "Beta", "Gamma"].map((t) => CAND(t)), "夹具自证：三个词各 3 次、首现 chunk 01、medial");
+  const dir = mkWorkdirWith("ta44", [TA44_CHUNK]);
+  try {
+    writeRegistry(dir, "ta44", TA44_REGISTRY);
+    writeGlossary(dir, "ta44", TA44_GLOSSARY);
+    const glossary = parseGlossary(fs.readFileSync(path.join(dir, "glossary-ta44.md"), "utf-8"));
+    const registry = loadRegistry(path.join(dir, "keep-list-ta44.json"));
+    const r = resolveCoverage(cands, glossary, registry);
+    // Alpha 经 ignored 落位；Beta 经 scoped 死键落位；Gamma 经 keep（兼 glossary）落位——四条 WARN 都不改变落位
+    assert.deepEqual(r, {
+      unresolved: [],
+      warns: [SCOPED_DEAD_WARN, CONFLICT_WARN, NOT_CANDIDATE_WARN, MULTI_SOURCE_WARN],
+      examined: 3,
+      resolved: 3,
+    });
+    // 编排函数走的是同一条判定；CLI 的人话输出：结论行 + 逐条 `⚠ `，exit 0
+    assert.deepEqual(judgeCoverage([{ nn: 1, text: TA44_CHUNK }], glossary, registry), { ...r, minFreq: 3 });
+    const c = cli([dir, "--verb", "coverage"]);
+    assert.equal(c.status, 0, "WARN 不影响退出码");
+    assert.equal(c.stderr, "");
+    assert.equal(
+      c.stdout,
+      [
+        "✅ 覆盖判定通过：频次 ≥3 的候选 3 个，全部落位",
+        `⚠ ${SCOPED_DEAD_WARN}`,
+        `⚠ ${CONFLICT_WARN}`,
+        `⚠ ${NOT_CANDIDATE_WARN}`,
+        `⚠ ${MULTI_SOURCE_WARN}`,
+        "",
+      ].join("\n")
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA4-5 候选 Agents 对 glossary 条目 agent → 落位（单向：enVariants(agent) 含 agents）；反向条目 Agents 接不住候选 agent；keep-list 三列表整串相等、不做单复数归一", () => {
+  const agents = CAND("Agents");
+  assert.deepEqual(resolveCoverage([agents], [G("agent", "智能体")], null), { unresolved: [], warns: [], examined: 1, resolved: 1 });
+  // 大小写不敏感；条目的复数形同样接得住；y→ies 也认
+  for (const en of ["AGENT", "Agent", "agents"]) {
+    assert.equal(resolveCoverage([agents], [G(en, "智能体")], null).resolved, 1, en);
+  }
+  assert.equal(resolveCoverage([CAND("Policies")], [G("policy", "政策")], null).resolved, 1);
+  // 反向不成立——按 S6 字面，不"顺手对称化"（真实语料里是否造成假缺口由 TC-A-04 标定来量）
+  const agent = CAND("agent");
+  for (const en of ["Agents", "agents"]) {
+    assert.deepEqual(resolveCoverage([agent], [G(en, "智能体")], null).unresolved, [{ ...agent, why: "未落位" }], en);
+  }
+  // keep-list 三列表：整串相等（大小写不敏感），单复数不归一
+  assert.equal(resolveCoverage([agents], [], withReg({ keep: ["AGENTS"] })).resolved, 1);
+  for (const list of ["keep", "properNouns", "abbreviations"]) {
+    assert.deepEqual(whys(resolveCoverage([agents], [], withReg({ [list]: ["agent"] }))), ["未落位"], `${list}：agent 接不住 Agents`);
+    assert.equal(resolveCoverage([agents], [], withReg({ [list]: ["Agents"] })).resolved, 1, `${list}：Agents 接得住`);
+  }
+});
+
+test("TA4-6 落盘候选件被删行 / 改频次 / 加假候选 → coverage 判定不变（unresolved 与未篡改时完全相同），warns 恰好多一条不一致提示；候选件不存在或一致时不出提示；只读、不修复", () => {
+  const dir = mkWorkdir("ta46");
+  try {
+    const candFile = path.join(dir, "termbase", "candidates-ta46.md");
+    // 基线：还没有候选件 → 不出提示
+    const base = cli([dir, "--verb", "coverage", "--json"]);
+    assert.equal(base.status, 1);
+    const baseline = JSON.parse(base.stdout);
+    assert.deepEqual(baseline, { unresolved: [ZUCK_UNRESOLVED], warns: [], examined: 1, resolved: 0, minFreq: 3 });
+    // 候选件由 candidates 动词生成 → 与重推导一致 → 无提示，结果与基线相同
+    assert.equal(cli([dir, "--verb", "candidates"]).status, 0);
+    const fresh = fs.readFileSync(candFile, "utf-8");
+    assert.deepEqual(JSON.parse(cli([dir, "--verb", "coverage", "--json"]).stdout), baseline);
+    const lines = fresh.split("\n");
+    assert.deepEqual(lines.slice(4, 6), ["| Sandberg | 2 | 02 | medial |", "| Zuckerberg | 3 | 01 | medial |"], "夹具自证：候选件的数据行");
+    const tampered = {
+      "删行（删掉未落位的 Zuckerberg 那行）": lines.filter((l) => !l.startsWith("| Zuckerberg")).join("\n"),
+      "改频次（Zuckerberg 3 → 1，看起来已不到门槛）": fresh.replace("| Zuckerberg | 3 | 01 |", "| Zuckerberg | 1 | 01 |"),
+      "加假候选（Ghost 频次 9）": fresh.replace("| Sandberg | 2 |", "| Ghost | 9 | 01 | medial |\n| Sandberg | 2 |"),
+    };
+    for (const [label, text] of Object.entries(tampered)) {
+      assert.notEqual(text, fresh, `${label}：夹具自证——确实改了`);
+      fs.writeFileSync(candFile, text);
+      const r = cli([dir, "--verb", "coverage", "--json"]);
+      assert.equal(r.status, 1, label);
+      assert.deepEqual(JSON.parse(r.stdout), { ...baseline, warns: [STALE_WARN] }, label);
+      assert.equal(fs.readFileSync(candFile, "utf-8"), text, `${label}：只读，不修复候选件`);
+    }
+    // 人话输出里是一条 `⚠ ` 行，排在结论与未落位清单之后
+    fs.writeFileSync(candFile, tampered["加假候选（Ghost 频次 9）"]);
+    const h = cli([dir, "--verb", "coverage"]);
+    assert.equal(h.status, 1);
+    assert.equal(h.stdout, `❌ 覆盖判定未过：频次 ≥3 的候选 1 个，落位 0 个，未落位 1 个\n- 候选「Zuckerberg」（频次 3，首现 chunk 01，medial）未落位${TAIL}\n⚠ ${STALE_WARN}\n`);
+    // 已有别的 WARN 时也恰好多一条，且排最后
+    writeRegistry(dir, "ta46", { ignored: [{ term: "Ghost", reason: "x" }] });
+    assert.deepEqual(JSON.parse(cli([dir, "--verb", "coverage", "--json"]).stdout), { ...baseline, warns: ["ignored 非候选：Ghost", STALE_WARN] });
+    // 编排函数的纯函数口径：同参重渲染字节相等 → 无提示；null → 不比对；不等 → 一条
+    const opts = { originalSha: sha12(fs.readFileSync(path.join(dir, "original-ta46.md"), "utf-8")), chunkCount: 3 };
+    assert.deepEqual(judgeCoverage(CHUNKS(), [], null, { ...opts, candidatesOnDisk: fresh }).warns, []);
+    assert.deepEqual(judgeCoverage(CHUNKS(), [], null, opts).warns, [], "candidatesOnDisk 缺省 null → 不比对");
+    assert.deepEqual(judgeCoverage(CHUNKS(), [], null, { ...opts, candidatesOnDisk: `${fresh}x` }).warns, [STALE_WARN]);
+    // 源锚 / chunk 数不是写盘时的同参数 → 整件字节不等 → 同样算不一致
+    assert.deepEqual(judgeCoverage(CHUNKS(), [], null, { ...opts, candidatesOnDisk: fresh, chunkCount: 2 }).warns, [STALE_WARN]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA4-7 四类 WARN 的边界（负对照）：译名含 ASCII 字母不出登记冲突；scoped 键在三列表里不算死条目；低频候选（频次 1）不触发「ignored 非候选」；译名不同或含 ASCII 字母不出多源一译；多源一译与候选无关", () => {
+  const [alpha, beta, gamma] = ["Alpha", "Beta", "Gamma"].map((t) => CAND(t));
+  // 登记冲突：只看 glossary 主译名是否纯中文
+  const conflict = (zh, aliases = []) => resolveCoverage([gamma], [G("Gamma", zh, aliases)], withReg({ keep: ["Gamma"] })).warns;
+  assert.deepEqual(conflict("伽马"), [CONFLICT_WARN]);
+  assert.deepEqual(conflict("Gamma 版"), [], "译名含 ASCII 字母：保留原文与译出并不矛盾");
+  assert.deepEqual(conflict("Gamma 版", ["伽马"]), [], "只看主译名，别名是中文也不影响");
+  // 只在一处落位不出冲突
+  assert.deepEqual(resolveCoverage([gamma], [G("Gamma", "伽马")], null).warns, []);
+  assert.deepEqual(resolveCoverage([gamma], [], withReg({ properNouns: ["gamma"] })).warns, []);
+  // scoped 死条目：键在三列表里 → 活条目，不出 WARN（大小写不敏感地"在三列表"）；进哪张表都算
+  for (const list of ["keep", "properNouns", "abbreviations"]) {
+    assert.deepEqual(resolveCoverage([beta], [], withReg({ [list]: ["beta"], scoped: { Beta: [1] } })), { unresolved: [], warns: [], examined: 1, resolved: 1 }, list);
+  }
+  // 死条目是登记表自身的事实：候选已由 glossary 落位，WARN 照出（落位仍计 1）
+  assert.deepEqual(resolveCoverage([beta], [G("Beta", "贝塔")], withReg({ scoped: { Beta: [1] } })), { unresolved: [], warns: [SCOPED_DEAD_WARN], examined: 1, resolved: 1 });
+  // scoped 键按原样查找（同 checkKeepList 的 scoped[t]）：键 beta 接不住候选 Beta
+  assert.deepEqual(resolveCoverage([beta], [], withReg({ scoped: { beta: [1] } })), { unresolved: [{ ...beta, why: "未落位" }], warns: [], examined: 1, resolved: 0 });
+  // ignored 非候选看"任何频次"：是候选（哪怕频次 1、不入关）就不报；不入关的候选也不被它落位
+  assert.deepEqual(resolveCoverage([alpha, CAND("Omicron", 1, 1)], [], withReg({ ignored: [{ term: "Omicron", reason: "低频也先登记" }] })), {
+    unresolved: [{ ...alpha, why: "未落位" }],
+    warns: [],
+    examined: 1,
+    resolved: 0,
+  });
+  // 多源一译：译名不同 / 含 ASCII 字母 / 同一英文重复两行，都不报
+  assert.deepEqual(resolveCoverage([], [G("Delta", "得尔塔"), G("Epsilon", "艾普西隆")], null).warns, []);
+  assert.deepEqual(resolveCoverage([], [G("Delta", "D 版"), G("Epsilon", "D 版")], null).warns, []);
+  assert.deepEqual(resolveCoverage([], [G("Delta", "得尔塔"), G("Delta", "得尔塔")], null).warns, [], "同一英文不算「两个不同英文条目」");
+  // 与候选无关：没有候选也报；按字面，单复数两条同译也报（是否造成噪声由 TC-A-04 标定来量）
+  assert.deepEqual(resolveCoverage([], [G("Delta", "得尔塔"), G("Epsilon", "得尔塔")], null), { unresolved: [], warns: [MULTI_SOURCE_WARN], examined: 0, resolved: 0 });
+  assert.deepEqual(resolveCoverage([], [G("agent", "智能体"), G("agents", "智能体")], null).warns, ["多源一译：「智能体」← agent、agents"]);
+  // 三条同译并成一条，按术语表顺序列英文
+  assert.deepEqual(resolveCoverage([], [G("a1", "甲"), G("b2", "乙"), G("c3", "甲"), G("d4", "甲")], null).warns, ["多源一译：「甲」← a1、c3、d4"]);
 });
