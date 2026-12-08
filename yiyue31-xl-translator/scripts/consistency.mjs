@@ -19,6 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractCode, countEnglishAnnotations, spacingViolations, stripMechanical } from "./verify-mech.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
+import { parseGlossary } from "./termbase.mjs";
 
 // ---------- ① 术语表面形式（fork 源继承） ----------
 
@@ -29,18 +30,18 @@ export function proseOnly(text) {
     : text;
 }
 
+// glossaryEntries 是 termbase parseGlossary 的条目（{ en, zh, aliases }）：[KEEP] 条目已在解析层跳过，这里不再判
 export function checkTerms(mergedProse, glossaryEntries) {
   const flags = [];
   for (const e of glossaryEntries) {
-    if (e.isKeep) continue;
     // 只对"应译成纯中文"的术语报裸英文残留：译法本身含英文意味着该词本就保留英文，不算不一致
-    if (/[a-zA-Z]/.test(e.translation)) continue;
-    const term = String(e.english).trim();
+    if (/[a-zA-Z]/.test(e.zh)) continue;
+    const term = String(e.en).trim();
     if (!term) continue;
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`(?<![\\w])${escaped}(?![\\w])`, "gi");
     const matches = mergedProse.match(re);
-    if (matches && matches.length > 0) flags.push({ term, declared: e.translation, rawCount: matches.length });
+    if (matches && matches.length > 0) flags.push({ term, declared: e.zh, rawCount: matches.length });
   }
   return flags;
 }
@@ -206,23 +207,10 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
   return { checklist: L.join("\n") + "\n", stats: { termFlags, outliers, headingFlags, spacingCount: spacing.count, seams: seams.length } };
 }
 
-// ---------- glossary 解析（fork 源继承） ----------
+// ---------- glossary 解析：fork 源自带的一份（{ english, translation, isKeep }）已退役，统一用 termbase.mjs 的
+// （{ en, zh, aliases }，[KEEP] 在解析层跳过）；此处再导出，既有 import 路径不动 ----------
 
-export function parseGlossary(text) {
-  const entries = [];
-  for (const raw of String(text ?? "").split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line.startsWith("|")) continue;
-    if (/^\|[\s|:-]+\|?$/.test(line)) continue; // 分隔行
-    const cells = line.slice(1, -1).split("|").map((c) => c.trim());
-    if (cells.length < 2) continue;
-    const english = cells[0];
-    const translation = cells[1];
-    if (!english || /english term|英文/i.test(english)) continue; // 表头
-    entries.push({ english, translation, isKeep: /\[KEEP\]/i.test(translation) });
-  }
-  return entries;
-}
+export { parseGlossary };
 
 // ---------- 主流程 ----------
 

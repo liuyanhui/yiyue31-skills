@@ -50,6 +50,7 @@ import { fenceAwareHeadings } from "./segment/segment.mjs";
 import { verify, loadKeepList, loadBrief, fenceAwareAnnotationMatches } from "./verify-mech.mjs";
 import { assemble } from "./merge.mjs";
 import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
+import { parseLedger, parseSpecialPhrases } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 const DIMS = ["accuracy", "translationese", "ai-tone", "readability"];
@@ -88,26 +89,8 @@ function safeRead(p) {
 
 // ---------- 结构化解析（M1c 冻结契约，见文件头注） ----------
 
-export function parseLedger(text) {
-  const keep = new Set();
-  const drop = new Set();
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.match(/^-\s*«(.+?)»\s*(?:→|->)\s*(保留|删除)/);
-    if (m) (m[2] === "保留" ? keep : drop).add(m[1].trim());
-  }
-  return { keep, drop };
-}
-
-export function parseSpecialPhrases(text) {
-  const out = [];
-  for (const line of text.split(/\r?\n/)) {
-    const t = line.trim();
-    if (!t || t.startsWith("#")) continue;
-    const i = t.indexOf("::");
-    if (i > 0) out.push({ en: t.slice(0, i).trim(), zh: t.slice(i + 2).trim() });
-  }
-  return out;
-}
+// 裁定台账 / 精选表的解析已迁入 termbase.mjs（单一事实源）；此处再导出，既有 import 路径不动
+export { parseLedger, parseSpecialPhrases };
 
 export function parseColdRead(text) {
   const cov = {};

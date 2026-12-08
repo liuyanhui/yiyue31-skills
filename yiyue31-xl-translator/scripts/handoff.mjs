@@ -29,35 +29,14 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { scanWorkdir } from "./status.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
+import { parseGlossary, enVariants } from "./termbase.mjs";
 
 const sha12 = (s) => crypto.createHash("sha1").update(s, "utf-8").digest("hex").slice(0, 12);
 const nn2 = (n) => String(n).padStart(2, "0");
 
-// ---------- glossary 解析（表格式 `| English | Translation | Context |`） ----------
+// ---------- glossary 解析：已迁入 termbase.mjs（单一事实源，表头结构化识别）；此处再导出，既有 import 路径不动 ----------
 
-export function parseGlossary(text) {
-  const out = [];
-  for (const line of String(text ?? "").split(/\r?\n/)) {
-    const m = line.match(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|/);
-    if (!m || m[1].toLowerCase() === "english term" || m[1].startsWith("-")) continue; // 表头/分隔行
-    const en = m[1].trim();
-    const zhRaw = m[2].trim();
-    if (!en || !zhRaw || /^\[KEEP\]$/i.test(zhRaw)) continue; // [KEEP] 归 keep-list 硬判
-    const parts = zhRaw.split("/").map((s) => s.trim()).filter(Boolean);
-    out.push({ en, zh: parts[0], aliases: parts.slice(1) });
-  }
-  return out;
-}
-
-// 大小写/单复数归一变体（R8-b）：term / term+s / term+es / 末尾 y→ies
-export function enVariants(en) {
-  const t = en.toLowerCase();
-  const vs = new Set([t]);
-  if (/y$/.test(t)) vs.add(t.slice(0, -1) + "ies");
-  else if (/(?:[sxz]|ch|sh)$/.test(t)) vs.add(t + "es");
-  else vs.add(t + "s");
-  return [...vs];
-}
+export { parseGlossary, enVariants };
 
 // ---------- 投影（纯函数） ----------
 
