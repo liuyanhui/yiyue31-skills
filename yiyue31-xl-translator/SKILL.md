@@ -26,10 +26,10 @@ author: Yiyue31
 
 ## 工作流程
 
-> 执行者：`[脚本]` 确定性、零信任；`[subagent]` 独立调用（**严格串行**，一次一个等返回）；`[主]` 主 agent 编排与轻活。
+> 执行者：`[脚本]` 确定性、零信任；`[subagent]` 独立调用（**哪些阶段可并行见横切机制·并发纪律**）；`[主]` 主 agent 编排与轻活。
 
 ### Step 0 发起与预检 `[主+脚本]`
-- 取文→markdown 化→落 `original-<title>.md`（**落盘即归一 LF**——sha 按落盘字节算，防 CRLF 假错死锁）。brief 缺省（技术读者/意译/中等注释密度/发布用途/**标题双语锚开**/**双语对照关**）直接落盘**不问用户**；可得时附可选行 `来源:`/`作者:`（终检元信息头字段源）。
+- 取文→markdown 化→落 `original-<title>.md`（**落盘即归一 LF**——sha 按落盘字节算，防 CRLF 假错死锁）。brief 按缺省直接落盘**不问用户**（缺省值见下条披露语）；可得时附可选行 `来源:`/`作者:`（终检元信息头字段源）。
 - 规模预检（`word-counter.mjs`）：**>40KB 单条件**才走 xl，否则自动交接 translator（读 `{translator-skill-dir}/SKILL.md` 执行 + 披露一行；不可读时退化本 skill 单 chunk 跑完——零运行时依赖）；`--xl-force` 为测试旁路。
 - brief 扁平 key:value 逐行落盘，`双语对照: 关` 为缺省行（交付配置非翻译参数——细则见 references/bilingual.md）。
 - 原文完整性 WARN（末句截断/围栏不配对，不阻塞）；预算公告（chunk 数/调用基线/预计会话数 + **一行 brief 披露**："按技术读者/意译/中等注释密度/发布用途/标题双语锚开/双语对照关处理——想改就说'换成直译/注释少点/标题不加英文/要双语对照'"——通知非询问，用户须从此处知晓全部可改项）+ **原文 sha1（前 12 位）与 chunk 数**（聊天留痕分母锚，交付回显）+ 喊停方式与样张入口（"先翻第 N 章出样张"，确认风格后放全量）。
@@ -70,8 +70,8 @@ author: Yiyue31
 ### Step 6 审校 `[subagent]` 串行
 - **四维独立、全覆盖、不合并、不抽样**：准确性 / 翻译腔 / AI 味 / 可读性——prompt 分别为 `{skill-dir}/references/evaluate-accuracy.md`、`evaluate-translationese.md`、`evaluate-ai-tone.md`、`evaluate-readability.md`；可读性维度**每 4 chunk 加文风对漂抽查**（派发消息注明触发）。
 - **送审单元（节级锚）**：首审 = **整 chunk × 4 维**一次送审（§8 选型）；修复后仅 **sha 变化节 × 4 维 delta 补审**（只审变化节 + 邻节只读语境）；单元经 `staging/` 统一物化同构派发；**派发附该 chunk 原文全文作只读对照**（逐项核对依据；探针单元无原文，正常）；分节报告 + 每节独立结论。
-- **C4 派发口径**（S2②）：staging 总行数/起止标题/节名枚举由 `status.mjs` 派发清单自动派生（`c4:` 行，随派发指令附给审校者——报告 sha 表逐字照抄）；agent 派发前自觉 `grep -n "^#" staging/<file>` 核对节序一致；终检随机抽核 ≥3 份兜底（`--seed N` 可复现，结果落 events）。
-- 输入含 **per-chunk glossary 投影** + brief + **文风卡投影（handoff/style-card-proj.md，≤2KB）+ anchor 节选**（判卷口径 = 对照文风卡判偏离，四维均附；卡全文仅主上下文——包预算红线 §5）+ 翻译腔维度另附**已裁定保留术语聚合视图**（括注 (a) 类首现口径）；**报告头三行 `sha:/model:/time:`，整 chunk 首审另附逐节 sha 表（`sec:` 行）**——由 `status.mjs` 自译文内容派生，随派发指令附给审校者**逐字照抄、禁手算**（机器解析契约）；undersize/模板签名阈值随单元大小缩放；异模型尽量，环境不可控时 REPORT 披露。
+- **C4 派发口径**（S2②）：staging 总行数/起止标题/节名枚举由 `status.mjs` 派发清单自动派生（`c4:` 行，随派发指令附给审校者——报告 sha 表逐字照抄）；派发前 `grep -n "^#" staging/<file>` 核对节序；终检随机抽核 ≥3 份兜底（`--seed N` 可复现）。
+- 输入含 **per-chunk glossary 投影** + brief + **文风卡投影（handoff/style-card-proj.md，≤2KB）+ anchor 节选**（判卷口径 = 对照文风卡判偏离，四维均附；卡全文仅主上下文——包预算红线 §5）+ 翻译腔维度另附**已裁定保留术语聚合视图**（括注 (a) 类首现口径）；**报告头三行 `sha:/model:/time:`，整 chunk 首审另附逐节 sha 表（`sec:` 行）**——`status.mjs` 派生、随派发指令附上，审校者**逐字照抄、禁手算**（机器解析契约）；undersize/模板签名阈值随单元大小缩放；异模型尽量，环境不可控时 REPORT 披露。
 - 关卡：四维报告齐备且非 stale。
 
 ### Step 7 修复闭环 `[主+脚本]`
@@ -99,7 +99,7 @@ author: Yiyue31
 
 ## 横切机制
 
-- **状态命令 = resume oracle**（`status.mjs`）：冷启动入口；再触发自动检测续跑；**双段契约**（人话一行 + 动作指令）。**C3 拆分**：`progress` 默认只读渲染零副作用；`dispatch` 才物化 + 追加事件。状态纯推导自文件系统，**唯一续跑文档 `status.md`**；人话行与 --json 同源推导（plainLines 单源+自一致性断言；suspend 史无 pending 亦出 PENDING-USER 菜单）。
+- **状态命令 = resume oracle**（`status.mjs`）：冷启动入口；再触发自动检测续跑；**双段契约**（人话一行 + 动作指令）。**C3 拆分**：`progress` 默认只读渲染零副作用；`dispatch` 才物化 + 追加事件。状态纯推导自文件系统，**唯一续跑文档 `status.md`**；人话行与 --json 同源（suspend 史无 pending 亦出 PENDING-USER 菜单）。
 - **冷启动卡（S3③）**：`--verb dispatch` 自动再生 `handoff/cold-start.md`（机器生成视图：欠账表与 --json 同源、含下次动作口令；守卫收尾退出同样再生）——新会话先读它再跑 status.mjs 冷启动。
 - **节级锚与 delta 队列生于脚本**：审校锚 = 逐节 sha 表（`sectionSlices`——与分段同款 fence 感知节边界；status/final-gate/verify-mech 三脚本同源派生）；修复后重审队列 = 变化节 × 4 维差集。报告锚一律脚本从内容派生，**禁止人工拼接**（夹具钉死 test/README）。
 - **决策落盘纪律（S2③）**：审校建议/统稿清单/历史参考的**采纳或不采纳当场落 analysis-notes**（逐条一句理由）——禁口头决策、禁事后补记。
@@ -109,10 +109,10 @@ author: Yiyue31
 - **派发纪律**：派发指令 inputs/outputs 一律**绝对路径**（status 输出相对路径，subagent cwd 不定）；prompt 内相对路径以派发指令为准。
 - **用户动词表**（继续/进度/停止/重翻/重新翻译/样张/双语对照）逐动词出口见 `{skill-dir}/references/verbs.md`。
 - **brief 中途变更按性质分类**：注释密度档→不重翻（`«»` 仍在，按新档重跑 Step 4）；文风类→仅下游生效 + 登记统稿重点扫描；根本类（受众/用途）→披露代价由用户选。brief.md 更新落盘，status.md 记变更点。
-- **会话预算与派发守卫（S3①②）**：每会话 N 单元干净退出（N=保险丝兜底，水位为主信号；单元=一次 subagent 调用 ~11/chunk）；dispatch 前置守卫——RAM 可用 <500MB 拒派发收尾退出（exit 4，GUARD_RAM_MB 可注入测试）、剩余上下文水位 <20% 干净退出（exit 0）再生交接卡；剩余上下文百分比由主 agent 每轮派发前按已处理单元×实测成本估算、经 GUARD_CTX_PCT 注入（代理计数=events dispatchedSinceSessionEnd，缺省 WARN 放行）；守卫/水位/预算收尾均落 session-end 事件（R14 跨会话复位）。
+- **会话预算与派发守卫（S3①②）**：每会话 N 单元干净退出（N=保险丝兜底，水位为主信号）；dispatch 前置守卫——RAM 可用 <500MB 拒派发收尾退出（exit 4）、剩余上下文水位 <20% 干净退出（exit 0）再生交接卡（水位由主 agent 每轮派发前估算、经 GUARD_CTX_PCT 注入，缺省 WARN 放行）；守卫/水位/预算收尾均落 session-end 事件（R14 跨会话复位）。单元口径、估算方法与测试注入见 references/env-playbook.md。
 - **subagent 回传纪律**：仅回传 落盘路径 + 一行结论 + FAIL 项计数，报告/产物全文只落盘——保主上下文 O(1)。
 - **PENDING-USER 挂起态**：`pending.md` 存在即挂起；处理后自动续跑——零介入唯一合法例外；待决终态一律走此门（不带病交付）。菜单：①继续（换模型/调参并记录）②手修后说"继续翻译"（按新 sha 重审）③终止。
-- **并发参数** `--concurrency N` 默认 1；仅限"尴尬并行"阶段（翻译/裁定/校验/审校）；统稿/冷读/终检永远单发；**禁止自动上调**。
+- **并发纪律**（用户 2026-10-28 指令）：主 agent 同阶段派发可 **2-3 个 subagent 并行**，仅限"尴尬并行"阶段（翻译/裁定/校验/审校/探针）——编程/测试任务仍串行；统稿/冷读/终检永远单发；RAM 可用 <500MB 或 OOM 迹象时回退串行。`--concurrency N` 维持默认 1、**禁止自动上调**（并行由主 agent 派发层实现，不经脚本参数）。
 - **原文变更 re-keying**：chunk 按内容 sha 匹配保留成果（非序号）；原文 sha 变更 → 仅内容 sha 变更的 chunk 作废重翻，下游仅 **N+1 邻 chunk** handoff②/串行增强段重生成，全局阶段（merge/统稿/冷读/终检）作废重走。
 - **交付后**：交付物 sha 已锚入 REPORT，再入不符 = 用户手改 → 询问"保留手修 or 重新交付"（手修永不覆盖）。**术语统一轻命令**：glossary 更新 → 全稿机械替换（逐条 diff 落盘）→ 受影响 chunk 重跑 Step 5 → final-gate 重入（不重翻译）。
 
