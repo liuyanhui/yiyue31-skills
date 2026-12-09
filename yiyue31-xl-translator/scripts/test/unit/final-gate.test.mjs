@@ -164,19 +164,30 @@ const C3_TRANS = `## 伽马收尾
 收尾段落：这并非微不足道的改动，已验证两次。
 `;
 
-// 组装全绿工作目录（manifest/chunks/译文/裁定/verify 流水/24 份报告/merged/冷读/pm-review/探针 truth+报告）
-function greenDir() {
+// chunk 规格：{ name, orig, trans, ledger }。默认 3 chunk 规格 = 原夹具原文（chunk 01 含保留+删除；02/03 空台账）
+const DEFAULT_CHUNKS = [
+  { name: "chunk-01-alpha.md", orig: C1_ORIG, trans: C1_TRANS, ledger: "# 台账 01\n- «system» → 保留\n- «intro» → 删除\n" },
+  { name: "chunk-02-beta.md", orig: C2_ORIG, trans: C2_TRANS, ledger: "# 台账 02\n（本 chunk 无 » 标记）\n" },
+  { name: "chunk-03-gamma.md", orig: C3_ORIG, trans: C3_TRANS, ledger: "# 台账 03\n（本 chunk 无 » 标记）\n" },
+];
+
+// 按 chunk 规格表组装全绿工作目录（manifest/chunks/译文/裁定/verify 流水/4 维 × 逐 chunk 报告/merged/冷读/
+// pm-review/探针 truth+报告）。greenDir() = 默认 3 chunk；TA8 用 7 chunk 规格（TC-A-06）。
+function greenDirWith(chunkSpecs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fg-"));
-  const origs = { 1: C1_ORIG, 2: C2_ORIG, 3: C3_ORIG };
-  const names = { 1: "chunk-01-alpha.md", 2: "chunk-02-beta.md", 3: "chunk-03-gamma.md" };
-  const trans = { 1: C1_TRANS, 2: C2_TRANS, 3: C3_TRANS };
-  for (const n of [1, 2, 3]) {
+  const nns = chunkSpecs.map((_, i) => i + 1);
+  const names = {};
+  const trans = {};
+  for (const n of nns) {
+    const c = chunkSpecs[n - 1];
+    names[n] = c.name;
+    trans[n] = c.trans;
     fs.mkdirSync(path.join(dir, "chunks"), { recursive: true });
     fs.mkdirSync(path.join(dir, "translated-chunks"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "chunks", names[n]), origs[n], "utf-8");
-    fs.writeFileSync(path.join(dir, "translated-chunks", `translated-chunk-${nn2(n)}.md`), trans[n], "utf-8");
+    fs.writeFileSync(path.join(dir, "chunks", c.name), c.orig, "utf-8");
+    fs.writeFileSync(path.join(dir, "translated-chunks", `translated-chunk-${nn2(n)}.md`), c.trans, "utf-8");
   }
-  const original = origs[1] + origs[2] + origs[3];
+  const original = chunkSpecs.map((c) => c.orig).join("");
   fs.writeFileSync(path.join(dir, "original-fintest.md"), original, "utf-8");
   const L = [
     "# 分段清单（manifest）",
@@ -185,15 +196,15 @@ function greenDir() {
     "",
     "| NN | 文件 | KB | 行 | sha1 |",
     "|----|------|----|----|------|",
-    ...[1, 2, 3].map((n) => `| ${nn2(n)} | ${names[n]} | 0.5 | 1-9 | ${sha12(origs[n])} |`),
+    ...nns.map((n) => `| ${nn2(n)} | ${names[n]} | 0.5 | 1-9 | ${sha12(chunkSpecs[n - 1].orig)} |`),
   ];
   fs.writeFileSync(path.join(dir, "manifest.md"), L.join("\n") + "\n", "utf-8");
 
-  // 裁定台账（chunk 01 含保留+删除；02/03 空台账）
+  // 裁定台账（逐 chunk 规格；默认规格 = chunk 01 含保留+删除，02/03 空台账）
   fs.mkdirSync(path.join(dir, "adjudications"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "adjudications", "adjudication-chunk-01.md"), "# 台账 01\n- «system» → 保留\n- «intro» → 删除\n", "utf-8");
-  fs.writeFileSync(path.join(dir, "adjudications", "adjudication-chunk-02.md"), "# 台账 02\n（本 chunk 无 » 标记）\n", "utf-8");
-  fs.writeFileSync(path.join(dir, "adjudications", "adjudication-chunk-03.md"), "# 台账 03\n（本 chunk 无 » 标记）\n", "utf-8");
+  for (const n of nns) {
+    fs.writeFileSync(path.join(dir, "adjudications", `adjudication-chunk-${nn2(n)}.md`), chunkSpecs[n - 1].ledger, "utf-8");
+  }
 
   // 精选表（R23：chunk 01 原文含左值）
   fs.writeFileSync(path.join(dir, "special-phrases-fintest.md"), "# 精选表\nthe quick brown fox :: 敏捷的棕色狐狸\n", "utf-8");
@@ -204,13 +215,13 @@ function greenDir() {
   // verify 流水（merge 的筛选依据；final-gate 不信它、自己重跑）
   fs.writeFileSync(
     path.join(dir, "verify-results.json"),
-    JSON.stringify({ results: [1, 2, 3].map((n) => ({ nn: n, passed: true, translationSha: sha12(trans[n]) })) }),
+    JSON.stringify({ results: nns.map((n) => ({ nn: n, passed: true, translationSha: sha12(trans[n]) })) }),
     "utf-8"
   );
 
-  // 全量审校报告（S2① 节级契约：4 维整 chunk 首审 × 3 chunk；头三行 + 逐节 sha 表 fresh；内容互异防模板签名）
+  // 全量审校报告（S2① 节级契约：4 维整 chunk 首审 × 每 chunk；头三行 + 逐节 sha 表 fresh；内容互异防模板签名）
   fs.mkdirSync(path.join(dir, "reviews"), { recursive: true });
-  for (const n of [1, 2, 3]) {
+  for (const n of nns) {
     const secs = sectionSlices(trans[n]);
     for (const dim of DIMS) {
       const L = [`sha: ${sha12(trans[n])}`, "model: test", `time: 2026-10-16T00:00:0${n}Z`];
@@ -237,7 +248,7 @@ function greenDir() {
   // 冷读台账（逐 chunk sha 覆盖）
   fs.writeFileSync(
     path.join(dir, "cold-read-fintest.md"),
-    ["# 冷读台账（fintest）", "", ...[1, 2, 3].map((n) => `- chunk ${nn2(n)}: sha ${sha12(trans[n])}（发现 0）`), "", "结论：未发现文风断裂或跨章不一致。\n"].join("\n"),
+    ["# 冷读台账（fintest）", "", ...nns.map((n) => `- chunk ${nn2(n)}: sha ${sha12(trans[n])}（发现 0）`), "", "结论：未发现文风断裂或跨章不一致。\n"].join("\n"),
     "utf-8"
   );
 
@@ -250,7 +261,8 @@ function greenDir() {
       `merged-sha: ${mergedSha}`,
       "",
       "## 选样清单",
-      "- chunk 03: 选样结论：术语处理一致、数字无误、接缝自然，可放行。",
+      // 必备选样集（final-gate requiredSamples 同款规则：每 5 抽 1，无则兜底末 chunk）——默认 3 chunk 即 chunk 03
+      ...[...requiredSamples(nns.length, [])].map((n) => `- chunk ${nn2(n)}: 选样结论：术语处理一致、数字无误、接缝自然，可放行。`),
       "",
       "## 步骤合规表",
       "- 准确性（accuracy）：✅ 全覆盖，无阻断发现",
@@ -264,6 +276,10 @@ function greenDir() {
   );
 
   return { dir, truthFile, truth, mergedSha, trans, names };
+}
+
+function greenDir() {
+  return greenDirWith(DEFAULT_CHUNKS);
 }
 
 // ---------- S2② C4 抽核辅助：合成带 c4 detail 的 dispatch 事件（与 status.mjs 派发同构） ----------
@@ -635,6 +651,169 @@ test("R23：精选表形态不符 → FAIL；无精选表文件 → 不报错", 
   } finally {
     fs.rmSync(b.truthFile, { force: true });
     fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TA8：括注重复（S9；TC-A-06）——终检第 6.5 段硬判 ----------
+
+// 7 chunk 规格：01 / 02 = 默认夹具；03 是全文首现保留方；04–07 普通小节（无括注）。各用例只替换出问题的 chunk。
+const plainChunk = (n, en, cn) => ({
+  name: `chunk-${nn2(n)}-part.md`,
+  orig: `## ${en}\n\nPlain paragraph number ${n} with nothing special inside.\n`,
+  trans: `## ${cn}\n*${en}*\n\n普通段落，编号 ${n}，无特殊内容。\n`,
+  ledger: `# 台账 ${nn2(n)}\n（本 chunk 无 » 标记）\n`,
+});
+// chunk 03 保留 «agent»（译文一处首现括注）
+const C3_AGENT = {
+  ...DEFAULT_CHUNKS[2],
+  trans: C3_TRANS.replace("已验证两次。", "已验证两次。智能体（agent）完成核验。"),
+  ledger: "# 台账 03\n- «agent» → 保留\n",
+};
+// chunk 07 再现同一括注——台账写作 «Agents»（annoKey 归一后与 «agent» 同键）
+const C7_AGENTS = {
+  name: "chunk-07-part.md",
+  orig: "## Omega Tail\n\nClosing paragraph number 7 with a final remark.\n",
+  trans: "## 欧米伽收尾\n*Omega Tail*\n\n收尾段落，编号 7，附最终备注。智能体（Agents）参与复核。\n",
+  ledger: "# 台账 07\n- «Agents» → 保留\n",
+};
+// 豁免：c03 / c07 都保留精选表左值括注 «the quick brown fox» 与 URL 括注，译文各一处
+const C3_EXEMPT = {
+  ...DEFAULT_CHUNKS[2],
+  orig: `${C3_ORIG}See https://example.com/x for the closing notes.\n`,
+  trans: C3_TRANS.replace("已验证两次。", "已验证两次。精选短语敏捷的棕色狐狸（the quick brown fox），另见文档（https://example.com/x）。"),
+  ledger: "# 台账 03\n- «the quick brown fox» → 保留\n- «https://example.com/x» → 保留\n",
+};
+const C7_EXEMPT = {
+  name: "chunk-07-part.md",
+  orig: "## Omega Tail\n\nClosing paragraph number 7 with a final remark. See https://example.com/x as well.\n",
+  trans: "## 欧米伽收尾\n*Omega Tail*\n\n收尾段落，编号 7，附最终备注。另见文档（https://example.com/x），精选短语敏捷的棕色狐狸（the quick brown fox）。\n",
+  ledger: "# 台账 07\n- «the quick brown fox» → 保留\n- «https://example.com/x» → 保留\n",
+};
+// 同 chunk 重复：译文里依次出现 forms 里的括注，台账把它们都登记为保留
+const withinChunk = (n, forms, orig = `## Kappa ${n}\n\nPlain paragraph number ${n} with nothing special inside.\n`) => ({
+  name: `chunk-${nn2(n)}-part.md`,
+  orig,
+  trans: `## 卡帕 ${n}\n*Kappa ${n}*\n\n普通段落，编号 ${n}，无特殊内容。${forms.map((f, i) => `智能体${"一二三四"[i]}（${f}）`).join("与")}。\n`,
+  ledger: `# 台账 ${nn2(n)}\n${[...new Set(forms)].map((f) => `- «${f}» → 保留`).join("\n")}\n`,
+});
+const spec7 = ({ c3 = DEFAULT_CHUNKS[2], c5 = plainChunk(5, "Epsilon Five", "伊普西隆五"), c7 = plainChunk(7, "Omega Tail", "欧米伽收尾") } = {}) => [
+  DEFAULT_CHUNKS[0],
+  DEFAULT_CHUNKS[1],
+  c3,
+  plainChunk(4, "Delta Four", "德尔塔四"),
+  c5,
+  plainChunk(6, "Zeta Six", "泽塔六"),
+  c7,
+];
+const rmGreen = (g) => {
+  fs.rmSync(g.truthFile, { force: true });
+  fs.rmSync(g.dir, { recursive: true, force: true });
+};
+const failLines = (r) => JSON.stringify(r.fails.map((f) => [f.scope, f.check, f.message]), null, 2);
+
+test("TA8-1 终检跨 chunk 括注重复：c03 与 c07 都保留 «agent»（c07 台账写作 «Agents»）→ { scope: 7, check: annotation-dup }，message 含「首现 c03」，exit 3", () => {
+  // 对照：c07 不保留 → 整目录 PASS——下面的 exit 3 只归因于括注重复
+  const clean = greenDirWith(spec7());
+  try {
+    const r0 = runGate(clean.dir, { probeTruth: clean.truthFile });
+    assert.deepEqual(r0.fails, [], failLines(r0));
+    assert.equal(r0.exitCode, 0);
+  } finally {
+    rmGreen(clean);
+  }
+  const dup = greenDirWith(spec7({ c3: C3_AGENT, c7: C7_AGENTS }));
+  try {
+    const r = runGate(dup.dir, { probeTruth: dup.truthFile });
+    assert.deepEqual(r.fails, [{ scope: 7, check: "annotation-dup", message: "括注重复：「agent」全文已在 chunk 03 保留，本 chunk 再现应删除标记（首现 c03）" }], failLines(r));
+    assert.equal(r.exitCode, 3, "scoped：半径只有违规 chunk 07");
+    assert.equal(r.radius, "scoped");
+    assert.deepEqual(r.scopedChunks, [7], "归属方 chunk 03 不在半径里");
+    assert.ok(!fs.existsSync(path.join(dup.dir, "translated-fintest-zh.md")), "FAIL 不得改名");
+    assert.ok(fs.existsSync(path.join(dup.dir, "merged-draft.md")), "临时稿保留供修复");
+    assert.ok(
+      fs.readFileSync(path.join(dup.dir, "REPORT.md"), "utf-8").includes("[annotation-dup]（半径：chunk 07）括注重复：「agent」全文已在 chunk 03 保留，本 chunk 再现应删除标记（首现 c03）"),
+      "REPORT 的 FAIL 清单带该行"
+    );
+    // 计入"连续 FAIL ≥3 → PENDING-USER"，不豁免：第 3 次写 pending.md
+    assert.equal(runGate(dup.dir, { probeTruth: dup.truthFile }).exitCode, 3);
+    assert.equal(runGate(dup.dir, { probeTruth: dup.truthFile }).exitCode, 3);
+    const pending = fs.readFileSync(path.join(dup.dir, "pending.md"), "utf-8");
+    assert.ok(pending.includes("pending-user") && pending.includes("连续 FAIL") && pending.includes("scoped chunk 07"), pending);
+  } finally {
+    rmGreen(dup);
+  }
+  // 豁免同第 6 段：c03 与 c07 都保留精选表左值括注与 URL 括注（各在译文里出现一处）→ 不报 annotation-dup，整目录 PASS
+  const ex = greenDirWith(spec7({ c3: C3_EXEMPT, c7: C7_EXEMPT }));
+  try {
+    const r = runGate(ex.dir, { probeTruth: ex.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+  } finally {
+    rmGreen(ex);
+  }
+});
+
+test("TA8-2 终检同 chunk 括注重复：c05 译文里 «agent» 出现两次（同形 / «agent» + «Agents» 异形）→ annotation-dup、scope 为该 chunk，exit 3；与跨 chunk 并存各报各的；豁免括注不报", () => {
+  const WITHIN = { scope: 5, check: "annotation-dup", message: "括注重复：「agent」在本 chunk 译文出现 2 次——只保留首处" };
+  for (const [label, forms] of [["同形", ["agent", "agent"]], ["异形", ["agent", "Agents"]]]) {
+    const g = greenDirWith(spec7({ c5: withinChunk(5, forms) }));
+    try {
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails, [WITHIN], `${label}：${failLines(r)}`);
+      assert.equal(r.exitCode, 3, `${label}：scoped`);
+      assert.deepEqual(r.scopedChunks, [5], `${label}：scope 为该 chunk`);
+      assert.ok(
+        fs.readFileSync(path.join(g.dir, "REPORT.md"), "utf-8").includes("[annotation-dup]（半径：chunk 05）括注重复：「agent」在本 chunk 译文出现 2 次——只保留首处"),
+        `${label}：REPORT 的 FAIL 清单带该行`
+      );
+    } finally {
+      rmGreen(g);
+    }
+  }
+  // 三次 → count 3
+  const tri = greenDirWith(spec7({ c5: withinChunk(5, ["agent", "agent", "Agents"]) }));
+  try {
+    const r = runGate(tri.dir, { probeTruth: tri.truthFile });
+    assert.deepEqual(r.fails, [{ scope: 5, check: "annotation-dup", message: "括注重复：「agent」在本 chunk 译文出现 3 次——只保留首处" }], failLines(r));
+  } finally {
+    rmGreen(tri);
+  }
+  // 并存：c03 / c07 跨 chunk 重复 «agent» + c05 同 chunk 重复另一个括注 «beta» → 各报各的（先跨 chunk、后同 chunk），
+  // 半径 scoped chunk 07、05，exit 3
+  const CROSS = { scope: 7, check: "annotation-dup", message: "括注重复：「agent」全文已在 chunk 03 保留，本 chunk 再现应删除标记（首现 c03）" };
+  const both = greenDirWith(spec7({ c3: C3_AGENT, c5: withinChunk(5, ["beta", "beta"]), c7: C7_AGENTS }));
+  try {
+    const r = runGate(both.dir, { probeTruth: both.truthFile });
+    assert.deepEqual(r.fails, [CROSS, { scope: 5, check: "annotation-dup", message: "括注重复：「beta」在本 chunk 译文出现 2 次——只保留首处" }], failLines(r));
+    assert.equal(r.exitCode, 3);
+    assert.deepEqual(r.scopedChunks, [7, 5]);
+  } finally {
+    rmGreen(both);
+  }
+  // 同一括注既跨 chunk 又在本 chunk 重复（c05 也保留 «agent»、译文两处）：cross 一条（violators 按升序 = 05、07 各报一行）
+  // + within 一条；半径 scoped chunk 05、07
+  const CROSS_5 = { scope: 5, check: "annotation-dup", message: "括注重复：「agent」全文已在 chunk 03 保留，本 chunk 再现应删除标记（首现 c03）" };
+  const tri2 = greenDirWith(spec7({ c3: C3_AGENT, c5: withinChunk(5, ["agent", "agent"]), c7: C7_AGENTS }));
+  try {
+    const r = runGate(tri2.dir, { probeTruth: tri2.truthFile });
+    assert.deepEqual(r.fails, [CROSS_5, CROSS, WITHIN], failLines(r));
+    assert.equal(r.exitCode, 3);
+    assert.deepEqual(r.scopedChunks, [5, 7]);
+  } finally {
+    rmGreen(tri2);
+  }
+  // 豁免同第 6 段：c05 的重复括注是精选表左值 / URL（台账同样登记为保留）→ 不报 annotation-dup，整目录 PASS
+  const ex = greenDirWith(
+    spec7({
+      c5: withinChunk(5, ["the quick brown fox", "https://example.com/x", "the quick brown fox", "https://example.com/x"], "## Kappa 5\n\nPlain paragraph number 5 with nothing special inside. See https://example.com/x for details.\n"),
+    })
+  );
+  try {
+    const r = runGate(ex.dir, { probeTruth: ex.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+  } finally {
+    rmGreen(ex);
   }
 });
 

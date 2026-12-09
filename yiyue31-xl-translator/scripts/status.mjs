@@ -2,7 +2,8 @@
 //
 // 一条状态命令 = resume oracle：冷启动入口 / 断点续跑 / 探针队列注入 / 用户动词响应。
 // 核心纪律：
-// 1. 状态纯推导自文件系统（chunks/manifest/translated/reviews/verify-results/events.jsonl），
+// 1. 状态纯推导自文件系统（chunks/manifest/translated/reviews/verify-results/events.jsonl
+//    + 裁定台账内容与精选表，S9 括注重复），
 //    推导结果**整体重写**进唯一续跑文档 status.md（固定名）——它是物化视图非事实源：
 //    删掉可重建、伪造被下次推导覆盖（零信任不变）。
 // 2. 双段契约输出（R13）：人话一段（用户视角）+ 动作指令一段（主 agent 视角
@@ -35,6 +36,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { buildIndex, parseSections } from "./segment/segment.mjs";
+import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, duplicateAnnotations } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // ---------- 常量 ----------
@@ -404,6 +406,16 @@ export function scanWorkdir(dir) {
       ? fs.readdirSync(path.join(dir, "adjudications")).map((f) => Number(f.match(/(\d+)/)?.[1] ?? -1)).filter((n) => n > 0)
       : []
   );
+  // S9 括注重复（TC-A-06）的推导输入：逐 chunk 台账保留集（台账文件缺失 = 空集）与精选表左值集合（豁免集）。
+  // 台账解析统一走 termbase 的 parseLedger（单一事实源）。这两项不进 fingerprint()（D10：台账变更总伴随译文变更）。
+  inv.annotationKeeps = new Map(); // chunk 号 → 该台账的保留集（Set）
+  for (const c of inv.chunks) {
+    const ledgerText = safeRead(path.join(dir, "adjudications", `adjudication-chunk-${String(c.nn).padStart(2, "0")}.md`));
+    inv.annotationKeeps.set(c.nn, ledgerText == null ? new Set() : parseLedger(ledgerText).keep);
+  }
+  inv.specialPhraseEns = new Set(
+    parseSpecialPhrases(safeRead(path.join(dir, `special-phrases-${inv.title}.md`)) ?? "").map((p) => p.en)
+  );
   inv.reviews = {}; // reviews[nn][dim] = { whole: 头|null, secs: { sK: 头 } }（S2① 节级锚）
   const rdir = path.join(dir, "reviews");
   if (fs.existsSync(rdir)) {
@@ -504,6 +516,21 @@ export function deriveState(inv) {
   // re-keying 检测：原文 sha ≠ manifest 记录 → 分段过期（动作 = 重分段 + 内容 sha 匹配保成果）
   st.needsResegment = inv.manifestOriginalSha != null && inv.manifestOriginalSha !== inv.originalSha;
 
+  // S9 括注重复（TC-A-06；D5）：全文只保留首现那一处，但裁定是逐 chunk 并行做的——
+  // ① 跨 chunk：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，违规方 = 其余）；
+  // ② 同 chunk：译文里同一括注出现 ≥2 次（以译文出现次数为准，D14）。
+  // 这里只提示 + 把违规方的阶段派生回 adjudicate（回 Step 4 删标记），硬判在终检第 6.5 段。
+  // 为什么前移：只靠终检，重复要拖到冻结窗之后才暴露，修一次要走 fixer → delta 重审 → 冷读刷新 → pm-review 重生成。
+  const exempt = inv.specialPhraseEns ?? new Set();
+  const { cross } = findDuplicateKeeps([...(inv.annotationKeeps ?? new Map())].map(([nn, keep]) => ({ nn, keep })), { exempt });
+  const violatorSet = new Set(cross.flatMap((x) => x.violators));
+  for (const x of cross) {
+    for (const v of x.violators) {
+      st.warnings.push(`括注重复：「${x.key}」全文已在 chunk ${nn2(x.owner)} 首现保留，chunk ${nn2(v)} 须回 Step 4 删除该标记`);
+    }
+  }
+  const within = []; // 同 chunk 重复：[{ nn, key, count }]
+
   for (const c of inv.chunks) {
     const t = inv.translated[c.nn] ?? null;
     const v = inv.verify[c.nn] ?? null;
@@ -546,8 +573,18 @@ export function deriveState(inv) {
       s.stage = "residue"; // S2④：修复环超限停修（事件流事实源派生，非内存态）
       st.warnings.push(`chunk ${c.nn} 修复环超限停修（residue 登记）——项目继续（S2③ 双计数器）`);
     }
+    // S9 ②：同 chunk 重复按译文的括注出现次数判（台账行数不算，D14）
+    const dups = duplicateAnnotations(t.text, { exempt });
+    for (const d of dups) {
+      within.push({ nn: c.nn, key: d.key, count: d.count });
+      st.warnings.push(`括注重复：chunk ${nn2(c.nn)} 译文里「${d.key}」出现 ${d.count} 次——回 Step 4 只留首处`);
+    }
+    // S9 ① ② 的阶段回落：违规方或本 chunk 有重复 → 回 adjudicate。residue 不被覆盖（更强的停修信号）；
+    // 必须在下方全局阶段推导之前——allDone 才跟着变，全局不会带着重复括注进 merge。
+    if (s.stage !== "residue" && (violatorSet.has(c.nn) || dups.length)) s.stage = "adjudicate";
     st.chunks.push(s);
   }
+  st.annotationDups = { cross, within }; // --json 同源输出；fingerprint() 不收（D10）
 
   // 全局阶段（R1：任一 chunk 未完成前不进全局；进入后整体作废重走；S2④ residue 停修 chunk 不阻塞推进）
   const allDone = st.chunks.length > 0 && st.chunks.every((c) => c.stage === "done" || c.stage === "residue");

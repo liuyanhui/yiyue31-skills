@@ -35,6 +35,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
+import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // ---------- 文本抽取（fork 源继承，行为不回归） ----------
@@ -81,27 +82,11 @@ export function extractUrls(text) {
   return urls;
 }
 
-// 括注（英文）定义：半角 ( ) 与全角（ ）都计入，括注内须含 ≥2 个连续 ASCII 字母。
-// final-gate G3 括注对账复用同一匹配（同源——两处口径不一致时对账必误伤）。
-export function englishAnnotationMatches(text) {
-  const out = [];
-  const re = /[（(]([^()（）]*?)[)）]/g;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    if (/[a-zA-Z]{2,}/.test(m[1])) out.push(m[1]);
-  }
-  return out;
-}
-
-// B1 围栏豁免（2026-09-14 M3 回写）：G3 括注对账时剥离围栏代码块——块内英文括注
-// 是代码本体而非译文注释，计入集合则必然 extra 误报（M3 实证 39 项，靠兜底台账人力消解）。
-// 与 stripMechanical 的围栏剥离同源（``` 和 ~~~），但仅替换为空格不做其他剥离。
-export function fenceAwareAnnotationMatches(text) {
-  const stripped = String(text ?? "")
-    .replace(/```[^\n`]*\n?[\s\S]*?```/g, " ")
-    .replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, " ");
-  return englishAnnotationMatches(stripped);
-}
+// 括注匹配（fork 源继承）：englishAnnotationMatches / fenceAwareAnnotationMatches 的函数体已迁入
+// termbase.mjs（TC-A-06 做法B——括注重复判定要用同一套匹配，status.mjs 也要用该判定，而本模块已 import
+// status.mjs；函数体留在这里则 status 反向 import 即成环）。此处再导出：import 路径不变、这里没有第二份实现。
+// 迁入前后对同一输入输出不变（迁移前实取的输出钉在 termbase.test.mjs）。
+export { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations };
 
 export function countEnglishAnnotations(text) {
   return englishAnnotationMatches(text).length;

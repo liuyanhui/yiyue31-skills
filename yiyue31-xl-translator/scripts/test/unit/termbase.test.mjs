@@ -44,11 +44,16 @@ import {
   loadRegistry,
   resolveCoverage,
   judgeCoverage,
+  findDuplicateKeeps,
+  englishAnnotationMatches,
+  fenceAwareAnnotationMatches,
+  duplicateAnnotations,
 } from "../../termbase.mjs";
 import * as termbase from "../../termbase.mjs";
 import * as handoff from "../../handoff.mjs";
 import * as finalGate from "../../final-gate.mjs";
 import * as consistency from "../../consistency.mjs";
+import * as verifyMech from "../../verify-mech.mjs";
 import { scanWorkdir } from "../../status.mjs";
 import { symlinkCliGuard } from "../../cli-guard.mjs";
 import { loadKeepList, checkKeepList } from "../../verify-mech.mjs";
@@ -303,6 +308,121 @@ test("parseSpecialPhrases 夹具 3/3：空串 → []；CRLF 行尾与紧贴 :: �
     { en: "foo", zh: "福" },
     { en: "bar", zh: "巴" },
   ]);
+});
+
+// ---------- TA6：括注重复（S9；TC-A-06）——跨 chunk 聚合在此；豁免与同 chunk 在 verify-mech.test.mjs ----------
+
+const keepOf = (s) => parseLedger(s).keep;
+
+test("TA6-1 跨 chunk 重复保留：c03 与 c07 都保留 «agent» → cross 一条，owner 3、violators [7]；单 chunk 保留 / 三 chunk / 两条重复的排序 / 空输入", () => {
+  // 入参故意把 c07 放在 c03 之前：归属仍是最小 chunk 号，违规方是其余
+  const r = findDuplicateKeeps([
+    { nn: 7, keep: keepOf("- «agent» → 保留\n") },
+    { nn: 3, keep: keepOf("- «agent» → 保留\n- «system» → 保留\n") },
+  ]);
+  assert.deepEqual(r, { cross: [{ key: "agent", owner: 3, violators: [7] }] });
+  assert.deepEqual(Object.keys(r), ["cross"], "返回恰一键 cross");
+  assert.deepEqual(Object.keys(r.cross[0]), ["key", "owner", "violators"], "每条恰三键");
+  // 反例：只有一个 chunk 保留（另一 chunk 是删除行）→ 不算重复
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 3, keep: keepOf("- «agent» → 保留\n") }, { nn: 7, keep: keepOf("- «agent» → 删除\n") }]),
+    { cross: [] },
+  );
+  // 三个 chunk 都保留：owner = 最小号，violators = 其余（升序）
+  assert.deepEqual(findDuplicateKeeps([3, 7, 5].map((nn) => ({ nn, keep: keepOf("- «agent» → 保留\n") }))), {
+    cross: [{ key: "agent", owner: 3, violators: [5, 7] }],
+  });
+  // 两条重复各成一条：按 owner 升序；同 owner 按键的码位序
+  assert.deepEqual(
+    findDuplicateKeeps([
+      { nn: 2, keep: keepOf("- «beta» → 保留\n- «alpha» → 保留\n") },
+      { nn: 1, keep: keepOf("- «beta» → 保留\n") },
+      { nn: 4, keep: keepOf("- «alpha» → 保留\n") },
+      { nn: 1, keep: keepOf("- «gamma» → 保留\n") },
+      { nn: 3, keep: keepOf("- «gamma» → 保留\n") },
+    ]),
+    {
+      cross: [
+        { key: "beta", owner: 1, violators: [2] },
+        { key: "gamma", owner: 1, violators: [3] },
+        { key: "alpha", owner: 2, violators: [4] },
+      ],
+    },
+  );
+  // 空输入 / 不传选项 / 保留集为空（台账缺失）→ 无重复
+  assert.deepEqual(findDuplicateKeeps([]), { cross: [] });
+  assert.deepEqual(findDuplicateKeeps([{ nn: 1, keep: new Set() }, { nn: 2, keep: new Set() }], {}), { cross: [] });
+});
+
+test("TA6-2 单复数归一（D6）：c03 保留 «agent»、c07 保留 «Agents» 算同一括注 → key agent、owner 3、violators [7]；大小写同理；归一键不同的形态不算同一括注", () => {
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 3, keep: keepOf("- «agent» → 保留\n") }, { nn: 7, keep: keepOf("- «Agents» → 保留\n") }]),
+    { cross: [{ key: "agent", owner: 3, violators: [7] }] },
+  );
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 7, keep: keepOf("- «AGENT» → 保留\n") }, { nn: 3, keep: keepOf("- «agents» → 保留\n") }]),
+    { cross: [{ key: "agent", owner: 3, violators: [7] }] },
+  );
+  // 已交付运行里的真术语：大小写归一后同键
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 2, keep: keepOf("- «AI-first» → 保留\n") }, { nn: 5, keep: keepOf("- «ai-first» → 保留\n") }]),
+    { cross: [{ key: "ai-first", owner: 2, violators: [5] }] },
+  );
+  // 同一 chunk 同时保留 «agent» 与 «Agents»：只是一个 chunk，不成 cross（是否重复由译文出现次数判，D14）
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 3, keep: keepOf("- «agent» → 保留\n- «Agents» → 保留\n") }, { nn: 7, keep: new Set() }]),
+    { cross: [] },
+  );
+  // 反例：归一键不同就不算同一括注——annoKey 的边界（长度 ≤3 不去 s；前一字符是 s / i / u 不去 s；多词看词尾）
+  const noCross = (a, b) =>
+    assert.deepEqual(findDuplicateKeeps([{ nn: 1, keep: keepOf(`- «${a}» → 保留\n`) }, { nn: 6, keep: keepOf(`- «${b}» → 保留\n`) }]), { cross: [] }, `${a} 与 ${b}`);
+  noCross("IDs", "ID");
+  noCross("bus", "bu");
+  noCross("class", "clas");
+  noCross("virus", "viru");
+  noCross("analysis", "analysi");
+  noCross("agent", "agentscape");
+  // 多词括注看词尾：«the agents» 与 «the agent» 同键
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 1, keep: keepOf("- «the agents» → 保留\n") }, { nn: 6, keep: keepOf("- «The Agent» → 保留\n") }]),
+    { cross: [{ key: "the agent", owner: 1, violators: [6] }] },
+  );
+});
+
+// ---------- TC-A-06 做法B：括注匹配迁入 termbase（迁移前后输出相同 + 原处再导出） ----------
+//
+// 为什么迁：duplicateAnnotations 要用同一套围栏感知匹配，status.mjs 的状态推导也要用 duplicateAnnotations，
+// 而 verify-mech.mjs 已 import status.mjs——匹配函数留在 verify-mech 则 status 反向 import 即成环。
+
+// 期望值取自迁移前 verify-mech.mjs 的实现（2026-12-09 迁移前实取，逐格照抄）；每行 = [文本, englishAnnotationMatches, fenceAwareAnnotationMatches]
+const ANNOTATION_FIXTURES = [
+  ["散文（advisory）\n```\nmake test (all green)\n```\n更多散文", ["advisory", "all green"], ["advisory"]],
+  ["甲(agent)与乙（Agents），丙（system）", ["agent", "Agents", "system"], ["agent", "Agents", "system"]],
+  ["（alpha）\n~~~\n（beta）\n~~~\n（gamma）", ["alpha", "beta", "gamma"], ["alpha", "gamma"]],
+  ["（agent）与（agent）", ["agent", "agent"], ["agent", "agent"]],
+  ["a(b) c(x y) 乙（a）丙（）", [], []],
+  ["（https://example.com/a）", ["https://example.com/a"], ["https://example.com/a"]],
+  ["```js\n（agent）", ["agent"], ["agent"]],
+  ["x(a(b)y) z(c)", [], []],
+  ["（ spaced term ）与（混合abc中文）", [" spaced term ", "混合abc中文"], [" spaced term ", "混合abc中文"]],
+  ["", [], []],
+  [null, [], []],
+];
+
+test("TC-A-06 做法B 迁入：englishAnnotationMatches / fenceAwareAnnotationMatches 的输出 = 迁移前实现实取钉住（围栏内不计、半全角括号、重复保留、URL、不足两字母、嵌套括号、未闭合围栏、空串与 null）", () => {
+  for (const [text, e, f] of ANNOTATION_FIXTURES) {
+    assert.deepEqual(englishAnnotationMatches(text), e, `englishAnnotationMatches(${JSON.stringify(text)})`);
+    assert.deepEqual(fenceAwareAnnotationMatches(text), f, `fenceAwareAnnotationMatches(${JSON.stringify(text)})`);
+  }
+  // 围栏感知只在围栏闭合时生效（未闭合围栏是代码本体未完，不剥）；括注内容原样返回、不 trim
+  assert.equal(fenceAwareAnnotationMatches("（ spaced term ）")[0], " spaced term ");
+});
+
+test("TC-A-06 做法B 再导出：verify-mech 原路径导出的 englishAnnotationMatches / fenceAwareAnnotationMatches / duplicateAnnotations 就是 termbase 的同一函数", () => {
+  assert.equal(verifyMech.englishAnnotationMatches, termbase.englishAnnotationMatches);
+  assert.equal(verifyMech.fenceAwareAnnotationMatches, termbase.fenceAwareAnnotationMatches);
+  assert.equal(verifyMech.duplicateAnnotations, termbase.duplicateAnnotations);
+  assert.equal(duplicateAnnotations, termbase.duplicateAnnotations);
 });
 
 // ---------- 模块纪律（S1 / D1 / D2） ----------

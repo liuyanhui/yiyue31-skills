@@ -16,7 +16,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
-import { verify, parseBrief, parseProjection, numberVariants, extractNumbers, englishRuns, spacingViolations, paragraphUnits, stripMechanical, fenceAwareAnnotationMatches, checkKeepList, parseWaivers, extractCode } from "../../verify-mech.mjs";
+import { verify, parseBrief, parseProjection, numberVariants, extractNumbers, englishRuns, spacingViolations, paragraphUnits, stripMechanical, fenceAwareAnnotationMatches, checkKeepList, parseWaivers, extractCode, duplicateAnnotations } from "../../verify-mech.mjs";
+import { findDuplicateKeeps, isExemptAnnotation, parseLedger, parseSpecialPhrases } from "../../termbase.mjs";
 
 const require = createRequire(import.meta.url);
 // fork 源只读引用（对照测试用；绝不回写）。路径：scripts/ → 上两级到 skills 根 → 兄弟 skill
@@ -487,4 +488,73 @@ test("parseWaivers：→ 与 -> 均认；# 注释行跳过", () => {
   assert.equal(w.length, 2);
   assert.deepEqual(w[0], { original: "Intent.md", translated: "intent.md" });
   assert.deepEqual(w[1], { original: "Old.md", translated: "New.md" });
+});
+
+// ---------- TA6：括注重复（S9；TC-A-06）——同 chunk（duplicateAnnotations，函数在本模块）与两条路径的豁免；跨 chunk 的 TA6-1 / TA6-2 在 termbase.test.mjs ----------
+
+const PHRASES = parseSpecialPhrases("# 精选表\nthe quick brown fox :: 敏捷的棕色狐狸\n");
+const EXEMPT = new Set(PHRASES.map((p) => p.en));
+
+test("TA6-3 豁免：URL 括注、精选表左值括注不报——同 chunk（duplicateAnnotations）与跨 chunk（findDuplicateKeeps）两条路径；豁免按原样相等", () => {
+  // 同 chunk：URL 括注出现两次、精选表左值括注出现两次 → 不报
+  const text = "见文档（https://example.com/a）与（https://example.com/a）；精选短语敏捷的棕色狐狸（the quick brown fox）与敏捷的棕色狐狸（the quick brown fox）。\n";
+  assert.deepEqual(duplicateAnnotations(text, { exempt: EXEMPT }), []);
+  // URL 豁免不依赖精选表：不给 exempt 也不报（http 与 https 都算）
+  assert.deepEqual(duplicateAnnotations("文档（https://example.com/a）与（https://example.com/a）。"), []);
+  assert.deepEqual(duplicateAnnotations("文档（http://example.com/a）与（http://example.com/a）。"), []);
+  // 对照：不传 exempt 时精选表左值括注销不掉——说明上例的"不报"是豁免起了作用
+  assert.deepEqual(duplicateAnnotations("精选（the quick brown fox）与（the quick brown fox）。"), [{ key: "the quick brown fox", count: 2 }]);
+  // 豁免是原样相等（精选表是逐字冻结格式，兑现时按左值逐字呈现）：大小写不同的括注不在左值集合里，照报
+  assert.deepEqual(duplicateAnnotations("甲（The Quick Brown Fox）与（the quick brown fox）。", { exempt: EXEMPT }), [], "豁免的那一处整体跳过，剩下的一处不成重复");
+  assert.deepEqual(duplicateAnnotations("甲（The Quick Brown Fox）与（The Quick Brown Fox）。", { exempt: EXEMPT }), [{ key: "the quick brown fox", count: 2 }]);
+  // 跨 chunk：两个 chunk 都保留 URL 括注与精选表左值 → 无 cross
+  const ledgers = [1, 2].map((nn) => ({ nn, keep: new Set(["https://example.com/a", "the quick brown fox"]) }));
+  assert.deepEqual(findDuplicateKeeps(ledgers, { exempt: EXEMPT }), { cross: [] });
+  // 对照：不传 exempt → 只报精选表左值那一条；URL 括注任何时候不报
+  assert.deepEqual(findDuplicateKeeps(ledgers), { cross: [{ key: "the quick brown fox", owner: 1, violators: [2] }] });
+  // 跨 chunk 的豁免同样原样相等：两个 chunk 的台账都写 «The Quick Brown Fox»（不在左值集合里）→ 照报
+  assert.deepEqual(
+    findDuplicateKeeps([1, 2].map((nn) => ({ nn, keep: new Set(["The Quick Brown Fox"]) })), { exempt: EXEMPT }),
+    { cross: [{ key: "the quick brown fox", owner: 1, violators: [2] }] },
+  );
+  // 一个 chunk 写豁免形、另一个写非豁免形：豁免的那处整体跳过，只剩一个 chunk → 不成 cross
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 1, keep: new Set(["The Quick Brown Fox"]) }, { nn: 2, keep: new Set(["the quick brown fox"]) }], { exempt: EXEMPT }),
+    { cross: [] },
+  );
+  // 豁免判定函数本身
+  assert.equal(isExemptAnnotation("https://example.com/a", null), true);
+  assert.equal(isExemptAnnotation("http://example.com/a", EXEMPT), true);
+  assert.equal(isExemptAnnotation("the quick brown fox", EXEMPT), true);
+  assert.equal(isExemptAnnotation("the quick brown foxes", EXEMPT), false, "不做单复数归一");
+  assert.equal(isExemptAnnotation("The quick brown fox", EXEMPT), false, "不做大小写归一");
+  assert.equal(isExemptAnnotation("https-example", EXEMPT), false, "须以 http:// 或 https:// 开头");
+});
+
+test("TA6-4 同 chunk 重复：译文里 «agent» 出现两次（同形 / «agent» + «Agents» 异形）→ within 一条 count 2；台账两行相同 «agent» 而译文只出现一次 → 不报", () => {
+  // 同形：两处（agent）
+  assert.deepEqual(duplicateAnnotations("智能体（agent）调度任务，另一个智能体（agent）等待。"), [{ key: "agent", count: 2 }]);
+  // 异形：D6 归一后同键，key 是归一后的（小写、去词尾 s）
+  assert.deepEqual(duplicateAnnotations("智能体（agent）与（Agents）协作。"), [{ key: "agent", count: 2 }]);
+  // 三次 → count 3；多个键各自计数、只留 ≥2 的，按键在译文里的首现顺序；只出现一次的键不入结果
+  assert.deepEqual(
+    duplicateAnnotations("（system）与（agent）、（Agents）、（beta）、（system）、（agent）。"),
+    [{ key: "system", count: 2 }, { key: "agent", count: 3 }],
+  );
+  // 各只出现一次 → 不报
+  assert.deepEqual(duplicateAnnotations("（agent）与（system）。"), []);
+  // 半角 / 全角括号都算括注
+  assert.deepEqual(duplicateAnnotations("甲(agent)与乙（agent）。"), [{ key: "agent", count: 2 }]);
+  // 围栏内的括注不计（块内英文括注是代码本体，不是译文注释）——判据用的是 fenceAwareAnnotationMatches
+  const fenced = "真括注（agent）。\n\n```js\ncall(agent); // 注释（agent）\n```\n\n~~~\n（agent）\n~~~\n";
+  assert.deepEqual(duplicateAnnotations(fenced), [], "围栏内两处 + 围栏外一处 = 只算围栏外那一处");
+  assert.deepEqual(duplicateAnnotations(fenced + "再来一处（agent）。\n"), [{ key: "agent", count: 2 }]);
+  // 台账写两行相同 «agent» 而译文只出现一次 → 不报（D14：判据是译文的次数，不看台账行数）
+  const ledgerText = "# 台账\n- «agent» → 保留\n- «agent» → 保留\n";
+  assert.equal(parseLedger(ledgerText).keep.size, 1, "台账解析返回集合：两行相同折叠成一行");
+  assert.deepEqual(duplicateAnnotations("智能体（agent）只出现一次。"), []);
+  assert.deepEqual(findDuplicateKeeps([{ nn: 1, keep: parseLedger(ledgerText).keep }]), { cross: [] }, "单 chunk 也不成 cross");
+  // 空文本 / null → []
+  assert.deepEqual(duplicateAnnotations(""), []);
+  assert.deepEqual(duplicateAnnotations(null), []);
 });

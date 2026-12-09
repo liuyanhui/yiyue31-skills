@@ -1,12 +1,13 @@
 // termbase.mjs — xl-translator 术语一致性的地基模块（术语表 / 裁定台账 / 精选表解析 + 形态归一 + sha 锚 / 原子写
-//                + 术语候选提取 / 候选件渲染 + 登记表读取 / 覆盖判定）
+//                + 术语候选提取 / 候选件渲染 + 登记表读取 / 覆盖判定 + 括注匹配 / 括注重复聚合）
 //
 // 依赖纪律（D1 / S1）：import 只允许 node:fs、node:path、node:crypto、node:url、./cli-guard.mjs。
 // 为什么：handoff.mjs 已 import status.mjs，本模块若反向 import status / handoff / verify-mech /
 // final-gate 即成环——所有 import 方只能指向本模块，方向单一。
 //
 // 单一事实源（D2）：parseGlossary / enVariants 自 handoff.mjs 迁入，parseLedger / parseSpecialPhrases
-// 自 final-gate.mjs 迁入；原处改为再导出，调用方与测试的 import 路径不动。迁入函数对同一输入输出
+// 自 final-gate.mjs 迁入，括注匹配 englishAnnotationMatches / fenceAwareAnnotationMatches 自 verify-mech.mjs
+// 迁入（TC-A-06）；原处改为再导出，调用方与测试的 import 路径不动。迁入函数对同一输入输出
 // 不变；parseGlossary 只在表头识别上变（字面比对 → 结构化识别，S2）。
 //
 // 确定性：产物无时间戳（sha 锚是内容派生），同输入重跑字节相同（M5 同款纪律）。
@@ -138,6 +139,89 @@ export function parseSpecialPhrases(text) {
     if (i > 0) out.push({ en: t.slice(0, i).trim(), zh: t.slice(i + 2).trim() });
   }
   return out;
+}
+
+// ---------- 括注匹配（fork 源继承；TC-A-06 做法B 自 verify-mech.mjs 迁入，原处再导出） ----------
+//
+// 为什么在这里：括注重复判定（duplicateAnnotations）与 status.mjs 的状态推导都要用同一套围栏感知匹配，
+// 而 verify-mech.mjs 已 import status.mjs——匹配函数留在那边，status 要么反向 import 成环，要么另抄一份正则。
+// 迁入后只有这一份实现；函数体逐字未改，对同一输入输出不变（迁移前实取的输出钉在 termbase.test.mjs）。
+
+// 括注（英文）定义：半角 ( ) 与全角（ ）都计入，括注内须含 ≥2 个连续 ASCII 字母。
+// final-gate G3 括注对账复用同一匹配（同源——两处口径不一致时对账必误伤）。
+export function englishAnnotationMatches(text) {
+  const out = [];
+  const re = /[（(]([^()（）]*?)[)）]/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (/[a-zA-Z]{2,}/.test(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+// B1 围栏豁免（2026-09-14 M3 回写）：G3 括注对账时剥离围栏代码块——块内英文括注
+// 是代码本体而非译文注释，计入集合则必然 extra 误报（M3 实证 39 项，靠兜底台账人力消解）。
+// 与 stripMechanical 的围栏剥离同源（``` 和 ~~~），但仅替换为空格不做其他剥离。
+export function fenceAwareAnnotationMatches(text) {
+  const stripped = String(text ?? "")
+    .replace(/```[^\n`]*\n?[\s\S]*?```/g, " ")
+    .replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, " ");
+  return englishAnnotationMatches(stripped);
+}
+
+// ---------- 括注重复（S9；TC-A-06） ----------
+//
+// 为什么：首现括注全文只该保留一处（adjudicate-prompt.md），但裁定是逐 chunk 并行做的——同一术语会在
+// 多个 chunk 的台账里各保留一次，只有跨 chunk 聚合才看得见。同 chunk 的重复不靠台账判：台账解析
+// 返回集合、相同的行被折叠，判据只能是译文里同一括注的出现次数（D14）。
+
+// 括注豁免——跨 chunk 与同 chunk 两条路径同一规则（S9）：以 http:// 或 https:// 开头的，或在精选表
+// 左值集合里的。左值比对是**原样相等**：精选表是逐字冻结格式，兑现时也按左值逐字呈现，不归一大小写与单复数。
+// exempt 接受 Set 或任意可迭代；null / 缺省按空集。
+export function isExemptAnnotation(s, exempt) {
+  const t = String(s ?? "");
+  if (/^https?:\/\//.test(t)) return true;
+  return (exempt instanceof Set ? exempt : new Set(exempt ?? [])).has(t);
+}
+
+// 同 chunk 括注重复（S9）：译文 text 里同一括注出现 ≥2 次的逐键报 { key, count }——同一括注 = 按 annoKey
+// 归一后同键（«agent» 与 «Agents» 同判，D6）；只留 count ≥2 的，按键在译文里的首现顺序。
+// 判据是译文的出现次数，不看台账行数（D14）。围栏内的括注不计（块内英文括注是代码本体）。
+// 纯函数：status 推导与终检（final-gate 第 6.5 段）两个消费方共用，判定只有这一处；verify-mech.mjs 再导出。
+export function duplicateAnnotations(text, { exempt } = {}) {
+  const counts = new Map();
+  for (const raw of fenceAwareAnnotationMatches(text)) {
+    const s = raw.trim(); // 与 final-gate G3 对账的 actual 集合同样 trim
+    if (isExemptAnnotation(s, exempt)) continue;
+    const key = annoKey(s);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].filter(([, count]) => count >= 2).map(([key, count]) => ({ key, count }));
+}
+
+// 跨 chunk 括注重复（纯函数）。ledgers = [{ nn, keep }]，keep 即 parseLedger(text).keep（集合）。
+// 同一归一键（annoKey）出现在 ≥2 个不同 chunk 的保留集里 → cross 一条：owner = 最小的 chunk 号
+// （全文首现保留处），violators = 其余 chunk 号（升序）。URL 括注与精选表左值不参与。
+// cross 按 owner 升序、同 owner 按键的码位序——输出确定，不随入参顺序变。
+export function findDuplicateKeeps(ledgers, { exempt } = {}) {
+  const byKey = new Map(); // key → 出现过该键的 chunk 号集合（同一 chunk 保留 «agent» 与 «Agents» 只算一处）
+  for (const l of Array.isArray(ledgers) ? ledgers : []) {
+    if (l == null) continue;
+    for (const raw of l.keep ?? []) {
+      if (isExemptAnnotation(raw, exempt)) continue;
+      const key = annoKey(raw);
+      if (!byKey.has(key)) byKey.set(key, new Set());
+      byKey.get(key).add(l.nn);
+    }
+  }
+  const cross = [];
+  for (const [key, nns] of byKey) {
+    if (nns.size < 2) continue;
+    const sorted = [...nns].sort((a, b) => a - b);
+    cross.push({ key, owner: sorted[0], violators: sorted.slice(1) });
+  }
+  cross.sort((a, b) => a.owner - b.owner || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return { cross };
 }
 
 // ---------- 术语候选提取（术语一致性批 A；S3 / S4 / S7 的 candidates 部分） ----------

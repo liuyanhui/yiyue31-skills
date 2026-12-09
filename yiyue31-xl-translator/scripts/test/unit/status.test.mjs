@@ -93,7 +93,9 @@ function pushThroughVerify(dir, n, textOverride) {
   const tp = path.join(tdir, `translated-chunk-${nn2(n)}.md`);
   fs.writeFileSync(tp, text, "utf-8");
   fs.mkdirSync(path.join(dir, "adjudications"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "adjudications", `adjudication-chunk-${nn2(n)}.md`), `# 台账 ${n}\n- «alpha» → 保留\n`, "utf-8");
+  // 台账行按 chunk 区分（S9 夹具随规则更新，TC-A-06）：同一括注在多个 chunk 各保留一次 = 跨 chunk 重复保留，
+  // 违规方会被派生回 adjudicate——夹具的本意只是"已裁定"，不该撞上这条规则
+  fs.writeFileSync(path.join(dir, "adjudications", `adjudication-chunk-${nn2(n)}.md`), `# 台账 ${n}\n- «alpha-${n}» → 保留\n`, "utf-8");
   const vr = path.join(dir, "verify-results.json");
   let cur;
   try {
@@ -1128,6 +1130,141 @@ test("PL4 ARCH-B 四态：secFresh 单点收敛——deriveState 与 final-gate 
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+// ---------- TA7：括注重复的状态推导（S9；TC-A-06；D5） ----------
+
+// 3 chunk 工作目录（makeWorkdir(4) = 24 段 → chunk 01 / 02 / 03）
+function makeWorkdir3() {
+  const dir = makeWorkdir(4);
+  assert.deepEqual(scanWorkdir(dir).chunks.map((c) => c.nn), [1, 2, 3], "前置：夹具应为 3 chunk");
+  return dir;
+}
+// 默认 3 节译文，第 2 节末尾依次嵌入括注（anns 为空 = 无括注）
+const annText = (n, ...anns) =>
+  `## 一\n\n第 ${n} 块段一：术语 alpha 保留。\n\n## 二\n\n段二：数字 42 与单位 3km 保持${anns.map((a) => `，智能体（${a}）`).join("")}。\n\n## 三\n\n段三：结尾。`;
+const transPath = (dir, n) => path.join(dir, "translated-chunks", `translated-chunk-${nn2(n)}.md`);
+// 整文件覆盖台账
+const writeLedger = (dir, n, ...lines) =>
+  fs.writeFileSync(path.join(dir, "adjudications", `adjudication-chunk-${nn2(n)}.md`), `# 台账 ${n}\n${lines.join("\n")}${lines.length ? "\n" : ""}`, "utf-8");
+// 译文改动后：机械校验流水按新 sha 重过 + 4 维首审报告重写（节表按当前译文，全 fresh）
+const reVerify = (dir, n) => {
+  const vr = JSON.parse(fs.readFileSync(path.join(dir, "verify-results.json"), "utf-8"));
+  vr.results.find((x) => x.nn === n).translationSha = sha12Of(transPath(dir, n));
+  fs.writeFileSync(path.join(dir, "verify-results.json"), JSON.stringify(vr), "utf-8");
+  writeReviews(dir, n);
+};
+// TA7 共用前置：chunk 01 归属方（保留 «agent»，译文一处）；chunk 02 跨 chunk 违规方（台账写 «Agents»，译文一处）；
+// chunk 03 同 chunk 重复（保留 «beta»，译文两处）。三 chunk 的报告全 fresh——没有重复时都该是 done。
+const CROSS_W = "括注重复：「agent」全文已在 chunk 01 首现保留，chunk 02 须回 Step 4 删除该标记";
+const WITHIN_W = "括注重复：chunk 03 译文里「beta」出现 2 次——回 Step 4 只留首处";
+const DUPS_FULL = { cross: [{ key: "agent", owner: 1, violators: [2] }], within: [{ nn: 3, key: "beta", count: 2 }] };
+function seedAnnotationDups(dir) {
+  pushThroughVerify(dir, 1, annText(1, "agent"));
+  pushThroughVerify(dir, 2, annText(2, "Agents"));
+  pushThroughVerify(dir, 3, annText(3, "beta", "beta"));
+  writeLedger(dir, 1, "- «agent» → 保留");
+  writeLedger(dir, 2, "- «Agents» → 保留");
+  writeLedger(dir, 3, "- «beta» → 保留");
+  for (const n of [1, 2, 3]) writeReviews(dir, n);
+}
+
+test("TA7-1 status 推导：跨 chunk 重复的违规方阶段回 adjudicate、归属方阶段不变；同 chunk 重复同样回 adjudicate；state.warnings 含 S9 文案；人话行带 ⚠；--json 出 annotationDups", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedAnnotationDups(dir);
+    const r = run(dir, {});
+    assert.equal(r.exitCode, 0, r.errors?.join(";"));
+    assert.deepEqual(r.state.annotationDups, DUPS_FULL);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "adjudicate", "adjudicate"], "归属方不变；违规方与同 chunk 重复回 adjudicate");
+    assert.equal(r.state.global, "per-chunk", "全局阶段不带着重复括注推进（回落发生在全局阶段推导之前）");
+    // S9 文案逐字（state.warnings = --json 通道），恰两条
+    assert.deepEqual(r.state.warnings.filter((w) => w.startsWith("括注重复")), [CROSS_W, WITHIN_W], r.state.warnings.join("\n"));
+    // 人话行带 ⚠（plainLines 渲染 state.warnings；⚠ 行数与 warnings 条数自洽）
+    assert.ok(r.statusText.includes(`⚠ ${CROSS_W}`), "人话段缺跨 chunk ⚠ 行");
+    assert.ok(r.statusText.includes(`⚠ ${WITHIN_W}`), "人话段缺同 chunk ⚠ 行");
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), [], "⚠ 行数断言自洽");
+    // 动作位回到违规方的 Step 4（裁定）
+    assert.equal(r.queue.action.step, "adjudicate");
+    assert.deepEqual(r.queue.action.outputs, ["adjudications/adjudication-chunk-02.md"]);
+    // --json 通道同源
+    const cli = spawnSync(process.execPath, [SCRIPT, dir, "--json"], { encoding: "utf-8" });
+    assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+    const j = JSON.parse(cli.stdout);
+    assert.deepEqual(j.state.annotationDups, DUPS_FULL);
+    assert.deepEqual(j.state.chunks.map((c) => c.stage), ["done", "adjudicate", "adjudicate"]);
+    assert.ok(j.state.warnings.includes(CROSS_W) && j.state.warnings.includes(WITHIN_W), "--json 的 state.warnings 含两条文案");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA7-2 删掉违规方的台账行与译文里的该括注后：阶段恢复、提示消失、全局阶段照常推进；只删其一仍判重复（跨 chunk 看台账、同 chunk 看译文）", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedAnnotationDups(dir);
+    assert.deepEqual(run(dir, {}).state.annotationDups, DUPS_FULL, "前置：重复在场");
+    // a. 只删台账行（译文里的括注还在）→ 跨 chunk 重复消失，chunk 02 回 done；同 chunk 重复不动
+    writeLedger(dir, 2);
+    let r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, { cross: [], within: DUPS_FULL.within });
+    assert.equal(r.state.chunks[1].stage, "done", "跨 chunk 重复按台账保留集判：台账行一删即恢复");
+    // b. 只删译文里的括注（台账行写回）→ 仍判重复
+    writeLedger(dir, 2, "- «Agents» → 保留");
+    fs.writeFileSync(transPath(dir, 2), annText(2), "utf-8");
+    reVerify(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups.cross, DUPS_FULL.cross);
+    assert.equal(r.state.chunks[1].stage, "adjudicate", "台账行还在 = 仍重复保留");
+    // c. 台账行与译文括注都删 → 阶段恢复、提示消失
+    writeLedger(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, { cross: [], within: DUPS_FULL.within });
+    assert.equal(r.state.chunks[1].stage, "done");
+    assert.ok(!r.state.warnings.some((w) => w.includes("chunk 02")), "跨 chunk 提示消失");
+    assert.equal(r.state.chunks[2].stage, "adjudicate", "同 chunk 重复还在：chunk 03 不动");
+    assert.equal(r.state.global, "per-chunk");
+    assert.equal(r.queue.action.step, "adjudicate", "动作位让给 chunk 03");
+    assert.deepEqual(r.queue.action.outputs, ["adjudications/adjudication-chunk-03.md"]);
+    // d. 同 chunk：译文只留首处 → 恢复（台账里写两行相同 «beta» 也不算重复，D14）
+    fs.writeFileSync(transPath(dir, 3), annText(3, "beta"), "utf-8");
+    writeLedger(dir, 3, "- «beta» → 保留", "- «beta» → 保留");
+    reVerify(dir, 3);
+    r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, { cross: [], within: [] });
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+    assert.ok(!r.state.warnings.some((w) => w.startsWith("括注重复")), "提示全部消失");
+    assert.ok(!r.statusText.includes("⚠ 括注重复"), "人话段无括注重复 ⚠ 行");
+    assert.equal(r.state.global, "ready-merge", "全局阶段恢复推进");
+    assert.equal(r.queue.action.step, "merge");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA7-3 已登 residue 的 chunk 不被改阶段：违规方 / 同 chunk 重复命中 residue chunk 时阶段仍是 residue，提示照出，其余违规方照常回 adjudicate", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedAnnotationDups(dir);
+    assert.deepEqual(run(dir, {}).state.annotationDups, DUPS_FULL, "前置：重复在场");
+    // residue 登记落在违规方 chunk 02 上（事件流事实源）：阶段仍是 residue，不被覆盖回 adjudicate
+    appendEvents(dir, { ev: "residue", nn: 2, detail: "fix-loop 3/3 超限——停修登记" });
+    let r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "residue", "adjudicate"], "residue 不被覆盖；chunk 03 照常回 adjudicate");
+    assert.deepEqual(r.state.residue, [2]);
+    assert.deepEqual(r.state.annotationDups, DUPS_FULL, "推导事实照记（终检硬判照报）");
+    assert.deepEqual(r.state.warnings.filter((w) => w.startsWith("括注重复")), [CROSS_W, WITHIN_W], "提示照出");
+    assert.equal(r.queue.action.step, "adjudicate", "动作位让给 chunk 03（residue chunk 不回队）");
+    // 同 chunk 重复的 chunk 03 也登 residue：同样不改阶段；residue 不阻塞推进（S2④）——重复括注留给终检硬判
+    appendEvents(dir, { ev: "residue", nn: 3, detail: "fix-loop 3/3 超限——停修登记" });
+    r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "residue", "residue"]);
+    assert.deepEqual(r.state.annotationDups, DUPS_FULL);
+    assert.equal(r.state.global, "ready-merge", "residue chunk 不阻塞全局推进");
+    assert.ok(r.statusText.includes("停修登记：chunk 2,3"), "人话段停修登记行在场");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

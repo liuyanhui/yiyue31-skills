@@ -16,6 +16,9 @@
 //      + 跨报告同内容模板签名
 //   6. G3 括注对账（scoped/chunk）：译文括注集合 === 台账"保留" ∪ R23 必兑现集（双向相等，
 //      空集对非空台账即 FAIL）；R23 精选表兑现：chunk 原文含左值 → 译文须以 中文（English）括注形态
+//  6.5 括注重复（scoped/chunk，T7）：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，
+//      违规方 = 其余 chunk）或同 chunk 译文里同一括注出现 ≥2 次 → 违规 chunk 报 annotation-dup；
+//      URL 括注与精选表左值豁免
 //   7. 标题双语锚（global）：分母 = 原文 fence 感知标题扫描（segment.mjs 同款状态机）；
 //      逐标题核对中文标题行 + 次行锚 `*English*` 逐字相等 + 级别序列一致；brief 关闭时随披露跳过
 //   8. G4 结构化核验（global）：冷读台账覆盖矩阵 = 全稿（逐 chunk sha）；pm-review 选样全覆盖
@@ -47,10 +50,10 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { scanWorkdir, sectionSlices, parseReportHead, appendEvents, suspendTxn, chapterMap, secFresh } from "./status.mjs";
 import { fenceAwareHeadings } from "./segment/segment.mjs";
-import { verify, loadKeepList, loadBrief, fenceAwareAnnotationMatches } from "./verify-mech.mjs";
+import { verify, loadKeepList, loadBrief, fenceAwareAnnotationMatches, duplicateAnnotations } from "./verify-mech.mjs";
 import { assemble } from "./merge.mjs";
 import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
-import { parseLedger, parseSpecialPhrases } from "./termbase.mjs";
+import { parseLedger, parseSpecialPhrases, findDuplicateKeeps } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 const DIMS = ["accuracy", "translationese", "ai-tone", "readability"];
@@ -454,11 +457,16 @@ export function runGate(dir, opts = {}) {
   // ---- 6. G3 括注对账 + R23 精选表兑现（scoped/chunk） ----
   const spPath = path.join(dir, `special-phrases-${title}.md`);
   const phrases = fs.existsSync(spPath) ? parseSpecialPhrases(safeRead(spPath) ?? "") : [];
+  const exempt = new Set(phrases.map((p) => p.en)); // 6.5 括注重复的豁免集（精选表左值）
+  const ledgerRows = []; // 6.5 跨 chunk 聚合的输入：[{ nn, keep }]（保留集）
+  const annotationDups = []; // 6.5 同 chunk 重复：[{ nn, dups: [{ key, count }] }]
   for (const c of inv.chunks) {
     const t = inv.translated[c.nn];
     const orig = safeRead(path.join(dir, "chunks", c.name));
     if (!t || orig == null) continue;
     const ledger = parseLedger(safeRead(path.join(dir, "adjudications", `adjudication-chunk-${nn2(c.nn)}.md`)) ?? "");
+    ledgerRows.push({ nn: c.nn, keep: ledger.keep });
+    annotationDups.push({ nn: c.nn, dups: duplicateAnnotations(t.text, { exempt }) });
     // R23 必兑现集：左值出现于该 chunk 原文的条目
     const r23 = phrases.filter((p) => orig.includes(p.en));
     const expected = new Set([...ledger.keep, ...r23.map((p) => p.en)]);
@@ -476,6 +484,18 @@ export function runGate(dir, opts = {}) {
       const re = new RegExp(`${esc(p.zh)}\\s*[（(]${esc(p.en)}[)）]`);
       if (!re.test(t.text)) push(c.nn, "r23", `chunk ${nn2(c.nn)} 精选表未兑现：${p.en} 须以「${p.zh}（${p.en}）」括注形态呈现`);
     }
+  }
+
+  // ---- 6.5 括注重复（T7；scoped/chunk）----
+  // 全文只保留首现那一处（adjudicate-prompt.md）：同一括注在多个 chunk 的台账里各保留一次 = 裁定互相矛盾；
+  // 同 chunk 译文里同一括注出现 ≥2 次同理（台账解析返回集合、相同的行被折叠，故以译文出现次数为准，D14）。
+  // 同一括注 = annoKey 归一后同键（«agent» 与 «Agents» 同判）。归属 = 最小 chunk 号，违规方 = 其余 chunk——
+  // scope 落在违规 chunk（回 Step 4 删标记）。URL 括注与精选表左值豁免。计入"连续 FAIL ≥3"，不豁免。
+  for (const x of findDuplicateKeeps(ledgerRows, { exempt }).cross) {
+    for (const v of x.violators) push(v, "annotation-dup", `括注重复：「${x.key}」全文已在 chunk ${nn2(x.owner)} 保留，本 chunk 再现应删除标记（首现 c${nn2(x.owner)}）`);
+  }
+  for (const { nn, dups } of annotationDups) {
+    for (const d of dups) push(nn, "annotation-dup", `括注重复：「${d.key}」在本 chunk 译文出现 ${d.count} 次——只保留首处`);
   }
 
   // ---- 7. 标题双语锚（global；brief 关闭时披露跳过） ----
