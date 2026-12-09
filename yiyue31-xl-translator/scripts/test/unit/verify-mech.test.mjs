@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
-import { verify, parseBrief, parseProjection, numberVariants, extractNumbers, englishRuns, spacingViolations, paragraphUnits, stripMechanical, fenceAwareAnnotationMatches, checkKeepList, parseWaivers, extractCode, duplicateAnnotations } from "../../verify-mech.mjs";
+import { verify, parseBrief, parseProjection, numberVariants, extractNumbers, englishRuns, spacingViolations, paragraphUnits, stripMechanical, stripHeadingAnchors, fenceAwareAnnotationMatches, checkKeepList, parseWaivers, extractCode, duplicateAnnotations } from "../../verify-mech.mjs";
 import { findDuplicateKeeps, isExemptAnnotation, parseLedger, parseSpecialPhrases } from "../../termbase.mjs";
 
 const require = createRequire(import.meta.url);
@@ -32,7 +32,7 @@ const SCRIPT = path.join(__dirname, "..", "..", "verify-mech.mjs");
 // 全过基线：五项旧 + 四项新均干净
 const O_BASE = `# Architecture Overview
 
-The system verifies integrity before delivery. It supports 1,024 threads with an 85% hit rate. See https://example.com/docs for details.
+The system verifies integrity before delivery. It supports 1,024 threads with an 85% hit rate and stable IDs. See https://example.com/docs for details.
 
 \`\`\`js
 const x = verify(1);
@@ -42,7 +42,7 @@ Use \`verify()\` to check the result.`;
 
 const T_BASE = `# 架构总览
 
-系统在交付前验证完整性。它支持 1,024 个线程，命中率达 85%。详情见 https://example.com/docs 。
+系统在交付前验证完整性。它支持 1,024 个线程，命中率达 85%，且 ID 稳定。详情见 https://example.com/docs 。
 
 \`\`\`js
 const x = verify(1);
@@ -50,7 +50,10 @@ const x = verify(1);
 
 用 \`verify()\` 检查结果。`;
 
-const KEEP = { keep: [], properNouns: ["integrity"], abbreviations: [] };
+// 对照夹具的 keep-list 条目。TC-A-07 随规则更新：原为 integrity——译文完全没有它，会撞上 xl 独有的 keep-list-body
+// （对照夹具不得触发它，文末 TA9 有专门的用例钉住）。现取 IDs：T_BASE 写成单数形 ID，继承检查 keep-list 按原样判
+// （译文无 IDs 即 FAIL），keep-list-body 认单复数形态不报。
+const KEEP = { keep: ["IDs"], properNouns: [], abbreviations: [] };
 
 function checksOf(result) {
   return [...new Set(result.fails.map((f) => f.check))];
@@ -123,7 +126,7 @@ test("URL 缺失 → url FAIL（与 fork 一致）", () => {
 });
 
 test("keep-list 条目被改写 → keep-list FAIL（与 fork 一致）", () => {
-  // T_BASE 把 integrity 译成"完整性"，keep-list 要求原样保留
+  // T_BASE 把 IDs 写成单数形 ID，keep-list 要求原样保留
   const r = assertForkAgrees("keep-list", O_BASE, T_BASE, { keepList: KEEP });
   assert.ok(checksOf(r).includes("keep-list"));
 });
@@ -557,4 +560,176 @@ test("TA6-4 同 chunk 重复：译文里 «agent» 出现两次（同形 / «age
   // 空文本 / null → []
   assert.deepEqual(duplicateAnnotations(""), []);
   assert.deepEqual(duplicateAnnotations(null), []);
+});
+
+// ---------- TA9：keep-list 正文保留（S10；TC-A-07）——xl 独有的 keep-list-body：剥掉标题双语锚行后，条目（或其单复数形态）须仍在译文正文 ----------
+
+test("TA9-1 只在锚行出现 → keep-list-body FAIL：原文含条目、译文只有标题双语锚行里有它；正文保留时不报；正文与锚行都没有时 keep-list 与 keep-list-body 各报各的", () => {
+  const kl = { keep: ["Slack Connector"], properNouns: [], abbreviations: [], scoped: {} };
+  const o = "# Slack Connector\n\nThe Slack Connector relays messages to the queue.\n";
+  // 漏洞形态：第 4 项靠锚行那一次放行（keep-list 不报），正文其实全被译走
+  const anchorOnly = verify(o, "# Slack 连接器\n*Slack Connector*\n\nSlack 连接器把消息转发到队列。\n", { keepList: kl });
+  assert.equal(anchorOnly.passed, false);
+  assert.deepEqual(anchorOnly.fails, [
+    { check: "keep-list-body", message: "keep-list 条目只出现在标题双语锚行、正文未保留：Slack Connector（锚行是原文照录，不算译文保留）", detail: "Slack Connector" },
+  ]);
+  // 锚行与标题之间夹空行：锚行照样剥掉（取标题后首个非空行），仍报；空行本身由 anchor-adjacency 另报
+  const blankBetween = verify(o, "# Slack 连接器\n\n*Slack Connector*\n\nSlack 连接器把消息转发到队列。\n", { keepList: kl });
+  assert.deepEqual(checksOf(blankBetween), ["keep-list-body", "anchor-adjacency"]);
+  // 正例：正文保留了条目 → 不报，整份通过
+  const kept = verify(o, "# Slack 连接器\n*Slack Connector*\n\nSlack Connector 把消息转发到队列。\n", { keepList: kl });
+  assert.deepEqual(kept.fails.filter((f) => f.check === "keep-list-body"), []);
+  assert.equal(kept.passed, true);
+  // 正文与锚行都没有：继承检查 keep-list 与 keep-list-body 并存，keep-list 在前（新检查排在第 4 项之后），互不抑制
+  const gone = verify(o, "# Slack 连接器\n\nSlack 连接器把消息转发到队列。\n", { keepList: kl });
+  assert.deepEqual(gone.fails, [
+    { check: "keep-list", message: "keep-list 条目被改写（应原样保留英文）：Slack Connector", detail: "Slack Connector" },
+    { check: "keep-list-body", message: "keep-list 条目只出现在标题双语锚行、正文未保留：Slack Connector（锚行是原文照录，不算译文保留）", detail: "Slack Connector" },
+  ]);
+});
+
+test("TA9-2 单复数形态：条目 IDs、译文正文只有 ID → 不报；条目 policy、正文 policies 同理；去掉锚行后继承检查 keep-list 仍按原样报；大小写保持（正文只有 ids 不算）", () => {
+  const kl = { keep: ["IDs"], properNouns: [], abbreviations: [], scoped: {} };
+  const o = "# Resource IDs\n\nEach resource exposes stable IDs.\n";
+  const r = verify(o, "# 资源 ID\n*Resource IDs*\n\n每个资源都暴露稳定的 ID。\n", { keepList: kl });
+  assert.deepEqual(r.fails.filter((f) => f.check === "keep-list-body"), []);
+  assert.equal(r.passed, true);
+  // 去掉锚行：IDs 在译文里不复存在——继承检查 keep-list 按原样报，keep-list-body 认单数形 ID 不报（两条检查各判各的）
+  const noAnchor = verify(o, "# 资源 ID\n\n每个资源都暴露稳定的 ID。\n", { keepList: kl });
+  assert.deepEqual(noAnchor.fails, [{ check: "keep-list", message: "keep-list 条目被改写（应原样保留英文）：IDs", detail: "IDs" }]);
+  // 复数形：条目 policy、正文 policies——keep-list 按原样报，keep-list-body 不报
+  const plural = verify("# Policy Scope\n\nThe policy applies to every repository.\n", "# 策略范围\n*Policy Scope*\n\n各仓库均须遵守这些 policies。\n", { keepList: { keep: ["policy"], properNouns: [], abbreviations: [], scoped: {} } });
+  assert.deepEqual(plural.fails, [{ check: "keep-list", message: "keep-list 条目被改写（应原样保留英文）：policy", detail: "policy" }]);
+  // 大小写保持：正文只有小写 ids，不是 IDs 的形态
+  const lower = verify(o, "# 资源 ids\n*Resource IDs*\n\n每个资源都暴露稳定的 ids。\n", { keepList: kl });
+  assert.deepEqual(lower.fails, [{ check: "keep-list-body", message: "keep-list 条目只出现在标题双语锚行、正文未保留：IDs（锚行是原文照录，不算译文保留）", detail: "IDs" }]);
+});
+
+test("TA9-3 只剥锚行、不剥代码与 URL：条目只保留在行内代码 / URL / 围栏代码块里 → 不报；同一条目只剩锚行时照报", () => {
+  const kl = { keep: [], properNouns: [], abbreviations: ["API_KEY"], scoped: {} };
+  const anchor = "# 密钥设置\n*API_KEY Setup*\n\n";
+  // 正文里 API_KEY 只出现在行内代码里
+  const inline = verify("# API_KEY Setup\n\nRun it with `API_KEY=x`.\n", anchor + "用 `API_KEY=x` 运行。\n", { keepList: kl });
+  assert.deepEqual(inline.fails, []);
+  assert.equal(inline.passed, true);
+  // 只出现在 URL 里
+  const url = verify("# API_KEY Setup\n\nSee https://example.com/API_KEY for details.\n", anchor + "详情见 https://example.com/API_KEY 。\n", { keepList: kl });
+  assert.deepEqual(url.fails, []);
+  assert.equal(url.passed, true);
+  // 只出现在围栏代码块里
+  const fence = verify("# API_KEY Setup\n\n```bash\nexport API_KEY=x\n```\n", anchor + "```bash\nexport API_KEY=x\n```\n", { keepList: kl });
+  assert.deepEqual(fence.fails, []);
+  assert.equal(fence.passed, true);
+  // 对照：正文里哪儿都没有、只剩锚行 → 照报
+  const gone = verify("# API_KEY Setup\n\nRun it with the key from env.\n", "# 密钥设置\n*API_KEY Setup*\n\n用环境里的密钥运行。\n", { keepList: kl });
+  assert.deepEqual(gone.fails, [{ check: "keep-list-body", message: "keep-list 条目只出现在标题双语锚行、正文未保留：API_KEY（锚行是原文照录，不算译文保留）", detail: "API_KEY" }]);
+});
+
+test("TA9-4 scoped 条目不在本 chunk 生效 → 不判：chunk 04 上条目只剩锚行也不报 keep-list-body；chunk 05 上照报；未传 chunk 号时不过滤（规则同 checkKeepList）", () => {
+  const kl = { keep: ["Teams"], properNouns: [], abbreviations: [], scoped: { Teams: [5] } };
+  const o = "# Teams Setup\n\nTeams wrap the loop.\n";
+  const t = "# 团队设置\n*Teams Setup*\n\n团队把回路包裹。\n";
+  const out = verify(o, t, { keepList: kl, chunkNn: 4 });
+  assert.deepEqual(out.fails, []);
+  assert.equal(out.passed, true);
+  const expected = [{ check: "keep-list-body", message: "keep-list 条目只出现在标题双语锚行、正文未保留：Teams（锚行是原文照录，不算译文保留）", detail: "Teams" }];
+  assert.deepEqual(verify(o, t, { keepList: kl, chunkNn: 5 }).fails, expected);
+  assert.deepEqual(verify(o, t, { keepList: kl }).fails, expected);
+});
+
+test("TA9-5 INHERITED 对照夹具不触发 xl 独有的 keep-list-body：继承项判定仍与 fork 源一致", () => {
+  // 唯一带 keepList 的对照夹具（O_BASE / T_BASE / KEEP）：继承检查 keep-list 照报，keep-list-body 不报
+  const r = assertForkAgrees("TA9-5", O_BASE, T_BASE, { keepList: KEEP });
+  assert.deepEqual(checksOf(r), ["keep-list"]);
+});
+
+// ---------- TA10：stripHeadingAnchors 抽取的字节等价（S10；TC-A-07） ----------
+// pinned 是重构前 stripMechanical（锚行剥离还在函数体内时）对同一输入的实取输出：先钉住再抽取，抽取后须逐字节相同。
+// 夹具逐行可读（.join("\n")），pinned 是实取输出的 JSON 字面量原样回填。
+const TA10_CASES = [
+  {
+    name: "带锚行标题",
+    lines: [
+      "# Overview",
+      "*Overview*",
+      "",
+      "The system keeps `code01` and links to https://example.com/a (see docs).",
+      "",
+      "## Agent Loop",
+      "*Agent Loop*",
+      "",
+      "Runs every turn with <b>bold</b> text.",
+    ],
+    pinned: "# Overview\n \n\nThe system keeps   and links to    .\n\n## Agent Loop\n \n\nRuns every turn with  bold  text.",
+  },
+  {
+    name: "无锚行标题",
+    lines: [
+      "# Overview",
+      "",
+      "No anchor: the first line after the heading is prose with 42 items.",
+      "",
+      "*Standalone italic line is not an anchor*",
+      "",
+      "## Details",
+      "- item one",
+      "- *item two* has stars",
+    ],
+    pinned: "# Overview\n\nNo anchor: the first line after the heading is prose with 42 items.\n\n*Standalone italic line is not an anchor*\n\n## Details\n- item one\n- *item two* has stars",
+  },
+  {
+    name: "锚行与标题间有空行",
+    lines: [
+      "### Guardrails",
+      "",
+      "",
+      "*Guardrails and Limits*",
+      "",
+      "Text (English) mentions code.claude.com/docs and [link]: https://example.com/x",
+      "",
+    ],
+    pinned: "### Guardrails\n\n\n \n\nText   mentions   and [link]:  \n",
+  },
+  {
+    name: "多级标题",
+    lines: [
+      "# Title",
+      "*Title*",
+      "## Section A",
+      "*Section A*",
+      "### Sub A1",
+      "*Sub A1: Details*",
+      "#### Deep Four",
+      "*Deep Four*",
+      "##### Five",
+      "*Five*",
+      "###### Six",
+      "*Six*",
+      "####### Seven",
+      "*Seven is not under a heading*",
+      "## Padded",
+      "",
+      "   *Padded Heading*   ",
+    ],
+    pinned: "# Title\n \n## Section A\n \n### Sub A1\n \n#### Deep Four\n \n##### Five\n \n###### Six\n \n####### Seven\n*Seven is not under a heading*\n## Padded\n\n ",
+  },
+  {
+    name: "末行是锚行",
+    lines: ["## Closing", "*Closing Words*"],
+    pinned: "## Closing\n ",
+  },
+];
+
+test("TA10 stripHeadingAnchors 抽取：stripMechanical 对五个夹具（带锚行标题 / 无锚行标题 / 锚行与标题间有空行 / 多级标题 / 末行是锚行）的输出与重构前实取逐字节相同", () => {
+  for (const c of TA10_CASES) {
+    assert.ok(c.pinned.length > 0, `${c.name}：钉死值非空`);
+    assert.equal(stripMechanical(c.lines.join("\n")), c.pinned, `${c.name}：stripMechanical 输出与重构前逐字节相同`);
+  }
+  // 抽出的函数本身按 S10 语义钉住：锚行置为一个空格、行数不变，其余行原样
+  assert.equal(stripHeadingAnchors("# A\n*B*\nbody"), "# A\n \nbody", "紧贴标题的锚行 → 空格");
+  assert.equal(stripHeadingAnchors("# A\n\n\n*B*\nbody"), "# A\n\n\n \nbody", "标题与锚行之间的空行跳过");
+  assert.equal(stripHeadingAnchors("# A\n  *B*  \nbody"), "# A\n \nbody", "带首尾空白的锚行：整行置为一个空格");
+  assert.equal(stripHeadingAnchors("para\n\n*B*\n\n# A\nnot italic"), "para\n\n*B*\n\n# A\nnot italic", "非标题后的斜体行、标题后的非斜体行：都不动");
+  assert.equal(stripHeadingAnchors("####### Seven\n*B*"), "####### Seven\n*B*", "7 个 # 不算标题");
+  assert.equal(stripHeadingAnchors(""), "");
 });

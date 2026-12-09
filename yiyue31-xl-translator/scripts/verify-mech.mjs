@@ -7,6 +7,8 @@
 //   2. 内联 SVG：逐块字节一致
 //   3. URL：原文每个 URL 须在译文原样出现
 //   4. keep-list：原文出现的条目须原样保留英文
+//  4.5 keep-list 正文保留（新，xl 独有）：剥掉标题双语锚行后，原文出现的条目（或其单复数形态）须仍在译文正文——
+//      锚行是原文照录，不算译文保留；只剥锚行，代码与 URL 里的保留照算
 //   5. «» 残留 = 0
 //   6. 数字保真（新）：原文散文中每个数字（含千分位/%）须在译文出现；万/亿换算视作等价。
 //      单位不硬判——hours→小时、1.5x→1.5 倍是合法转换，硬判必误伤；单位缺失留给审校准确性维度。
@@ -35,7 +37,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
-import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations } from "./termbase.mjs";
+import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // ---------- 文本抽取（fork 源继承，行为不回归） ----------
@@ -186,22 +188,27 @@ export function checkKeepList(original, translated, keepList, chunkNn) {
 
 // ---------- 散文视图（新四项共用） ----------
 
-// 剥离机械元素后的"纯散文"视图，供漏译/间距/长度检测。
-// 剥离序：标题双语锚行 → ~~~/``` 围栏 → SVG → 行内代码 → URL → markdown 链接定义行 → 括注 → keep-list 条目 → HTML 标签。
-// 每项替换为空格而非空串，防止拼接出新的伪相邻（如间距误报）。
-export function stripMechanical(text, keepTerms = []) {
-  let s = text;
-  // 标题双语锚行豁免（M3 首跑实测死锁缺陷，2026-09-02）：锚 = 标题行之后的第一个
-  // 非空行且整行 *English Heading* 形态。锚是 brief 默认开的契约性英文——终检硬判
-  // 其存在，计入散文残留则 ≥6 词的锚行必误报，与锚判互相死锁（删锚违契约，留锚过不了本判）。
-  const lines = s.split("\n");
+// 标题双语锚行剥离：每个标题行（^#{1,6}\s 起）之后的首个非空行（中间的空行跳过）若为独占一行的 *…*，该行置为空格。
+// 锚 = 标题行之后的第一个非空行且整行 *English Heading* 形态（M3 首跑实测死锁缺陷，2026-09-02）。锚是 brief 默认开的
+// 契约性英文——终检硬判其存在，计入散文残留则 ≥6 词的锚行必误报，与锚判互相死锁（删锚违契约，留锚过不了本判）。
+// 独立成函数（S10）：keep-list 正文保留检查只要剥锚行、不剥代码与 URL——keep-list 条目本来就住在那里；
+// stripMechanical 的第 ① 步调用它，散文视图的行为不变（五个夹具的输出钉在 verify-mech.test.mjs TA10）。
+export function stripHeadingAnchors(text) {
+  const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     if (!/^#{1,6}\s/.test(lines[i])) continue;
     let j = i + 1;
     while (j < lines.length && lines[j].trim() === "") j++;
     if (j < lines.length && /^\*[^*\n]+\*$/.test(lines[j].trim())) lines[j] = " ";
   }
-  s = lines.join("\n");
+  return lines.join("\n");
+}
+
+// 剥离机械元素后的"纯散文"视图，供漏译/间距/长度检测。
+// 剥离序：标题双语锚行 → ~~~/``` 围栏 → SVG → 行内代码 → URL → markdown 链接定义行 → 括注 → keep-list 条目 → HTML 标签。
+// 每项替换为空格而非空串，防止拼接出新的伪相邻（如间距误报）。
+export function stripMechanical(text, keepTerms = []) {
+  let s = stripHeadingAnchors(text);
   s = s.replace(/```[^\n`]*\n?[\s\S]*?```/g, " ").replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, " ");
   s = s.replace(/<svg\b[\s\S]*?<\/svg>/g, " ");
   s = s.replace(/`[^`\n]+`/g, " ");
@@ -471,6 +478,30 @@ export function verify(originalText, translatedText, opts = {}) {
     for (const v of violations) fails.push({ check: "keep-list", message: `keep-list 条目被改写（应原样保留英文）：${v}`, detail: v });
   }
 
+  // 4.5 keep-list 正文保留（S10，xl 独有；第 4 项与 checkKeepList 一字不改）：第 4 项只问"译文里还有没有"，
+  //     标题双语锚行（*English Heading*，原文照录）里的那一次就能让它放行，正文其实全被译走了
+  //     （漏洞实证：已交付运行里条目只剩锚行那一次，第 4 项照样放行）。这里剥掉锚行再问一次。
+  //     认大小写保持的单复数形态（surfaceVariants；D7：条目 IDs、正文 ID 是合法形态，不报）；
+  //     只剥锚行、不剥代码与 URL——keep-list 条目本来就住在那里。
+  //     与第 4 项各报各的：正文完全没有时两条 FAIL 并存，不互相抑制。
+  if (keepList) {
+    const body = stripHeadingAnchors(translatedText);
+    for (const term of [...keepList.keep, ...keepList.properNouns, ...keepList.abbreviations]) {
+      const t = String(term).trim();
+      if (!t) continue;
+      // scope 过滤与"原文含该条目"的比法同 checkKeepList（照搬，不另立口径）
+      const scope = keepList.scoped?.[t];
+      if (scope && Array.isArray(scope) && chunkNn && !scope.includes(chunkNn)) continue;
+      if (originalText.includes(t) && !surfaceVariants(t).some((v) => body.includes(v))) {
+        fails.push({
+          check: "keep-list-body",
+          message: `keep-list 条目只出现在标题双语锚行、正文未保留：${t}（锚行是原文照录，不算译文保留）`,
+          detail: t,
+        });
+      }
+    }
+  }
+
   // 5. «» 残留
   const markerRe = /«[^»]+»/g;
   const residues = translatedText.match(markerRe) || [];
@@ -669,6 +700,7 @@ function printHelp() {
   2. 内联 SVG：逐块字节比对
   3. URL：原文每个 URL 须在译文中原样出现
   4. keep-list：原文出现的条目须原样保留英文
+  4.5 keep-list 正文保留：剥掉标题双语锚行后，条目（或其单复数形态）须仍在译文正文（只剥锚行；代码/URL 内的保留照算）
   5. «» 标记残留 = 0
   6. 数字保真：原文散文数字 ⊆ 译文（万/亿换算等价；单位留给审校）
   7. 散文残留英文：剥离机械元素后连续英文词 ≥ 6（--max-en-run 经 brief 调）
