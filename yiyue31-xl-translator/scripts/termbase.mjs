@@ -146,8 +146,8 @@ export function parseSpecialPhrases(text) {
 // 先有一份可复现的候选清单。生成（candidates，写盘）与判定（coverage，只读；TC-A-03）是两个动词（D3）
 // ——本节只管生成。
 
-// 停用表（初稿全文；终稿由 TC-A-04 标定后只增删；按候选原样匹配）。
-// 停用词若在文档里另作专名（如姓氏 May），标定时人工补登，不改表。
+// 停用表（S3 初稿 + TC-A-04 标定增补；按候选原样匹配）。
+// 只收与具体文档无关的通用词，不收语料里的专名。停用词若在文档里另作专名（如姓氏 May），评审者人工补登，不改表。
 export const STOP = new Set([
   // 月份
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
@@ -162,6 +162,31 @@ export const STOP = new Set([
   "Taiwan", "Taiwanese", "Texas", "Washington", "United", "States",
   // 全大写常用词
   "AI", "OK",
+  // —— 以下是 TC-A-04 标定增补（防的是真实语料里量出的四类噪声；逐类见 docs/term-consistency/calibration-TC-A.md）——
+  // 地名与族名（同上组；标定里漏收的：Australia / Iran 各占一条未落位，London / Singapore 等是首都国名，译法固定）
+  "Australia", "Bahrain", "Beijing", "Brussels", "Canberra", "Finland", "Gulf", "Iran", "London", "Memphis", "Mexican",
+  "Pennsylvania", "San", "Saudi", "Singapore", "Virginia", "Western", "York",
+  // 罗马数字（Part II / Part III 一类编号符号，不是术语；IV 在医学文本里另作"静脉注射"缩写，遇到时人工补登）
+  "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
+  // 通用缩写与记号：地区缩写（同 Europe / European，译法固定）、全大写常用缩写（同 AI）、财年时间记号（同月份星期）、
+  // 单位与货币代码（标定里 US 频次 61、EU 11、UK 11 全是噪声）
+  "US", "UK", "EU", "ML", "FY", "YoY", "GB", "TB", "CNY",
+  // 全大写的功能词（全大写小标题、图表标签的残留：BEFORE THE PULL REQUEST、IN FORCE；标定里 THE 在 ccr 频次 8）
+  "THE", "OF", "AND", "IN", "ON", "TO", "FOR", "BY", "OR", "IS", "NOT", "BUT", "IF", "ARE", "WAS",
+  // 带编号的通名（Part 1 / Phase 3 / Figure 2：章节、阶段、图表的编号引用，不是术语）
+  "Part", "Section", "Chapter", "Phase", "Stage", "Step", "Figure", "Table", "Player", "Experiment",
+  // 句首功能词：定冠词、代词、疑问词、连词、介词、助动词、数量词。位置规则只认左端字符，认不出"伪标题 / 字段标签 /
+  // 图表记录与正文粘连"的句首（BEFORE THE PULL REQUEST The work…、Model A The answer is…），标定里 The 在 State-of-AI
+  // 频次 149、在 AI-Native-SDLC 109。这些词在行内以大写出现只可能是粘连的句首，从不是术语。
+  // 表沿用 measure.mjs 度量脚本的同一份（它当初就是为同一类泄漏写的）。
+  "The", "This", "That", "These", "Those", "There", "Then", "They", "Their", "Theirs", "Them", "We", "Our", "Ours", "You",
+  "Your", "He", "She", "His", "Her", "Him", "It", "Its", "But", "And", "Or", "Nor", "So", "If", "In", "On", "At", "To",
+  "For", "From", "With", "As", "By", "Of", "Is", "Are", "Was", "Were", "Be", "Been", "Being", "Has", "Have", "Had", "Do",
+  "Does", "Did", "Not", "No", "Yes", "What", "When", "Where", "Which", "Who", "Whom", "Whose", "Why", "How", "While",
+  "Since", "After", "Before", "Because", "Although", "Though", "However", "Even", "Still", "Yet", "Now", "Just", "Most",
+  "Many", "Some", "Any", "All", "Both", "Each", "Every", "One", "Two", "Three", "First", "Second", "Also", "More", "Less",
+  "Than", "Per", "Via", "About", "Across", "Over", "Under", "Into", "Out", "Up", "Down", "Such", "Other", "Another", "Only",
+  "Same", "New", "Old", "Several", "Half", "Full",
 ]);
 
 // 候选视图：剥机械结构 + 分离标题行 → { body, headings }（headings 是剥过机械结构的标题行数组）。
@@ -184,13 +209,22 @@ export function candidateView(text) {
   return { body: body.join("\n"), headings };
 }
 
-// 三类规则（初稿；终稿由 TC-A-04 标定定）。三类形状互斥：一个词只有一种类别。
-const CAMEL_RE = /(?<![A-Za-z0-9])[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+(?![A-Za-z0-9])/g; // 内部含大写的鸟形词
+// 三类规则（S3 初稿，TC-A-04 标定后定稿）。三类形状互斥：一个词只有一种类别。
+// 词尾边界含拉丁扩展字母（À-ɏ：ő ć á é ü ñ …）：不然 Erdős / Gordić / Nicolás 会被截成 Erd / Gordi / Nicol——
+// 截出来的半截词永远不是术语（标定实测这三个都是量法假信号）。
+const LATIN_TAIL = "\\u00C0-\\u024F";
+const CAMEL_RE = new RegExp(`(?<![A-Za-z0-9])[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+(?![A-Za-z0-9${LATIN_TAIL}])`, "g"); // 内部含大写的鸟形词
 const CAPS_RE = /(?<![A-Za-z0-9])[A-Z]{2,}(?![A-Za-z0-9])/g; // 全大写缩写，两个字母起
-const MEDIAL_RE = /(?<![A-Za-z])[A-Z][a-z]{2,}(?![A-Za-z-])/g; // 句中大写词——只看正文、逐行
-// medial 命中处左侧文本（右去空白）为空 → 行首，跳过；左端字符落在此集合 → 句首、列表标记后、
-// 表格单元首、引用首，跳过。为什么：行首 / 句首的大写词绝大多数是普通词（The、This），不是专名。
-const MEDIAL_SKIP_LEFT_RE = /[.!?…:;(\["“‘'*|>/\-—–]/;
+const MEDIAL_RE = new RegExp(`(?<![A-Za-z])[A-Z][a-z]{2,}(?![A-Za-z${LATIN_TAIL}-])`, "g"); // 句中大写词——只看正文、逐行
+// medial 的位置规则：命中处左侧文本（右去空白）为空 → 行首，跳过；左端字符不在下述集合 → 跳过。
+// 为什么是白名单而不是黑名单：标定（TC-A-04）实测初稿的 21 个跳过字符漏了一整类——下划线强调标记（__Prerequisites__）、
+// 项目符号与对勾字形（● Companies、✓ Correct）、百分号（65% 78% Need）、全角冒号、右花括号，6 个语料里 19 个候选
+// 只凭这些位置入关，全是标签与普通词；黑名单逐个补必漏，所以反过来定义什么算"句中"。
+// 左端是字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符 / 提及符才算句中：标定里 Nathan · Benaich、Hellman & Friedman、
+// TCS + Infosys、"…going.” Altman"、99-1 Senate vote、2025 Trump signs 这些位置后面是真名字，不能一刀切地跳。
+// 左端是字母时既有专名也有普通词（Claude Code、Nathan Benaich 的后半截是登记过的整串）——这一类标定里量出来
+// 是噪声大头，但"左邻是大写词就跳"会误伤 Decagon's Autopilot、OpenAI Codex、Matthew Koen 这类未登记的名字，没有采用。
+const MEDIAL_KEEP_LEFT_RE = /[A-Za-z0-9,)\]&+·”’@#]/;
 
 // 候选提取（S3）：chunks = [{ nn, text }]（约定按 nn 升序；此处再排一次，firstNn 不依赖调用方）→
 // { candidates: [{ term, count, firstNn, kind }] }，按 term 码位序。
@@ -209,7 +243,7 @@ export function extractTermCandidates(chunks) {
     for (const line of v.body.split("\n")) {
       for (const m of line.matchAll(MEDIAL_RE)) {
         const left = line.slice(0, m.index).trimEnd();
-        if (!left || MEDIAL_SKIP_LEFT_RE.test(left[left.length - 1])) continue;
+        if (!left || !MEDIAL_KEEP_LEFT_RE.test(left[left.length - 1])) continue;
         if (!kinds.has(m[0])) kinds.set(m[0], "medial");
       }
     }

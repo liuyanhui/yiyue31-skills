@@ -9,8 +9,10 @@
 //   - 再导出：handoff / final-gate / consistency 原路径导出的是 termbase 的同一函数（D2 单一事实源）
 //   - S1 import 纪律：termbase.mjs 只 import node 内建与 ./cli-guard.mjs；被 import 零副作用
 //   - sha12 / writeAtomic：内容锚、先写 .tmp 再 rename、无残留、覆盖旧件、失败不吞错
-//   - TA2：候选提取（S3 / S4 / S7 的 candidates 部分）——固定夹具逐字节、确定性、视图剥离与 medial 位置规则、
-//     停用表、D13 标题行计入频次 + 超限原子块文件名、CLI（退出码 0/1/2/4、--json 形态、源锚与 status.mjs 同值）
+//   - TA2：候选提取（S3 / S4 / S7 的 candidates 部分）——固定夹具逐字节、确定性、视图剥离与 medial 位置规则
+//     （TA2-3 初稿跳过字符仍跳；TA2-12 终稿白名单：字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符 / 提及符）、
+//     停用表（TA2-4 终稿全文）、词尾不含拉丁扩展字母（TA2-13）、D13 标题行计入频次 + 超限原子块文件名、
+//     CLI（退出码 0/1/2/4、--json 形态、源锚与 status.mjs 同值）
 //   - loadRegistry（S5）：前四键与 loadKeepList 逐键相同、ignored 过滤、失败文案逐字相同
 //   - TA3：覆盖关卡（S7 的 coverage 部分）——退出码 0 / 1 / 2 / 4、--json 形态、只读性、无 keep-list 按空表
 //   - TA4：落位判定（S6）——整串相等不做子串包含、单向单复数、ignored 理由非空、四类 WARN 及其边界、
@@ -386,15 +388,16 @@ test("writeAtomic：先写 .tmp 再 rename——内容落盘、无 .tmp 残留�
 
 // 单 chunk 夹具的逐行手算（行号 = 数组下标 + 1）：
 //   L1  标题行：不产生候选（Raises / Funding 不入）；CoreWeave 已在正文入候选，此处计 1 次（D13）
-//   L3  CoreWeave（camel）；Nvidia（medial，左端 h）；US（caps）；July、English 是 medial 形状但被停用表拦；
-//       OK、AI 是 caps 形状但被停用表拦；The 在句首（左端 .）不入
+//   L3  CoreWeave（camel）；Nvidia（medial，左端 h）；US 是 caps 形状但被停用表拦（TC-A-04：通用地区缩写）；
+//       July、English 是 medial 形状但被停用表拦；OK、AI 是 caps 形状但被停用表拦；The 在句首（左端 .）不入
 //   L4  URL https://example.com/OpenRouter 与裸域名 MetaPlatform.com 整段剥掉（OpenRouter / MetaPlatform 不入）；
 //       行内代码 `SaaS` 剥掉（SaaS 不入）；See 在行首不入
 //   L6-9 围栏：GPT、AzureOpenAI 不入；围栏里的那次 US 不计频次
-//   L11 列表项：camel 不受位置限制，CoreWeave 再计 1；GPU（caps）
-//   L12 HTML 标签整段剥掉（Zuckerberg 不入）；Nvidia 再计 1（左端 y）；EU（caps）；Backed 在行首不入
+//   L11 列表项：camel 不受位置限制，CoreWeave 再计 1；GPU（caps，不在停用表）
+//   L12 HTML 标签整段剥掉（Zuckerberg 不入）；Nvidia 再计 1（左端 y）；EU 是 caps 形状但被停用表拦；Backed 在行首不入
 //   L14-17 表格：Vendor / Share 单元首（左端 |）不入；CoreWeave 在单元首仍入（camel 无位置规则）；OpenAI 入
-//   → CoreWeave 4（正文 3 + 标题 1）、Nvidia 2、US 1、GPU 1、EU 1、OpenAI 1；码位序 CoreWeave < EU < GPU < Nvidia < OpenAI < US
+//   → CoreWeave 4（正文 3 + 标题 1）、GPU 1、Nvidia 2、OpenAI 1；码位序 CoreWeave < GPU < Nvidia < OpenAI
+//   （TC-A-04 之前另有两行 EU 1、US 1：初稿停用表没收地区缩写，标定后入表——改的就是这两行与候选计数）
 const FIX1 = [
   "# CoreWeave Raises Funding",
   "",
@@ -418,15 +421,13 @@ const FIX1 = [
 ].join("\n");
 const FIX1_EXPECTED = [
   "# 机器生成（termbase.mjs）——勿手改；重跑覆盖",
-  "# 源锚：原文 sha abcdef012345｜chunk 1 个｜候选 6 个",
+  "# 源锚：原文 sha abcdef012345｜chunk 1 个｜候选 4 个",
   "| 候选 | 频次 | 首现 chunk | 类别 |",
   "|---|---|---|---|",
   "| CoreWeave | 4 | 01 | camel |",
-  "| EU | 1 | 01 | caps |",
   "| GPU | 1 | 01 | caps |",
   "| Nvidia | 2 | 01 | medial |",
   "| OpenAI | 1 | 01 | camel |",
-  "| US | 1 | 01 | caps |",
   "",
 ].join("\n");
 
@@ -452,11 +453,12 @@ test("TA2-2 确定性：同输入连跑两次字节相同；产物不含时间�
 const probe = (text) => extractTermCandidates([{ nn: 1, text }]).candidates.map((c) => c.term);
 
 test("TA2-3 视图剥离与位置规则：围栏内 / 行内代码内 / URL 内的词不入候选；只在标题行里出现的词不入；行首、句首、列表标记后、表格单元首的词不入 medial", () => {
-  // 四类剥离 + 标题行：只有正文里的 Anchor（medial）、EU / US（caps）、CamelCase（camel）入
+  // 四类剥离 + 标题行：只有正文里的 Anchor（medial）、IOU / NATO（caps，不在停用表）、CamelCase（camel）入
+  //（TC-A-04 之前这里用的是 EU / US：地区缩写标定后入停用表，正例换成不在表里的缩写）
   const FIX3 = [
     "# HeadingOnly CamelHeading HTS",
     "",
-    "Text with Anchor and EU US CamelCase here.",
+    "Text with Anchor and IOU NATO CamelCase here.",
     "",
     "```",
     "FencedOnly FencedCamel FTS",
@@ -468,8 +470,8 @@ test("TA2-3 视图剥离与位置规则：围栏内 / 行内代码内 / URL 内�
   assert.deepEqual(extractTermCandidates([{ nn: 1, text: FIX3 }]).candidates, [
     { term: "Anchor", count: 1, firstNn: 1, kind: "medial" },
     { term: "CamelCase", count: 1, firstNn: 1, kind: "camel" },
-    { term: "EU", count: 1, firstNn: 1, kind: "caps" },
-    { term: "US", count: 1, firstNn: 1, kind: "caps" },
+    { term: "IOU", count: 1, firstNn: 1, kind: "caps" },
+    { term: "NATO", count: 1, firstNn: 1, kind: "caps" },
   ]);
   assert.deepEqual(candidateView(FIX3).headings, ["# HeadingOnly CamelHeading HTS"]);
   assert.deepEqual(probe("~~~\nTildedOnly TTS\n~~~\n"), [], "~~~ 围栏同剥");
@@ -496,11 +498,11 @@ test("TA2-3 视图剥离与位置规则：围栏内 / 行内代码内 / URL 内�
   // 位置规则只管 medial：camel / caps 在行首、列表标记后、单元首照样入
   assert.deepEqual(probe("CoreWeave starts."), ["CoreWeave"]);
   assert.deepEqual(probe("- CoreWeave item"), ["CoreWeave"]);
-  assert.deepEqual(probe("| CoreWeave | EU |"), ["CoreWeave", "EU"]);
+  assert.deepEqual(probe("| CoreWeave | NATO |"), ["CoreWeave", "NATO"]);
 });
 
-// S3 初稿停用表全文（TC-A-04 标定后若有增删，同步改此处——让改表成为一次有意识的改动）
-const STOP_S3 = [
+// 停用表终稿全文（TC-A-04 标定后；与 scripts/termbase.mjs 的 STOP 逐字一致——改表须同改此处，让改表成为一次有意识的改动）
+const STOP_FINAL = [
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
   "Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec",
   "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
@@ -509,20 +511,67 @@ const STOP_S3 = [
   "Italy", "Italian", "Japan", "Japanese", "Korea", "Korean", "Middle", "East", "Russia", "Russian", "Spain", "Spanish",
   "Taiwan", "Taiwanese", "Texas", "Washington", "United", "States",
   "AI", "OK",
+  "Australia", "Bahrain", "Beijing", "Brussels", "Canberra", "Finland", "Gulf", "Iran", "London", "Memphis", "Mexican",
+  "Pennsylvania", "San", "Saudi", "Singapore", "Virginia", "Western", "York",
+  "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
+  "US", "UK", "EU", "ML", "FY", "YoY", "GB", "TB", "CNY",
+  "THE", "OF", "AND", "IN", "ON", "TO", "FOR", "BY", "OR", "IS", "NOT", "BUT", "IF", "ARE", "WAS",
+  "Part", "Section", "Chapter", "Phase", "Stage", "Step", "Figure", "Table", "Player", "Experiment",
+  "The", "This", "That", "These", "Those", "There", "Then", "They", "Their", "Theirs", "Them", "We", "Our", "Ours", "You",
+  "Your", "He", "She", "His", "Her", "Him", "It", "Its", "But", "And", "Or", "Nor", "So", "If", "In", "On", "At", "To",
+  "For", "From", "With", "As", "By", "Of", "Is", "Are", "Was", "Were", "Be", "Been", "Being", "Has", "Have", "Had", "Do",
+  "Does", "Did", "Not", "No", "Yes", "What", "When", "Where", "Which", "Who", "Whom", "Whose", "Why", "How", "While",
+  "Since", "After", "Before", "Because", "Although", "Though", "However", "Even", "Still", "Yet", "Now", "Just", "Most",
+  "Many", "Some", "Any", "All", "Both", "Each", "Every", "One", "Two", "Three", "First", "Second", "Also", "More", "Less",
+  "Than", "Per", "Via", "About", "Across", "Over", "Under", "Into", "Out", "Up", "Down", "Such", "Other", "Another", "Only",
+  "Same", "New", "Old", "Several", "Half", "Full",
 ];
 
-test("TA2-4 停用表：US、EU 入 caps；July、Jan 不入；STOP 与 S3 初稿全文逐字一致，每个停用词放在句中也不入", () => {
-  // The 在行首不入；July、Jan 是 medial 形状（左端 n）但被停用表拦；AI、OK 是 caps 形状但被停用表拦
-  assert.deepEqual(extractTermCandidates([{ nn: 1, text: "The US and the EU met in July, then in Jan; AI said OK." }]).candidates, [
-    { term: "EU", count: 1, firstNn: 1, kind: "caps" },
-    { term: "US", count: 1, firstNn: 1, kind: "caps" },
+test("TA2-4 停用表：GPU、NATO 入 caps（不在表里）；US、EU、The、Part、II 不入；STOP 与终稿全文逐字一致，每个停用词放在句中也不入", () => {
+  // The 在行首不入；US、EU 是 caps 形状但被停用表拦（TC-A-04：通用地区缩写）；July、Jan 是 medial 形状但被拦；
+  // AI、OK 是 caps 形状但被拦；GPU、NATO 不在表里 → 入
+  assert.deepEqual(extractTermCandidates([{ nn: 1, text: "The US and the EU met in July, then in Jan; AI said OK to NATO and GPU makers." }]).candidates, [
+    { term: "GPU", count: 1, firstNn: 1, kind: "caps" },
+    { term: "NATO", count: 1, firstNn: 1, kind: "caps" },
   ]);
-  assert.deepEqual([...STOP].sort(), [...STOP_S3].sort(), "STOP 全文 = S3 初稿");
-  // 每个停用词各占一行、放在句中位置（全是 medial 或 caps 形状，不被拦就必入候选）→ 一个都不入
-  const text = STOP_S3.map((w, i) => `w${i} ${w} t${i}`).join("\n");
+  assert.deepEqual([...STOP].sort(), [...STOP_FINAL].sort(), "STOP 全文 = 终稿");
+  // 每个停用词各占一行、放在句中位置（左端是数字，位置规则放行；全是 medial 或 caps 形状，不被拦就必入候选）→ 一个都不入
+  const text = STOP_FINAL.map((w, i) => `w${i} ${w} t${i}`).join("\n");
   assert.deepEqual(extractTermCandidates([{ nn: 1, text }]).candidates, []);
-  // 停用表按原样匹配；May 作姓氏时由标定人工补登，不改表
+  // 停用表按原样匹配（大小写敏感、整词）；May 作姓氏时由评审者人工补登，不改表
   assert.deepEqual(probe("with May Smith."), ["Smith"]);
+  assert.deepEqual(probe("with Usa and Parts today."), ["Parts", "Usa"]);
+});
+
+test("TA2-12 位置规则终稿（白名单）：左端是字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符（& + ·）/ 提及符才入 medial；下划线强调标记、项目符号与对勾等字形、百分号、全角冒号、右花括号与其他符号 → 不入；专名跟在大写词后面照样入", () => {
+  // 不入：标定里只出现在噪声前面的左端字符（下划线粗斜体标记 __Prerequisites__、● Companies、✓ Correct、
+  // 65% 78% Need、**原文**：The、复制按钮的 }），以及其他未列出的符号
+  for (const ch of ["_", "●", "✓", "•", "▶", "❚", "%", "}", "：", "σ", "=", "~", "^"]) {
+    assert.deepEqual(probe(`Pre ${ch} Zeta tail.`), [], `左端字符 ${JSON.stringify(ch)} → 不入 medial`);
+  }
+  assert.deepEqual(probe("__Zeta label__"), [], "下划线强调标记的行首词");
+  assert.deepEqual(probe("w0 __Zeta__ t0"), [], "数字后的下划线标记仍不入（看的是紧邻的左端字符）");
+  // 入：字母（含大写——Nathan Benaich、A Slack thread）、数字（2025 Trump signs、99-1 Senate vote 这类年份与比分之后）、
+  // 逗号（In July, Anthropic shipped）、右括号与右引号、列表连接符、提及符
+  for (const left of ["Pre", "Nathan", "A", "2025", "99-1", "Pre,", "(see chart)", "rates)", "[1]", "said”", "Pre’", "Hellman &", "a +", "2026 ·", "Pre @", "Pre #"]) {
+    assert.deepEqual(probe(`${left} Zeta tail.`), ["Zeta"], `左端 ${JSON.stringify(left)} → 入 medial`);
+  }
+  // 对照：camel / caps 不受位置规则约束，标记之后照样入
+  assert.deepEqual(probe("● CoreWeave item"), ["CoreWeave"]);
+  assert.deepEqual(probe("✓ EUX here"), ["EUX"]);
+});
+
+test("TA2-13 词尾边界含拉丁扩展字母：Erdős 不截成 Erd、Kanté 不截成 Kant、François 不截成 François 的前半；后面是非字母的 Unicode 符号时照常入", () => {
+  // 标定实测：State-of-AI 的 Erd 是非 ASCII 字母截断出来的量法假信号（Erdős problems 已登记）
+  assert.deepEqual(probe("resolved three Erdős problems about patterns."), []);
+  assert.deepEqual(probe("with Kanté today."), []);
+  assert.deepEqual(probe("with François today."), []);
+  assert.deepEqual(probe("with OpenAIé today."), [], "camel 的词尾同一边界");
+  // 右侧是 Unicode 标点 / 符号（不在拉丁扩展区）不算字母：照常成候选
+  assert.deepEqual(probe("with Zeta—ok"), ["Zeta"]);
+  assert.deepEqual(probe("with Zeta→ok"), ["Zeta"]);
+  assert.deepEqual(probe("naïve Zeta tail"), ["Zeta"], "左端不是拉丁字母边界所在（看右端），naïve 的 ï 不影响");
+  assert.deepEqual(probe("with Zeta-ness"), [], "连字符后接字母仍不算句中词（初稿规则不变）");
 });
 
 // 迷你工作目录：original 定 title；三个 chunk，其中 chunk 2 用超限原子块文件名 chunk-02X-big.md
