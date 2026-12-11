@@ -14,7 +14,8 @@
 - **工作区就是中断现场，未提交**：`M scripts/termbase.mjs`、`M scripts/test/unit/termbase.test.mjs`、`M docs/term-consistency/measure/calibration.mjs`。同一份改动留了补丁 `docs/term-consistency/tca11-wip-2026-12-11.patch`（对 HEAD 可干净应用，已验证）；原型、各变体与草稿笔记打包在 `docs/term-consistency/tca11-scratch-2026-12-11.tgz`（原件在 `/tmp/tca11`，易失；解包后 `final/` 是终稿原型，`scratch.md` 是实现者的笔记）。
 - **恢复**：新会话读执行计划的任务卡 TC-A-11 与本节，接着做第二段剩下的：补完 `termbase.test.mjs` → 写规格修订稿与标定文档（内容清单见任务卡）→ 主会话复核（独立复算两个变体的数字、核看 31 条分类与既有真空档的去向）→ 提交。若工作区已被清掉，先 `git apply docs/term-consistency/tca11-wip-2026-12-11.patch`。若想先回到干净的树：`git checkout -- scripts/termbase.mjs scripts/test/unit/termbase.test.mjs docs/term-consistency/measure/calibration.mjs`（HEAD 是绿的）。
 - **进 TC-A-05 之前要用户确认的取舍**：小写佐证是裁定 #7 之外新增的机制。没有它过不了门；有了它，夹具里 `Memory`、`Tier` 这类"首字母大写的普通词被文档当专名"不再进候选。边际效果的逐条清单待第二段的文档给出，TC-A-05 在用户确认前不进。
-- **其它待用户定**：执行计划 §10 #13（括注重复要不要豁免文件路径与裸域名）、#14（keep-list 正文保留对"条目只出现在原文标题行"算不算违规）、#4（glossary 表头正则）。
+- **其它待用户定**：执行计划 §10 #13（括注重复要不要豁免文件路径与裸域名）、#14（keep-list 正文保留对"条目只出现在原文标题行"算不算违规）。
+- **已裁定、待实施**：glossary 无分隔行分支的表头判定收紧为整格相等（执行计划 §1.4 #9，用户 2026-12-11 同意）——并入 TC-A-11 收尾一起改；现状仍是按规格字面实现。
 - **重跑标定**：`node docs/term-consistency/measure/calibration.mjs`（只读；用法见文件头与 `calibration-TC-A.md` §2.3）。注意工作区的规则已是 TC-A-11 终稿，旧的 TC-A-04 标签文件要用 `--termbase` 指到旧模块才能复现。
 
 **此前的停点（2026-12-09；与上面冲突的地方以上面为准）**
