@@ -65,6 +65,9 @@ const BOUNDARY = [
   { re: /^terms/, act: "keep" },
   { re: /^adjudications$/, act: "keep" },
   { re: /^analysis-notes-.*\.md$/, act: "keep" },
+  // termbase/：候选件（termbase.mjs --verb candidates 生成，可重生成）与批 B 的译者回传台账（人工件）。
+  // 不列则落缺省规则被隔离——导入半成品时候选件与回传台账跟着丢（术语一致性批 A 的 S12）
+  { re: /^termbase$/, act: "keep" },
   // 拒：sibling 归档 -r1（重跑/重物化由状态机强制）
   { re: /^reviews$/, act: "archive", as: "reviews-r1" }, // §11：半块锚不可诚实迁移
   { re: /^events\.jsonl$/, act: "archive", as: "events-r1.jsonl" }, // 禁补记：新流自零新建

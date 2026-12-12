@@ -17,16 +17,16 @@ author: Yiyue31
 
 ## Directory
 
-- `{skill-dir}` = 本 SKILL.md 所在目录；`{translator-skill-dir}` = `../yiyue31-translator`（Step 0 交接用，读不到按既定退化路径）。引用文件封闭集（`{skill-dir}/references/<file>`、`{skill-dir}/scripts/<file>`）：
-  - **references/（15）**：translate-prompt.md、adjudicate-prompt.md、evaluate-accuracy.md、evaluate-translationese.md、evaluate-ai-tone.md、evaluate-readability.md、cold-reader.md、style-card.md、delivery-template.md、bilingual.md、unify.md、fix-loop.md、env-playbook.md、verbs.md、analysis.md。（terms.md 系运行时用户态：自 translator 拷贝种子至工作目录，非本目录资产。）
-  - **scripts/（12，运行时封闭集）**：segment/、verify-mech.mjs、status.mjs、merge.mjs、derive-bilingual.mjs、consistency.mjs、final-gate.mjs、probe.mjs、handoff.mjs、word-counter.mjs、import-draft.mjs、cli-guard.mjs。**调用一律真实路径**——经 .claude/skills 等 symlink 调用会被 cli-guard 拒绝（exit 4，防静默 no-op）。另有 `test/`（开发期测试资产，判据契约登记于其 README，不计入运行时封闭集）。
+- `{skill-dir}` = 本 SKILL.md 所在目录；`{translator-skill-dir}` = `../yiyue31-translator`（Step 0 交接用）。引用文件封闭集（`{skill-dir}/references/<file>`、`{skill-dir}/scripts/<file>`）：
+  - **references/（16）**：translate-prompt.md、adjudicate-prompt.md、evaluate-accuracy.md、evaluate-translationese.md、evaluate-ai-tone.md、evaluate-readability.md、cold-reader.md、style-card.md、delivery-template.md、bilingual.md、unify.md、fix-loop.md、env-playbook.md、verbs.md、analysis.md、terminology.md。（terms.md 系运行时用户态：自 translator 拷贝种子至工作目录，非本目录资产。）
+  - **scripts/（13，运行时封闭集）**：segment/、verify-mech.mjs、status.mjs、merge.mjs、derive-bilingual.mjs、consistency.mjs、termbase.mjs、final-gate.mjs、probe.mjs、handoff.mjs、word-counter.mjs、import-draft.mjs、cli-guard.mjs。**调用一律真实路径**——经 .claude/skills 等 symlink 调用会被 cli-guard 拒绝（exit 4，防静默 no-op）。另有 `test/`（开发期测试资产，判据契约登记于其 README，不计入运行时封闭集）。
 - 工作目录 `xl-translator/<title>/`（refined-stock 仓库根下）；文件命名遵循下方命名三条红线，status/final-gate 按脚本内建 glob 工作。
 - 命名三条红线：①中间产物禁止以 `-zh.md` 结尾；②禁止 `summary-/talk-/merge-/final-/recommendation-` 前缀；③唯一交付物 `translated-<title>-zh.md` 由终检 PASS 原子改名产生（PASS 前全目录不得命中发布模式）；`translated-<title>-bilingual.md` 为 PASS 后只读派生视图（非交付物，永不以 `-zh.md` 结尾）。
 - 报告/台账的机器解析格式：各 prompt 与产物按 `{skill-dir}/references/` 对应文件的契约逐字执行，不得改写格式。
 
 ## 工作流程
 
-> 执行者：`[脚本]` 确定性、零信任；`[subagent]` 独立调用（**哪些阶段可并行见横切机制·并发纪律**）；`[主]` 主 agent 编排与轻活。
+> 执行者：`[脚本]` 确定性、零信任；`[subagent]` 独立调用（并行见并发纪律）；`[主]` 主 agent 编排与轻活。
 
 ### Step 0 发起与预检 `[主+脚本]`
 - 取文→markdown 化→落 `original-<title>.md`（**落盘即归一 LF**——sha 按落盘字节算，防 CRLF 假错死锁）。brief 按缺省直接落盘**不问用户**（缺省值见下条披露语）；可得时附可选行 `来源:`/`作者:`（终检元信息头字段源）。
@@ -44,9 +44,9 @@ author: Yiyue31
 - 主 agent 本地生成：`analysis-/glossary-/keep-list-/special-phrases-` + brief + **文风基准卡** + **标题树预译**（细则见 `{skill-dir}/references/analysis.md`）；terms.md 种子拷贝。
 - **标题双语锚（brief 默认开——全有或全无，非译者裁量）**：预译产出**双语对**（中文译名 + 英文**逐字**），全级别 H1-H6；标题行纯中文 + 次行弱化锚 `*English Heading*`；TOC 仅中文。
 - **special-phrases 精选表格式冻结**：一条一行 `<英文原句> :: <既定中文>`（`#`/空行忽略）——终检 R23 解析契约。
-- glossary **一条一译**（双选打回 ≤3 轮/投影/>64KB 分段提取——脚本执行守 O(1)；细则见 `{skill-dir}/references/analysis.md`）。
+- glossary **一条一译**（双选打回 ≤3 轮/投影/>64KB 分段提取——脚本执行守 O(1)）。
 - 译前产物评审 subagent ×1（独立）：复核 glossary/keep-list/special-phrases/文风卡——不过打回重做（**≤2 轮**，超限升级评审模型一次，仍不过转 PENDING-USER）。
-- 关卡：glossary 零双选；keep-list 非空（若原文有机械元素）。
+- 关卡：glossary 零双选；keep-list 非空（若原文有机械元素）；候选零未落位（`termbase.mjs --verb coverage`）。
 
 ### Step 3 翻译·阶段A `[subagent]` ×N 串行
 - 派发前跑 `{skill-dir}/scripts/handoff.mjs <workdir>` 生成**机器件**：`handoff/projection-chunk-<NN>.md`（R8-b 投影）+ `handoff/context-chunk-<NN>.md`（串行增强段：邻 chunk 已审末段 + sha 锚）+ `handoff/style-card-proj.md`（风格卡投影 ≤2KB）；**判断件** `handoff/chunk-<NN>.md`（①地图②"留下了什么"④台账⑤文风卡引用）主 agent 组装。
@@ -58,10 +58,10 @@ author: Yiyue31
 ### Step 4 注释裁定·阶段B `[subagent]` ×N 串行
 - prompt = `{skill-dir}/references/adjudicate-prompt.md`。输入：阶段A 译文 + chunk 原文（裁定需语境）+ special-phrases + 注释密度档（brief）+ **全文已裁定保留注释术语集**（括注全文唯一；精选表豁免——再现也须兑现）。
 - 逐条裁定每个 `«»`：保留→`中文（English）`、删除→去标；扫直接括注违规；**裁定台账逐条落盘**（`adjudications/adjudication-chunk-<NN>.md`，行格式 `- «english» → 保留|删除`——格式冻结）。
-- 关卡：`«»` 残留 = 0（正则）。
+- 关卡：`«»` 残留 = 0（正则）；括注无重复保留。
 
 ### Step 5 机械校验 `[脚本]` ×N
-- `verify-mech.mjs [--projection <handoff/projection-chunk-NN.md>]`（终检重执行同源）：数字/单位保真 + 残留英文阈值 + 中英间距 + 段落计数/长度比下限（防空洞化）+ **R8-c 术语兑现硬判**（投影条目既定译名/别名未现即打回；终检不信任落盘投影，从 glossary × 原文**重推导**同参重跑）。
+- `verify-mech.mjs [--projection <handoff/projection-chunk-NN.md>]`（终检重执行同源）：数字/单位保真 + 残留英文阈值 + 中英间距 + 段落计数/长度比下限（防空洞化）+ **R8-c 术语兑现硬判**（投影条目既定译名/别名未现即打回；终检不信任落盘投影，从 glossary × 原文**重推导**同参重跑）+ **keep-list 正文保留**（条目须在译文正文原样保留，锚行不算）。
 - **brief 阈值只能收紧不能放宽**（各键 clamp 安全域；中英间距不可经 brief 放宽；非默认阈值进 REPORT 首屏披露）。
 - 修复后**强制重跑**；不过打回重翻，**同 chunk 打回 ≤2 次 → 并入 Step 7 升级出口**；结果落 `verify-results.json`（终检不信任）。
 - **手修路径**（菜单②后）：间距类脚本自动补空格（diff 披露）重跑；手修 chunk **永不自动重翻**；仅结构性 FAIL（数字缺失/代码改动/漏译）提示用户。
@@ -92,33 +92,34 @@ author: Yiyue31
 
 ### Step 10 终检与交付 `[脚本]` ——**流程真正的最后一个动作**
 - `final-gate.mjs` **重执行一切确定性检查**（不信任何落盘日志）——判据 F1-F13 权威登记于 `scripts/test/README.md`。
-- 探针：伪审校单元由 status 队列经 `staging/` 同构注入（与真 chunk 同构，照单派发）；ground truth 不落工作区。
+- 探针：伪审校单元由 status 队列经 `staging/` 同构注入（与真 chunk 同构，照单派发）。
 - 新鲜度：豁免 glob 精确到文件（**pm-review 的 merged-sha 内容锚不豁免**）；固定顺序 = 冷读发现清零 → pm-review 最后写 → 终检最后跑；mtime 只作 WARN，硬判 = 内容 sha + 重执行结果。
 - FAIL **半径分级**：单 chunk 根因 = scoped 重做（该 chunk 回 Step 6/7 + 接缝复查 + pm-review 重生成，其余成果保留）；全局根因（拼接 sha/完备性/探针未命中）= 全局作废重走；连续 ≥3 次 FAIL 转 PENDING-USER。
 - PASS → 脚本**原子改名**为 `translated-<title>-zh.md`（已存在交付物时拒绝覆盖——手修保护）→ REPORT 定稿（**交付物 sha 内容锚入 REPORT**）+ **交付摘要内联聊天输出**（按 `{skill-dir}/references/delivery-template.md`）。
 
 ## 横切机制
 
-- **状态命令 = resume oracle**（`status.mjs`）：冷启动入口；再触发自动检测续跑；**双段契约**（人话一行 + 动作指令）。**C3 拆分**：`progress` 默认只读渲染零副作用；`dispatch` 才物化 + 追加事件。状态纯推导自文件系统，**唯一续跑文档 `status.md`**；人话行与 --json 同源（suspend 史无 pending 亦出 PENDING-USER 菜单）。
+- **状态命令 = resume oracle**（`status.mjs`）：冷启动入口；再触发自动检测续跑；**双段契约**（人话一行 + 动作指令）。**C3 拆分**：`progress` 默认只读渲染零副作用；`dispatch` 才物化 + 追加事件。**唯一续跑文档 `status.md`**；人话行与 --json 同源（suspend 史无 pending 亦出 PENDING-USER 菜单）。
 - **冷启动卡（S3③）**：`--verb dispatch` 自动再生 `handoff/cold-start.md`（机器生成视图：欠账表与 --json 同源、含下次动作口令；守卫收尾退出同样再生）——新会话先读它再跑 status.mjs 冷启动。
 - **节级锚与 delta 队列生于脚本**：审校锚 = 逐节 sha 表（`sectionSlices`——与分段同款 fence 感知节边界；status/final-gate/verify-mech 三脚本同源派生）；修复后重审队列 = 变化节 × 4 维差集。报告锚一律脚本从内容派生，**禁止人工拼接**（夹具钉死 test/README）。
 - **决策落盘纪律（S2③）**：审校建议/统稿清单/历史参考的**采纳或不采纳当场落 analysis-notes**（逐条一句理由）——禁口头决策、禁事后补记。
 - **D1 环境处置与限流保证**细则见 `{skill-dir}/references/env-playbook.md`。
 - **探针注入**：run 开始跑 `{skill-dir}/scripts/probe.mjs` 生成源侧 truth（truth 不落工作区；新审校轮=`--run <name>`）；status 注入与 final-gate 命中比对均以 `--probe-truth` 传入。
 - **draft 导入（S2⑥）**：外部半成品目录经 `import-draft.mjs` 按边界清单受/拒/隔离导入；旧 status.md 无 `schema:` 戳非零拒收；events 归档新建禁补记。
+- **术语一致性**：候选与落位、括注重复、keep-list 正文保留的规则与已知局限见 `{skill-dir}/references/terminology.md`。
 - **派发纪律**：派发指令 inputs/outputs 一律**绝对路径**（status 输出相对路径，subagent cwd 不定）；prompt 内相对路径以派发指令为准。
 - **用户动词表**（继续/进度/停止/重翻/重新翻译/样张/双语对照）逐动词出口见 `{skill-dir}/references/verbs.md`。
 - **brief 中途变更按性质分类**：注释密度档→不重翻（`«»` 仍在，按新档重跑 Step 4）；文风类→仅下游生效 + 登记统稿重点扫描；根本类（受众/用途）→披露代价由用户选。brief.md 更新落盘，status.md 记变更点。
 - **会话预算与派发守卫（S3①②）**：每会话 N 单元干净退出（N=保险丝兜底，水位为主信号）；dispatch 前置守卫——RAM 可用 <500MB 拒派发收尾退出（exit 4）、剩余上下文水位 <20% 干净退出（exit 0）再生交接卡（水位由主 agent 每轮派发前估算、经 GUARD_CTX_PCT 注入，缺省 WARN 放行）；守卫/水位/预算收尾均落 session-end 事件（R14 跨会话复位）。单元口径、估算方法与测试注入见 references/env-playbook.md。
 - **subagent 回传纪律**：仅回传 落盘路径 + 一行结论 + FAIL 项计数，报告/产物全文只落盘——保主上下文 O(1)。
 - **PENDING-USER 挂起态**：`pending.md` 存在即挂起；处理后自动续跑——零介入唯一合法例外；待决终态一律走此门（不带病交付）。菜单：①继续（换模型/调参并记录）②手修后说"继续翻译"（按新 sha 重审）③终止。
-- **并发纪律**（用户 2026-10-28 指令）：主 agent 同阶段派发可 **2-3 个 subagent 并行**，仅限"尴尬并行"阶段（翻译/裁定/校验/审校/探针）——编程/测试任务仍串行；统稿/冷读/终检永远单发；RAM 可用 <500MB 或 OOM 迹象时回退串行。`--concurrency N` 维持默认 1、**禁止自动上调**（并行由主 agent 派发层实现，不经脚本参数）。
+- **并发纪律**（用户 2026-10-28 指令）：主 agent 同阶段派发可 **2-3 个 subagent 并行**，仅限"尴尬并行"阶段（翻译/裁定/校验/审校/探针）——编程/测试任务仍串行；统稿/冷读/终检永远单发；RAM 可用 <500MB 或 OOM 迹象时回退串行。`--concurrency N` 维持默认 1、**禁止自动上调**。
 - **原文变更 re-keying**：chunk 按内容 sha 匹配保留成果（非序号）；原文 sha 变更 → 仅内容 sha 变更的 chunk 作废重翻，下游仅 **N+1 邻 chunk** handoff②/串行增强段重生成，全局阶段（merge/统稿/冷读/终检）作废重走。
 - **交付后**：交付物 sha 已锚入 REPORT，再入不符 = 用户手改 → 询问"保留手修 or 重新交付"（手修永不覆盖）。**术语统一轻命令**：glossary 更新 → 全稿机械替换（逐条 diff 落盘）→ 受影响 chunk 重跑 Step 5 → final-gate 重入（不重翻译）。
 
 ## 交付
 
 - 交付即止：不自动触发发布——refined-stock 的 Stop/SessionEnd hook 自然发布 PASS 交付物（只发 `-zh.md`）。
-- **双语对照**：入口两形态——brief `双语对照: 开`（PASS 后派生）或动词 `双语对照 <title>`；产物 `translated-<title>-bilingual.md` 只读派生视图。细则见 `{skill-dir}/references/bilingual.md`。
+- **双语对照**：入口两形态——brief `双语对照: 开`（PASS 后派生）或动词 `双语对照 <title>`。细则见 `{skill-dir}/references/bilingual.md`。
 - 动词 `审计翻译` / `查翻译质量`：以 REPORT.md 使用说明兜底（audit 脚本未实现）。
 - `REPORT.md`：final-gate 渲染机器段（首屏结论/覆盖矩阵/sha 锚/FAIL 清单）+ 主 agent 按 `{skill-dir}/references/delivery-template.md` 追加人工段；内部术语附人话括注。

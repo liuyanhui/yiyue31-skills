@@ -18,6 +18,7 @@ scripts/test/
 │   ├── probe.test.mjs              #   探针生成（M1c+S2⑦）：四维覆盖/虚拟 NN/确定性/truth 落盘与防覆盖/--run 新轮命名/伪报告命中正反
 │   ├── final-gate.test.mjs         #   交付门（M1c+前置①③）：重执行/完备性/G3/R23/标题锚/G4/R15/探针/元信息头/R8-c
 │   ├── handoff.test.mjs            #   交接包机器件（M3 前置④+S3b）：glossary 解析/单复数归一/词边界投影/语境段/幂等/风格卡投影 BOM（SP3/E4）
+│   ├── termbase.test.mjs            #   术语地基（术语一致性批 A）：glossary 表头/候选提取与候选件/落位判定与覆盖关卡/括注重复/停用表（运行时脚本 termbase.mjs 不在本树）
 │   ├── consistency.test.mjs        #   统稿清单（M3 前置②）：fork 三项继承 + 标题锚对/间距/接缝/文风拼料
 │   ├── word-counter.test.mjs       #   字数统计（M3 前置②）：bytes 判据/中英分项/CLI --json
 │   └── sizes.test.mjs              #   三档尺寸断言（S2+S3b 守卫 env 钉死）：SKILL.md ≤20KB 硬上限 / references ≤6KB/件 / fixer·审校单元包 ≤40KB（夹具实测口径）
@@ -132,7 +133,7 @@ regression/fixtures/merge/
 
 ## 终检判据契约（final-gate 重执行清单——S2① 自 SKILL.md Step 10 迁入）
 
-SKILL.md Step 10 只保留指针与运行时纪律（半径分级/PENDING-USER/固定顺序）；**判据清单的权威登记在此**——改判据 = 改 `final-gate.mjs` + 本表 + 对应用例，三处同步。
+SKILL.md Step 10 只保留指针与运行时纪律（半径分级/PENDING-USER/固定顺序）；**判据清单的权威登记在此**——改判据 = 改 `final-gate.mjs` + 本表 + 对应用例，三处同步。术语一致性批 A 新增的两项终检——`term-coverage`（2.5 段：候选覆盖零信任重推导）与 `annotation-dup`（6.5 段：括注重复）——登记在下文 `## TC-A 判据` 的 TA5、TA8。
 
 | # | 判据 | 防什么 | 钉死用例（unit/final-gate.test.mjs） |
 |---|------|--------|--------------------------------------|
@@ -256,7 +257,7 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | GR2 | S3② 水位退出：`ctxPctFromEnv()`（env `GUARD_CTX_PCT` 0-100 有限数 → 值，否则 null）< `GUARD_CTX_MIN_PCT`(20) → 不物化但走正常收尾（mtime 对账 / status.md / cold-start.md 含"## 下次动作"），appendEvents `session-end`(ctx-watermark:N%)，exit 0（干净退出点）；缺省（未注入且本轮确要派发）→ WARN 放行（人话 ⚠ + `--json` state.warnings 同源）；≥20 → 正常派发无水位行 | 上下文耗尽硬截断丢交接 | "GR2 S3② 水位退出…" |
 | GR3 | ENG-1 合并单次原子追加：`dispatchEventsBatch(q, dispatch, inFreeze)` 导出纯函数（每单元 dispatch（c4 detail 同现行口径）+ 冻结窗末尾一条 freeze-round(units=q.length)）——run() 单次 appendEvents 落流，双追加窗关闭（原 dispatch 与 freeze-round 两次追加间崩溃可超 ≤2 门一格，有界于崩溃次数）；集成：冻结窗 dispatch → events 末条 freeze-round、此前恰为本批 dispatch | 崩溃窗内计数器越门一格 | "GR3 ENG-1 dispatchEventsBatch 纯函数…"、"GR3 ENG-1 集成…" |
 | GR4 | ENG-2 目录 fsync：writeAtomic rename 后 best-effort fsync 目标所在目录（平台不支持（如 Windows 目录句柄）catch 跳过）——断电下目录项持久（文件内容 fsync 而目录项丢失 → rename 丢失）；行为级断言（monkey-patch fs.openSync/fs.fsyncSync 记录 fsync 路径，patch finally 还原），禁 source grep | rename 后断电目录项未持久 | "GR4 ENG-2 目录 fsync…" |
-| GR5 | S3⑤ symlink 调用防呆：`cli-guard.mjs` `symlinkCliGuard(argv1)`（resolve ≠ realpath → 命中 {real, msg}；realpath 失败 → null 不误伤）接入全部 11 个 CLI 脚本（既有 CLI 守卫之前顶层执行，segment 从 `../cli-guard.mjs` import）——经 symlink 调用 → stderr 警示（含真实路径）+ exit 4；真实路径直连不受影响 | symlink 目录（.claude/skills 等）下 CLI 入口守卫静默失配 no-op 假绿（memory 记载事故） | "GR5 S3⑤ symlink 防呆…" |
+| GR5 | S3⑤ symlink 调用防呆：`cli-guard.mjs` `symlinkCliGuard(argv1)`（resolve ≠ realpath → 命中 {real, msg}；realpath 失败 → null 不误伤）接入全部 12 个 CLI 脚本（既有 CLI 守卫之前顶层执行，segment 从 `../cli-guard.mjs` import）——经 symlink 调用 → stderr 警示（含真实路径）+ exit 4；真实路径直连不受影响 | symlink 目录（.claude/skills 等）下 CLI 入口守卫静默失配 no-op 假绿（memory 记载事故） | "GR5 S3⑤ symlink 防呆…" |
 | GR6 | ENG-4 预算收尾 session-end 生产者：`wantDispatch && overBudget && !pending` 且本轮因此未物化 → 渲染前一次性 appendEvents `session-end`(budget:N)（追加后不重推导 state，人话仍按已渲染口径）；重读 `deriveCounters` → `dispatchedSinceSessionEnd=0`——R14 计数器跨会话复位自此真正工作（RAM 守卫/水位退出同产 session-end，守卫出口也是会话边界） | 预算退出只渲染不落流，窗计数永不归零 | "GR6 ENG-4 预算收尾 session-end…" |
 
 ## S3b 判据（ARCH-A 重入收敛 + ENG-3 + riders，S3b 落地）
@@ -278,6 +279,26 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | TE1 | E1+Q2 守卫 env 测试钉死封闭：status / import-draft / sizes 三测试文件顶部**无条件赋值** `GUARD_RAM_MB="99999"`（原 `??=` 条件赋值会被外层残留低值放行）+ 剥 GUARD_CTX_PCT + 自证行（钉不牢即文件级失败，不静默假红/假绿）；sizes 原完全未钉 | 外层 shell 守卫 env 残留致 in-process 用例整体假红（水位<20 不物化）/假 exit 4 | 三文件顶部钉死块 + 自证行（夹具级判据，无具名用例；GR2 的 in-process 信号段与 A2 集成行即消费方） |
 | TQ1 | Q1 FR5 "action 空"字面断言：冻结窗复欠队列在场时 `r.queue.action === null`（原仅注释） | 复欠优先级契约无字面钉（回归时 action 悄悄带回全局动作） | unit/status.test.mjs "S2③ 冻结窗复欠队列…"（S3b 补断言） |
 | TQ4 | Q4 FX4 真实探针 NN 夹具：`--verb fix --nn 901`（探针虚拟 NN 段）→ exit 1（原以 nn=99 替身隐式覆盖"探针进不了 fixer"） | 探针虚拟段与真实段将来若解耦（manifest 收录 901+）静默混入修复流 | unit/status.test.mjs "S2④ fixer 包物化：报告全文+译文+定位块进包；--dims 选维；fix 事件计轮；入参校验"（S3b 补断言） |
+
+## TC-A 判据（术语一致性批 A：候选与落位、终检重推导、括注重复、正文保留、清单两列、导入边界）
+
+规则与为什么登记在 `references/terminology.md`；实现主要在 `scripts/termbase.mjs`。改判据 = 改实现 + 本表 + 对应用例，三处同步。
+
+| # | 判据 | 防什么 | 钉死用例 |
+|---|---|---|---|
+| TA1 | glossary 表头结构化识别：分隔行及其上的表格行全跳过；`[KEEP]` 跳过、`/` 拆别名不变 | 表头字面变化产出幻影条目（潜在假 FAIL） | unit/termbase.test.mjs "TA1 "（4 条表头夹具 + 1 条表头收紧） |
+| TA2 | 候选提取：确定性、视图剥离、三类规则、停用表、标题行计入频次、超限原子块不漏 | 候选件不可复现；代码与标题里的词误入；正文 2 次标题 1 次的专名漏关 | unit/termbase.test.mjs "TA2-"（TA2-1 至 TA2-21） |
+| TA3 | 覆盖关卡退出码与只读性 | 有未落位却放行；判定时写盘 | unit/termbase.test.mjs "TA3-"（TA3-1 至 TA3-7） |
+| TA4 | 落位匹配：整词、单复数、不做子串包含、ignored 理由非空、四类 WARN | 子串包含造成假落位；空理由绕过关卡 | unit/termbase.test.mjs "TA4-"（TA4-1 至 TA4-13；TA4-8 起是语境内的词级包含） |
+| TA5 | 终检零信任重推导：scope=`global`、check=`term-coverage`、文案钉死；删件与篡改不改结论 | 删候选件灭判；失败半径写成不存在的值 | unit/final-gate.test.mjs "TA5-"（TA5-1 至 TA5-7） |
+| TA6 | 括注重复：跨 chunk 按台账保留集聚合（归属、违规方、单复数归一、URL 与精选表豁免）；同 chunk 按译文出现次数；文件路径与裸域名豁免（两条路径） | 同一术语多处括注 | unit/termbase.test.mjs "TA6-1"、"TA6-2"、"TA6-5"、"TA6-6"；unit/verify-mech.test.mjs "TA6-3"、"TA6-4" |
+| TA7 | status 派生：违规方阶段回 adjudicate、⚠ 行、`--json` 出 annotationDups；residue 不被覆盖 | 重复拖到终检才暴露 | unit/status.test.mjs "TA7-"（TA7-1 至 TA7-3） |
+| TA8 | 终检括注重复硬判：scope 为违规 chunk、文案含"首现 cNN" | 裁定台账互相矛盾仍交付 | unit/final-gate.test.mjs "TA8-"（TA8-1、TA8-2） |
+| TA9 | keep-list 正文保留：只在锚行出现即 FAIL；单复数变体；代码与 URL 内保留不误报；既有 keep-list 判定不变 | 锚行那次"出现"让检查放行 | unit/verify-mech.test.mjs "TA9-"（TA9-1 至 TA9-5） |
+| TA10 | stripHeadingAnchors 抽取的字节等价 | 重构改变散文视图，涟及既有判定 | unit/verify-mech.test.mjs "TA10 " |
+| TA11 | Step 8 清单：括注对不计残留、原文与译文次数两列、无 chunks/ 时降级 | 首现括注被当裸英文残留 | unit/consistency.test.mjs "TA11-"（TA11-1、TA11-2、TA11-3、TA11-5；TA11-4 因 ⑧ 不接入不适用） |
+| TA12 | draft 导入：`termbase/` 受类保留 | 导入后半成品丢了候选件与回传台账 | unit/import-draft.test.mjs "TA12 " |
+| TA13 | 基线与字节门：run.sh 全绿、247 只增不减、SKILL.md 与 references 字节（不要求具名用例） | 回归；字节门失守 | unit/sizes.test.mjs 三档 + run.sh 运行时计数 |
 
 ## 维护规约
 

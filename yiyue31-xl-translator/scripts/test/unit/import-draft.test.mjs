@@ -9,6 +9,7 @@
 //   D5 探针小文档全流程：导入 → status 可派发 → dispatch（真+探针同构）→ 伪审校报告
 //      落位 → truth 命中（正反）→ 状态机推进至 ready-merge
 //      （覆盖深度止于 ready-merge；merge 之后归既有 merge/final-gate 用例域，P1 实跑不属 S2⑥）
+//   TA12（术语一致性批 A，S12）§7 边界：termbase/ 受类保留——候选件与回传台账导入后留在原位
 //
 // 运行：node --test scripts/test/unit/import-draft.test.mjs
 
@@ -161,6 +162,35 @@ test("D2-D4 边界执行：受保留/拒归档 -r1/隔离入 quarantine/staging 
     assert.equal(c.stage, "verify", "归档后 chunk 推回 verify（强制重跑）");
     const r2 = statusRun(dir, {});
     assert.equal(r2.queue.action.step, "verify", "status 派发口径 = verify 重跑");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TA12（术语一致性批 A，S12）：termbase/ 受类保留 ----------
+
+test("TA12 termbase/ 目录经 draft 导入后留在原位：候选件与回传台账字节不变、不进隔离区、记入受类；形近的未列目录照旧隔离（对照）", () => {
+  const dir = makeDraft();
+  try {
+    fs.rmSync(path.join(dir, "status.md"), { force: true }); // 旧格式件移除后可导入（同 D2-D4）
+    assert.equal(classifyEntry("termbase")?.act, "keep", "边界表把 termbase 判为受类");
+    const cand = "# 机器生成（termbase.mjs）——勿手改；重跑覆盖\n# 源锚：原文 sha abcdef123456｜chunk 1 个｜候选 1 个\n| 候选 | 频次 | 首现 chunk | 类别 |\n|---|---|---|---|\n| alpha | 1 | 01 | medial |\n";
+    const ledger = "# 回传台账\n- «alpha» → 保留\n";
+    fs.mkdirSync(path.join(dir, "termbase"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "termbase", "candidates-testdoc.md"), cand, "utf-8");
+    fs.writeFileSync(path.join(dir, "termbase", "returns-testdoc.md"), ledger, "utf-8");
+    // 对照：名字相近但未列的目录走缺省规则——受类只认 termbase 这一个名字
+    fs.mkdirSync(path.join(dir, "termbase-old"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "termbase-old", "x.md"), "旧候选件\n", "utf-8");
+    const r = runImport(dir);
+    assert.equal(r.exitCode, 0, r.errors?.join(";"));
+    assert.ok(r.kept.includes("termbase"), "termbase 记入受类");
+    assert.ok(!r.quarantined.includes("termbase"), "termbase 不进隔离清单");
+    assert.deepEqual(fs.readdirSync(path.join(dir, "termbase")).sort(), ["candidates-testdoc.md", "returns-testdoc.md"], "留在原位、两件都在");
+    assert.equal(fs.readFileSync(path.join(dir, "termbase", "candidates-testdoc.md"), "utf-8"), cand, "候选件字节不变");
+    assert.equal(fs.readFileSync(path.join(dir, "termbase", "returns-testdoc.md"), "utf-8"), ledger, "回传台账字节不变");
+    assert.ok(!fs.existsSync(path.join(dir, "quarantine", "termbase")), "隔离区里没有 termbase");
+    assert.ok(r.quarantined.includes("termbase-old") && fs.existsSync(path.join(dir, "quarantine", "termbase-old", "x.md")), "未列的形近目录照旧隔离");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
