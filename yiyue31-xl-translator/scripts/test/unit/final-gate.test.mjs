@@ -12,6 +12,8 @@
 //   - 原子改名：PASS → translated-<title>-zh.md 出现、merged-draft 消失、REPORT 带 sha 锚与 G1 回显
 //   - 手改交付物保护（R18-⑥）：已存在不一致交付物拒绝覆盖
 //   - 连续 FAIL ≥3 → PENDING-USER；半径分级（scoped 退出码 3 / global 退出码 4）
+//   - 术语候选覆盖（TA5，S8）：频次 ≥3 未落位 → global term-coverage；候选件删除 / 篡改不改判定；补登记
+//     （glossary 行 / keep 条目 / ignored 带理由）→ PASS；keep-list 解析失败不下判定
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -47,6 +49,7 @@ const sha12 = (s) => crypto.createHash("sha1").update(s, "utf-8").digest("hex").
 const nn2 = (n) => String(n).padStart(2, "0");
 const DIMS = ["accuracy", "translationese", "ai-tone", "readability"];
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "final-gate.mjs");
+const TERMBASE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "termbase.mjs");
 
 // ---------- 纯函数 ----------
 
@@ -814,6 +817,215 @@ test("TA8-2 终检同 chunk 括注重复：c05 译文里 «agent» 出现两次�
     assert.equal(r.exitCode, 0);
   } finally {
     rmGreen(ex);
+  }
+});
+
+// ---------- TA5：术语候选覆盖（S8；TC-A-05）——终检第 2.5 段 ----------
+//
+// 夹具：默认 3 chunk 规格，chunk 03 正文追加一句——Wombat 在句中出现 3 次（medial 形状、不在行首）→ 频次 3 的候选；
+// 默认译文译作「袋熊」，术语表与 keep-list 都没登记它 → 未落位。默认夹具本身只抽出 URL（频次 1），够不上门槛。
+const WOMBAT_EN = "The Wombat team ran the Wombat suite, and Wombat passed all checks.";
+const wombatChunk = (tail) => ({ ...DEFAULT_CHUNKS[2], orig: `${C3_ORIG}${WOMBAT_EN}\n`, trans: `${C3_TRANS}${tail}\n` });
+const C3_WOMBAT = wombatChunk("袋熊团队跑了袋熊测试集，袋熊通过了全部检查。");
+const specWombat = (c3 = C3_WOMBAT) => [DEFAULT_CHUNKS[0], DEFAULT_CHUNKS[1], c3];
+const WOMBAT_FAIL = {
+  scope: "global",
+  check: "term-coverage",
+  message: "候选「Wombat」（频次 3，首现 chunk 03，medial）未落位——补 glossary 行 / keep-list 条目 / ignored 带理由后重跑终检（不作废翻译成果）",
+};
+// S8 的候选件不一致提示（judgeCoverage 自己追加的原文；终检原样透传进 warns）
+const STALE = "候选件与重推导不一致——判以重推导为准，建议重跑 termbase.mjs --verb candidates";
+const CAND_FILE = path.join("termbase", "candidates-fintest.md");
+const keepPathOf = (dir) => path.join(dir, "keep-list-fintest.json");
+const writeKeep = (dir, json) => fs.writeFileSync(keepPathOf(dir), JSON.stringify(json), "utf-8");
+
+test("TA5-1 频次 ≥3 未落位候选 → { scope: \"global\", check: \"term-coverage\" }，message 含候选 / 频次 / 首现 chunk /「不作废翻译成果」，exit 4；计入连续 FAIL ≥3", () => {
+  const g = greenDirWith(specWombat());
+  try {
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [WOMBAT_FAIL], failLines(r));
+    assert.equal(r.exitCode, 4, "global 半径");
+    assert.equal(r.radius, "global");
+    const { message } = r.fails[0];
+    for (const part of ["Wombat", "频次 3", "首现 chunk 03", "不作废翻译成果"]) assert.ok(message.includes(part), `message 含「${part}」：${message}`);
+    assert.ok(!r.warns.includes(STALE), "无候选件 → 不比对、不出不一致提示");
+    assert.ok(!fs.existsSync(path.join(g.dir, "translated-fintest-zh.md")), "FAIL 不得改名");
+    assert.ok(fs.existsSync(path.join(g.dir, "merged-draft.md")), "临时稿保留供补登记");
+    assert.ok(
+      fs.readFileSync(path.join(g.dir, "REPORT.md"), "utf-8").includes(`[term-coverage]（半径：全局）${WOMBAT_FAIL.message}`),
+      "REPORT 的 FAIL 清单带该行"
+    );
+    // 计入"连续 FAIL ≥3 → PENDING-USER"，不豁免：第 3 次写 pending.md
+    runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 4);
+    const pending = fs.readFileSync(path.join(g.dir, "pending.md"), "utf-8");
+    assert.ok(pending.includes("pending-user") && pending.includes("连续 FAIL"), pending);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TA5-2 候选件零信任：删除 / 删行 / 改频次 / 加假候选——fails 与「候选件新鲜在场」的基线完全相同；动了内容的只多一条不一致 WARN", () => {
+  // 基线：候选件由 termbase.mjs candidates 动词真实生成（CLI 按目录自读）→ 与终检的重推导（manifest 的 chunk 集）逐字节一致，不出提示。
+  // 顺带钉住两边 chunk 集与源锚一致——不一致时真实运行上会一直假报"候选件与重推导不一致"。
+  const base = greenDirWith(specWombat());
+  let fresh;
+  try {
+    const c = spawnSync(process.execPath, [TERMBASE, base.dir, "--verb", "candidates"], { encoding: "utf-8" });
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+    fresh = fs.readFileSync(path.join(base.dir, CAND_FILE), "utf-8");
+    assert.ok(fresh.includes("| Wombat | 3 | 03 | medial |"), "候选件列出 Wombat：" + fresh);
+    const r0 = runGate(base.dir, { probeTruth: base.truthFile });
+    assert.deepEqual(r0.fails, [WOMBAT_FAIL], failLines(r0));
+    assert.equal(r0.exitCode, 4);
+    assert.ok(!r0.warns.includes(STALE), "新鲜候选件不得出不一致提示：" + JSON.stringify(r0.warns));
+  } finally {
+    rmGreen(base);
+  }
+  const ROW = "| Wombat | 3 | 03 | medial |";
+  for (const [label, mutate, staleWarn] of [
+    ["删除候选件", () => null, false], // 文件不存在 → 不比对、不出提示（同"Step 2 没跑过"）；判定不受影响
+    ["删行", (text) => text.replace(`${ROW}\n`, ""), true],
+    ["改频次", (text) => text.replace(ROW, "| Wombat | 1 | 03 | medial |"), true],
+    ["加假候选", (text) => `${text}| Zyxwv | 9 | 01 | medial |\n`, true],
+  ]) {
+    const g = greenDirWith(specWombat());
+    try {
+      const p = path.join(g.dir, CAND_FILE);
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      const tampered = mutate(fresh);
+      if (tampered != null) {
+        assert.notEqual(tampered, fresh, `${label}：前置——夹具应实际改动候选件`);
+        fs.writeFileSync(p, tampered, "utf-8");
+      }
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails, [WOMBAT_FAIL], `${label}：判定只认重推导——${failLines(r)}`);
+      assert.equal(r.exitCode, 4, `${label}：global`);
+      assert.equal(r.warns.includes(STALE), staleWarn, `${label}：不一致提示应${staleWarn ? "出" : "不出"}——${JSON.stringify(r.warns)}`);
+    } finally {
+      rmGreen(g);
+    }
+  }
+});
+
+test("TA5-3 补登记后不再有 term-coverage：glossary 行 / keep-list 条目 / ignored 带理由 三种各一例 → 整检 PASS（exit 0）；judgeCoverage 的 warns 原样透传、不加前缀、不拦交付", () => {
+  // a. glossary 行（R8-c 兑现：译文含「袋熊」）
+  const a = greenDirWith(specWombat());
+  try {
+    fs.appendFileSync(path.join(a.dir, "glossary-fintest.md"), "| Wombat | 袋熊 | 语境 |\n");
+    const r = runGate(a.dir, { probeTruth: a.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+    assert.ok(fs.existsSync(path.join(a.dir, "translated-fintest-zh.md")), "PASS 交付");
+  } finally {
+    rmGreen(a);
+  }
+  // b. keep-list 条目（译文须原样保留 Wombat——keep-list 硬判与正文保留硬判同时满足）
+  const b = greenDirWith(specWombat(wombatChunk("Wombat 团队跑了 Wombat 测试集，Wombat 通过了全部检查。")));
+  try {
+    writeKeep(b.dir, { keep: ["Wombat"], properNouns: [], abbreviations: [], scoped: {} });
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+  } finally {
+    rmGreen(b);
+  }
+  // c. ignored 带理由；另登记一条非候选 Quokka → judgeCoverage 的 WARN（ignored 非候选）原样进 warns，不拦 PASS
+  const c = greenDirWith(specWombat());
+  try {
+    writeKeep(c.dir, {
+      keep: [],
+      properNouns: [],
+      abbreviations: [],
+      scoped: {},
+      ignored: [
+        { term: "Wombat", reason: "全文统一译作袋熊，不进术语表（夹具）" },
+        { term: "Quokka", reason: "不是候选（夹具）" },
+      ],
+    });
+    const r = runGate(c.dir, { probeTruth: c.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+    assert.ok(r.warns.includes("ignored 非候选：Quokka"), `warns 原样透传、不加前缀：${JSON.stringify(r.warns)}`);
+    assert.ok(fs.readFileSync(path.join(c.dir, "REPORT.md"), "utf-8").includes("- ignored 非候选：Quokka"), "REPORT 的遗留 WARN 带该行");
+  } finally {
+    rmGreen(c);
+  }
+});
+
+test("TA5-4 ignored 理由为空 → FAIL，message 含「（ignored 理由为空）」；纯空白 / 非字符串理由同样算空", () => {
+  const EXPECT = {
+    scope: "global",
+    check: "term-coverage",
+    message: "候选「Wombat」（频次 3，首现 chunk 03，medial）未落位（ignored 理由为空）——补 glossary 行 / keep-list 条目 / ignored 带理由后重跑终检（不作废翻译成果）",
+  };
+  for (const [label, reason] of [["空串", ""], ["纯空白", "   "], ["非字符串", null]]) {
+    const g = greenDirWith(specWombat());
+    try {
+      writeKeep(g.dir, { ignored: [{ term: "Wombat", reason }] });
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails, [EXPECT], `${label}：${failLines(r)}`);
+      assert.equal(r.exitCode, 4, `${label}：FAIL`);
+      assert.ok(r.fails[0].message.includes("（ignored 理由为空）"));
+      assert.ok(!r.warns.includes("ignored 非候选：Wombat"), `${label}：Wombat 是候选，不出非候选提示`);
+    } finally {
+      rmGreen(g);
+    }
+  }
+});
+
+test("TA5-5 工作目录没有 keep-list 文件：检查照常、不抛错——未落位的照报（exit 4），落位的（glossary 行）照过（exit 0）", () => {
+  const a = greenDirWith(specWombat());
+  try {
+    assert.ok(!fs.existsSync(keepPathOf(a.dir)), "前置：夹具无 keep-list 文件");
+    const r = runGate(a.dir, { probeTruth: a.truthFile });
+    assert.deepEqual(r.fails, [WOMBAT_FAIL], failLines(r));
+    assert.equal(r.exitCode, 4);
+  } finally {
+    rmGreen(a);
+  }
+  const b = greenDirWith(specWombat());
+  try {
+    assert.ok(!fs.existsSync(keepPathOf(b.dir)), "前置：夹具无 keep-list 文件");
+    fs.appendFileSync(path.join(b.dir, "glossary-fintest.md"), "| Wombat | 袋熊 | 语境 |\n");
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+  } finally {
+    rmGreen(b);
+  }
+});
+
+test("TA5-6 keep-list JSON 解析失败 → 关于 keep-list 的失败只有既有的 params 一条，没有 term-coverage（登记表未知不下判定）；换成合法空表后未落位照报", () => {
+  const g = greenDirWith(specWombat());
+  try {
+    fs.writeFileSync(keepPathOf(g.dir), "{ keep: [", "utf-8");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [["global", "params"]], failLines(r));
+    assert.ok(r.fails[0].message.startsWith("keep-list 解析失败：keep-list JSON 解析失败"), r.fails[0].message);
+    assert.equal(r.exitCode, 4);
+    // 对照：上面没有 term-coverage 是因为不下判定，不是因为没有未落位候选
+    writeKeep(g.dir, {});
+    const fixed = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(fixed.fails, [WOMBAT_FAIL], failLines(fixed));
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TA5-7 chunk 文件读不到（manifest 仍在）→ 2.5 段按空串重推、不抛错：分母缺失第 1 段照报，其余 chunk 的未落位照报", () => {
+  const g = greenDirWith(specWombat());
+  try {
+    fs.rmSync(path.join(g.dir, "chunks", "chunk-02-beta.md"));
+    let r;
+    assert.doesNotThrow(() => {
+      r = runGate(g.dir, { probeTruth: g.truthFile });
+    });
+    assert.ok(r.fails.some((f) => f.check === "denominator" && f.message.includes("缺失文件")), failLines(r));
+    assert.deepEqual(r.fails.filter((f) => f.check === "term-coverage"), [WOMBAT_FAIL], failLines(r));
+    assert.equal(r.exitCode, 4);
+  } finally {
+    rmGreen(g);
   }
 });
 

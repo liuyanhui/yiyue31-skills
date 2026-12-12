@@ -8,6 +8,10 @@
 //   2. 机械校验全项重跑（scoped/chunk）：verify() 同源重跑每 chunk（keep-list + brief clamp +
 //      R8-c 投影同参——投影从 glossary × chunk 原文**重推导**（handoff.mjs 纯函数），不信任
 //      落盘 projection-chunk 文件：防"删投影灭判"；落盘件与重推导不一致仅 WARN，以重推导为准）
+//  2.5 术语候选覆盖（global）：chunks/ 原文重推术语候选，频次 ≥3 的逐个判落位（glossary 行 / keep-list
+//      三列表 / 带理由的 ignored / scoped / 语境内的词级包含）——termbase.mjs judgeCoverage，与 Step 2
+//      覆盖关卡同一条判定；零信任：候选与落位都从原文 × 登记表重推导，不拿 termbase/candidates 下结论
+//      ——防"删候选件 / 手改候选件灭判"（落盘候选件与重推导不一致仅 WARN）；计入连续 FAIL，不豁免
 //   3. merged 重导出 diff（global）：assemble(全部译文)（merge.mjs 纯函数）vs merged-draft.md 字节比较
 //   4. 完备性矩阵（分母 = 原文钉死；scoped/chunk；S2① 节级锚）：裁定台账 + 4 维 × 逐节
 //      报告全存在且 fresh（首审报告逐节 sha 表命中，或 delta 单节报告头 sha 命中——
@@ -50,10 +54,10 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { scanWorkdir, sectionSlices, parseReportHead, appendEvents, suspendTxn, chapterMap, secFresh } from "./status.mjs";
 import { fenceAwareHeadings } from "./segment/segment.mjs";
-import { verify, loadKeepList, loadBrief, fenceAwareAnnotationMatches, duplicateAnnotations } from "./verify-mech.mjs";
+import { verify, loadBrief, fenceAwareAnnotationMatches, duplicateAnnotations } from "./verify-mech.mjs";
 import { assemble } from "./merge.mjs";
 import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
-import { parseLedger, parseSpecialPhrases, findDuplicateKeeps } from "./termbase.mjs";
+import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 const DIMS = ["accuracy", "translationese", "ai-tone", "readability"];
@@ -313,12 +317,16 @@ export function runGate(dir, opts = {}) {
   }
 
   // ---- 参数源（被防对象可写范围——G2：verify 同参含 clamp；解析失败即 FAIL） ----
+  // keep-list 按登记表读（loadRegistry）：verify() 用的四键之外多一个 ignored，第 2.5 段的落位判定要看它。
+  // 无 keep-list 文件 → keepList 仍为 null（verify 与落位判定都按空表处理）。
   let keepList = null;
+  let keepListBroken = false; // 解析失败 → 登记表未知：第 2.5 段不下判定（见那里）
   const keepPath = path.join(dir, `keep-list-${title}.json`);
   if (fs.existsSync(keepPath)) {
     try {
-      keepList = loadKeepList(keepPath);
+      keepList = loadRegistry(keepPath);
     } catch (e) {
+      keepListBroken = true;
       push("global", "params", `keep-list 解析失败：${e.message}`);
     }
   }
@@ -361,6 +369,28 @@ export function runGate(dir, opts = {}) {
     if (!result.passed) {
       push(c.nn, "verify", `chunk ${nn2(c.nn)} 机械校验重跑未过（${result.fails.length} 项）：${result.fails.slice(0, 3).map((f) => `[${f.check}] ${f.message}`).join("；")}${result.fails.length > 3 ? " …" : ""}`);
     }
+  }
+
+  // ---- 2.5 术语候选覆盖（global；零信任：候选与落位均从原文 × 登记表重推导，不读 termbase/candidates）----
+  // 与 Step 2 覆盖关卡（termbase.mjs --verb coverage）走同一条判定（judgeCoverage），门槛固定频次 ≥3：候选一律
+  // 从 chunks/ 原文重推、落位逐个对照登记表——候选件被删行、改频次、塞假候选都改不了判定；落盘候选件只拿来与
+  // 重推导比对，不一致出 WARN（判以重推导为准）。读盘在这里：手里是 scanWorkdir 的 inv（分母 = manifest 钉死的 chunk 集）。
+  // keep-list 解析失败时不下判定：登记表未知，拿空表判会报出一批假的未落位；params 那条已作废全局。
+  if (!keepListBroken) {
+    const cov = judgeCoverage(
+      inv.chunks.map((c) => ({ nn: c.nn, text: safeRead(path.join(dir, "chunks", c.name)) ?? "" })), // 读不到取空串：分母缺失第 1 段已报，这里不抛
+      glossaryEntries,
+      keepList, // 无 keep-list 文件 → null → 按空表判
+      { minFreq: 3, candidatesOnDisk: safeRead(path.join(dir, "termbase", `candidates-${title}.md`)), originalSha: inv.originalSha, chunkCount: inv.chunks.length }
+    );
+    for (const u of cov.unresolved) {
+      push(
+        "global",
+        "term-coverage",
+        `候选「${u.term}」（频次 ${u.count}，首现 chunk ${nn2(u.firstNn)}，${u.kind}）未落位${u.why === "ignored 理由为空" ? "（ignored 理由为空）" : ""}——补 glossary 行 / keep-list 条目 / ignored 带理由后重跑终检（不作废翻译成果）`
+      );
+    }
+    warns.push(...cov.warns);
   }
 
   // ---- 3. merged 重导出 diff（复用 merge.mjs 纯函数；归因规则见下） ----
@@ -751,6 +781,8 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
 
 规则（重执行一切，不信任何落盘日志）:
   - 机械校验全项重跑（verify-mech 同源）+ 拼接 sha 复核 + merged 重导出 diff（merge 纯函数）
+  - 术语候选覆盖（global）：chunks/ 原文重推候选，频次 ≥3 的须落位（glossary 行 / keep-list 条目 / 带理由的
+    ignored）；候选与落位都重推导、不拿 termbase/candidates 下结论——防删件 / 改件灭判（不一致仅 WARN）
   - 完备性矩阵（裁定 + 4 维 × 逐节 fresh——节级锚，未变节豁免）；准确性维度缺失 = 无条件 FAIL
   - G3 括注对账双向相等（台账保留 ∪ R23 必兑现）；R23 精选表兑现硬判
   - 标题双语锚（fence 感知分母；brief 关闭时披露跳过）；G4 冷读覆盖矩阵 + pm-review 选样；
