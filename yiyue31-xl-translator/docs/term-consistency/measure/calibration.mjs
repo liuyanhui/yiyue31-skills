@@ -15,8 +15,10 @@
 //       把待分类清单连同上下文片段写到 <dir>（须在 refined-stock 之外）：
 //         a-<语料>.txt   频次 ≥3 的未落位候选（全量）      b-<语料>.txt   频次恰为 2 的未落位候选（全量）
 //         mix8-<语料>.txt  ⑧ 被列为混用的对象（全量；夹具无译文，没有这一份）
-//   … --labels <file> --snapshot [--note "<说明>"]
+//   … --labels <file> --snapshot [--note "<说明>"] [--variant A|B] [--a-only]
 //       把当前数字表与 (a)(b)⑧ 清单追加为 <file> 的 rounds 里的新一轮，并列出相对上一轮新增 / 消失的候选。
+//       --variant 的文字记在 round.variant，--a-only 把 labels 文件的 meta.aOnly 置真：此后只要求 (a) 清单
+//       （频次 ≥3 的未落位）分类齐全，频次 2 带不分类（TC-A-11 用；TC-A-04 的标签文件没有这个键，行为不变）。
 //   … --labels <file> --import <dir>
 //       读入 <dir> 下 *.tsv 的人工分类（制表符分隔：语料 \t 词条 \t 分类 \t 存疑(0/1) \t 理由），并入 <file>。
 //       a / b 共用一份词条分类（gap 真空档 / noise 噪声 / variant 已登记异形）；文件名以 mix8- 开头的是 ⑧ 分类
@@ -27,6 +29,8 @@
 //       当前代码的数字表与 rounds 末轮存的不一致 → 报错 exit 1（文档与代码漂移）。
 //   … --labels <file> --assemble <template.md> --out <doc.md>
 //       把模板里的 {{gen:<节名>}} 换成脚本生成的节，写出文档——清单表、规则全文都不经人手抄。
+//   … --old-labels <file>
+//       "既有真空档的去向"一节的数据源（缺省同目录的 calibration-TC-A.labels.json）：取其末轮清单里标成真空档的词。
 //   --termbase <file>：换一份 termbase.mjs 来量（复现某一轮：git show <提交>:路径 > /tmp/x/termbase.mjs，
 //       须与 cli-guard.mjs 同目录）。缺省是仓库的 scripts/termbase.mjs。
 //
@@ -67,12 +71,14 @@ const fail = (msg, code = 1) => {
 
 // ---------- 参数 ----------
 
-const HELP = fs.readFileSync(fileURLToPath(import.meta.url), "utf-8").split("\n").slice(1, 36).join("\n");
+const SELF = fs.readFileSync(fileURLToPath(import.meta.url), "utf-8");
+const HELP = SELF.slice(SELF.indexOf("\n") + 1, SELF.indexOf("\nimport ")).trimEnd(); // 文件头注释全文（到第一条 import 为止）
 
 function parseArgs(argv) {
   const o = {
     root: DEFAULT_ROOT, termbase: DEFAULT_TERMBASE, fixture: DEFAULT_FIXTURE,
-    dump: null, labels: null, snapshot: false, note: "", importDir: null, assemble: null, out: null,
+    dump: null, labels: null, snapshot: false, note: "", variant: "", aOnly: false, oldLabels: null,
+    importDir: null, assemble: null, out: null,
   };
   let i = 0;
   const val = (name) => {
@@ -88,6 +94,9 @@ function parseArgs(argv) {
     else if (a === "--labels") o.labels = path.resolve(val(a));
     else if (a === "--snapshot") o.snapshot = true;
     else if (a === "--note") o.note = val(a);
+    else if (a === "--variant") o.variant = val(a);
+    else if (a === "--a-only") o.aOnly = true;
+    else if (a === "--old-labels") o.oldLabels = path.resolve(val(a));
     else if (a === "--import") o.importDir = path.resolve(val(a));
     else if (a === "--assemble") o.assemble = path.resolve(val(a));
     else if (a === "--out") o.out = path.resolve(val(a));
@@ -95,6 +104,7 @@ function parseArgs(argv) {
     else fail(`未知参数：${a}`);
   }
   for (const k of ["snapshot", "importDir", "assemble"]) if (o[k] && !o.labels) fail(`--${k === "importDir" ? "import" : k} 须与 --labels 同用`);
+  if ((o.variant || o.aOnly) && !o.snapshot) fail("--variant / --a-only 须与 --snapshot 同用");
   if (o.out && !o.assemble) fail("--out 须与 --assemble 同用");
   if (o.assemble && !o.out) fail("--assemble 须与 --out 同用");
   return o;
@@ -108,7 +118,7 @@ function readOnlyGuard(o) {
   if (!fs.existsSync(o.root)) fail(`--root 不存在：${o.root}`, 2);
   const forbidden = abs(path.resolve(o.root, ".."));
   const inside = (p) => p === forbidden || p.startsWith(forbidden + path.sep);
-  const targets = [o.dump, o.labels, o.out].filter(Boolean);
+  const targets = [o.dump, o.labels, o.out, o.oldLabels].filter(Boolean);
   for (const t of targets) {
     const real = abs(path.dirname(t));
     if (inside(real) || inside(abs(t))) fail(`写出目标落在 refined-stock 检出内（只读）：${t}`, 2);
@@ -189,14 +199,16 @@ function measure(run, tb) {
   const glossary = tb.parseGlossary(run.glossaryText);
   const registry = run.keepListFile ? tb.loadRegistry(run.keepListFile) : null;
   const { candidates } = tb.extractTermCandidates(run.chunks);
-  const r3 = tb.resolveCoverage(candidates, glossary, registry, { minFreq: 3 });
-  const r2 = tb.resolveCoverage(candidates, glossary, registry, { minFreq: 2 });
-  const r1 = tb.resolveCoverage(candidates, glossary, registry, { minFreq: 1 });
+  // 落位走 judgeCoverage：语境内的词级包含（TC-A-11）要读原文才判得了，单调 resolveCoverage 拿不到出现位置；
+  // 旧模块（TC-A-03 起）同样有 judgeCoverage，数字与原先直调 resolveCoverage 相同
+  const r3 = tb.judgeCoverage(run.chunks, glossary, registry, { minFreq: 3 });
+  const r2 = tb.judgeCoverage(run.chunks, glossary, registry, { minFreq: 2 });
+  const r1 = tb.judgeCoverage(run.chunks, glossary, registry, { minFreq: 1 });
   const kinds = { camel: 0, caps: 0, medial: 0 };
   for (const c of candidates) kinds[c.kind]++;
   const warnCounts = WARN_PREFIXES.map((p) => r3.warns.filter((w) => w.startsWith(p)).length);
   const m = {
-    run, tb, glossary, registry, candidates, r3, r2, kinds, warnCounts,
+    run, tb, glossary, registry, candidates, r3, r2, r1, kinds, warnCounts,
     a: r3.unresolved, // (a) 频次 ≥3 的未落位候选
     b: r2.unresolved.filter((u) => u.count === 2), // (b) 频次恰为 2 的未落位候选
     ones: r1.unresolved.filter((u) => u.count === 1), // 频次恰为 1 的未落位候选（不分类，只给 N=3 的建议当规模参照）
@@ -261,7 +273,8 @@ function measureMix8(m, tb) {
 // 在候选视图（candidateView：正文 + 标题行）里逐处定位，给位置标签。H = 标题行；S = 行首 / 句首 / 列表标记后 /
 // 单元首 / 引用首（medial 位置规则会跳过的位置）；M = 句中。行型前缀：T 表格行、Q 引用行、B 整行粗体（伪标题）。
 function occurrences(run, tb, term) {
-  const re = new RegExp(`(?<![A-Za-z0-9])${esc(term)}(?![A-Za-z0-9])`, "g");
+  // 词界与候选的词元边界一致：不取 GPT-5.5 里的 GPT-5（后面跟 ".数字"）、不取 Qwen3-GPT 里的 GPT（大写字母或数字后的连字符）
+  const re = new RegExp(`(?<![A-Za-z0-9])(?<![A-Z0-9]-)${esc(term)}(?![A-Za-z0-9]|\\.[0-9])`, "g");
   const out = [];
   for (const c of run.chunks) {
     const v = tb.candidateView(c.text);
@@ -426,17 +439,21 @@ function writeLabels(file, data) {
 function snapshot(M, o) {
   const data = readLabels(o.labels);
   const prev = data.rounds[data.rounds.length - 1] ?? null;
+  if (o.aOnly) data.meta.aOnly = true;
   const round = {
     round: data.rounds.length,
     note: o.note,
+    variant: o.variant,
     termbaseSha: crypto.createHash("sha1").update(fs.readFileSync(o.termbase)).digest("hex").slice(0, 12),
     rows: corpusRows(M),
     a: {}, b: {}, mix8: {},
+    cands: {}, // 语料 → 全部候选词（去向与边际效果两节靠它分清"被佐证淘汰"和"并入跨度"）
   };
   for (const m of Object.values(M)) {
     round.a[m.run.id] = m.a.map(({ term, count, firstNn, kind, why }) => ({ term, count, firstNn, kind, why }));
     round.b[m.run.id] = m.b.map(({ term, count, firstNn, kind, why }) => ({ term, count, firstNn, kind, why }));
     round.mix8[m.run.id] = m.flagged.map(({ term, count, kind }) => ({ term, count, kind }));
+    round.cands[m.run.id] = m.candidates.map((c) => c.term);
   }
   if (prev) round.diff = diffRounds(prev, round);
   data.rounds.push(round);
@@ -527,10 +544,11 @@ function checkComplete(data, M) {
     for (const l of Object.values(bucket)) if (l.cls === "noise" && !l.cause) l.cause = noiseCause(l.reason);
   }
   const missing = [];
+  const aOnly = !!data.meta.aOnly; // 只要求 (a) 清单分类齐全（频次 2 带不分类、⑧ 不分类）
   for (const r of data.rounds) {
     for (const [id, list] of Object.entries(r.a)) {
-      for (const x of [...list, ...(r.b[id] ?? [])]) if (!label(data, id, x.term)) missing.push(`${id}\t${x.term}\tterms`);
-      for (const x of r.mix8[id] ?? []) if (!mixLabel(data, id, x.term)) missing.push(`${id}\t${x.term}\tmix8`);
+      for (const x of [...list, ...(aOnly ? [] : r.b[id] ?? [])]) if (!label(data, id, x.term)) missing.push(`${id}\t${x.term}\tterms`);
+      if (!aOnly) for (const x of r.mix8[id] ?? []) if (!mixLabel(data, id, x.term)) missing.push(`${id}\t${x.term}\tmix8`);
     }
   }
   if (missing.length) {
@@ -551,14 +569,16 @@ function checkComplete(data, M) {
 
 function removedNonNoise(data, round) {
   const out = [];
-  if (!round.diff) return out;
+  const unlabeled = []; // aOnly 下频次 2 带不分类：未分类的消失项单列，不算非噪声
+  if (!round.diff) return { out, unlabeled };
   for (const [id, terms] of Object.entries(round.diff.removed)) {
     for (const t of terms) {
       const l = label(data, id, t);
-      if (!l || l.cls !== "noise") out.push(`${id}「${t}」→ ${clsText(l)}`);
+      if (!l) unlabeled.push(`${id}「${t}」`);
+      else if (l.cls !== "noise") out.push(`${id}「${t}」→ ${clsText(l)}`);
     }
   }
-  return out;
+  return { out, unlabeled };
 }
 
 function renderDiff(data, round) {
@@ -576,8 +596,8 @@ function renderDiff(data, round) {
     addN += add.length;
     remN += rem.length;
   }
-  const bad = removedNonNoise(data, round);
-  return [`相对上一轮：候选新增 ${addN}、消失 ${remN}（消失项里非噪声 ${bad.length} 个${bad.length ? "：\n    " + bad.join("\n    ") : ""}）`, ...L].join("\n");
+  const { out: bad, unlabeled } = removedNonNoise(data, round);
+  return [`相对上一轮：候选新增 ${addN}、消失 ${remN}（消失项里非噪声 ${bad.length} 个${bad.length ? "：\n    " + bad.join("\n    ") : ""}${unlabeled.length ? `；另有 ${unlabeled.length} 个未分类（频次 2 带不分类）` : ""}）`, ...L].join("\n");
 }
 
 function ratios(data, M, ids) {
@@ -622,7 +642,8 @@ function genRoundTables(data) {
 }
 
 function genDiffs(data) {
-  return data.rounds.filter((r) => r.diff).map((r) => `**第 ${r.round} 轮 相对第 ${r.round - 1} 轮**\n\n` + renderDiff(data, r)).join("\n\n") || "（无调规则轮次）";
+  // variant 以 x 开头的是"量过不采用"的对照轮次，不进调规则记录
+  return data.rounds.filter((r) => r.diff && !(r.variant ?? "").startsWith("x")).map((r) => `**第 ${r.round} 轮 相对第 ${r.round - 1} 轮**\n\n` + renderDiff(data, r)).join("\n\n") || "（无调规则轮次）";
 }
 
 function genList(data, M, key, title) {
@@ -632,6 +653,7 @@ function genList(data, M, key, title) {
     out.push(`| 词 | 频次 | 首现 chunk | 类别 | 分类 | 理由 |`, `|---|---|---|---|---|---|`);
     for (const u of m[key]) {
       const l = label(data, id, u.term);
+      if (!l && data.meta.aOnly && key === "b") continue; // 频次 2 带只列带分类的
       out.push(`| ${u.term} | ${u.count} | ${p2(u.firstNn)} | ${u.kind} | ${clsText(l)} | ${l ? l.reason : ""} |`);
     }
     out.push("");
@@ -671,7 +693,7 @@ function genNoiseCauses(data, M) {
 function genVariants(data, M) {
   const rows = [];
   for (const [id, m] of Object.entries(M)) {
-    for (const u of [...m.a, ...m.b]) {
+    for (const u of data.meta.aOnly ? m.a : [...m.a, ...m.b]) {
       const l = label(data, id, u.term);
       if (l?.cls === "variant") rows.push(`| ${nameOf(id, data)} | ${u.term} | ${u.count} | ${u.kind} | ${l.reason} |`);
     }
@@ -682,7 +704,7 @@ function genVariants(data, M) {
 function genDoubts(data, M) {
   const rows = [];
   for (const [id, m] of Object.entries(M)) {
-    for (const key of ["a", "b"]) {
+    for (const key of data.meta.aOnly ? ["a"] : ["a", "b"]) {
       for (const u of m[key]) {
         const l = label(data, id, u.term);
         if (l?.doubt) rows.push(`| ${nameOf(id, data)} | ${key === "a" ? "≥3" : "=2"} | ${u.term} | ${u.count} | ${clsText(l)} | ${l.reason} |`);
@@ -695,7 +717,7 @@ function genDoubts(data, M) {
 function genBand(data, M) {
   const rows = [];
   for (const [id, m] of Object.entries(M)) {
-    for (const [band, list] of [["≥3", m.a], ["=2", m.b]]) {
+    for (const [band, list] of data.meta.aOnly ? [["≥3", m.a]] : [["≥3", m.a], ["=2", m.b]]) {
       const c = { total: 0, gap: 0, noise: 0, variant: 0, doubt: 0 };
       for (const u of list) {
         const l = label(data, id, u.term);
@@ -876,10 +898,27 @@ function genRules(o) {
     if (!mm) fail(`termbase.mjs 里找不到：${re}`, 2);
     return mm[0];
   };
-  const stop = block(/\/\/ 停用表[\s\S]*?\n\]\);\n/); // 从 "停用表" 注释起到 STOP 数组收尾
-  const rules = block(/\/\/ 三类规则[\s\S]*?\nconst MEDIAL_KEEP_LEFT_RE = [^\n]+\n/);
+  const opt = (re) => { const mm = src.match(re); return mm ? mm[0] : null; }; // 旧模块（TC-A-04）没有 TC-A-11 的节：缺了就不贴
+  // 停用表块：TC-A-11 起句首功能词表（SENTENCE_FUNCTION_WORDS）定义在 STOP 之前、再展开进表——从它的注释起取才是全文；
+  // 旧模块没有这段，从 "停用表" 注释起到 STOP 数组收尾。行首锚定（旧模块的 STOP 数组里另有一行缩进的同名注释，不能当起点）
+  const stop = opt(/^\/\/ 句首功能词[\s\S]*?\n\]\);\n/m) ?? block(/\/\/ 停用表[\s\S]*?\n\]\);\n/);
+  const rules = block(/\/\/ 三类(?:规则|形状)[\s\S]*?\nconst MEDIAL_KEEP_LEFT_RE = [^\n]+\n/); // 规则（TC-A-04）／形状（TC-A-11）
   const view = block(/\/\/ 候选视图：[\s\S]*?\nexport function candidateView\(text\) \{[\s\S]*?\n\}\n/);
-  return ["```js", stop.trimEnd(), "", rules.trimEnd(), "", view.trimEnd(), "```"].join("\n");
+  const spans = opt(/\/\/ ---------- 名字跨度（TC-A-11）[\s\S]*?\nfunction collectCandidates\(scan\) \{[\s\S]*?\n\}\n/);
+  return ["```js", stop.trimEnd(), "", rules.trimEnd(), "", view.trimEnd(), ...(spans ? ["", spans.trimEnd()] : []), "```"].join("\n");
+}
+
+// S6 落位判定的终稿代码（TC-A-11）：resolveCoverage（六条落位规则，含 contained）、语境内的词级包含、judgeCoverage 的编排。
+// 旧模块没有"语境内的词级包含"一节 → null（模板里占位写明）。
+function genS6Rules(o) {
+  const src = fs.readFileSync(o.termbase, "utf-8");
+  const opt = (re) => { const mm = src.match(re); return mm ? mm[0] : null; };
+  const coverage = opt(/\/\/ 落位判定（S6；纯函数）。[\s\S]*?\n  return \{ unresolved, warns, examined, resolved \};\n\}\n/);
+  const contained = opt(/\/\/ ---------- 语境内的词级包含（TC-A-11） ----------[\s\S]*?\nfunction containedTerms\([\s\S]*?\n\}\n/);
+  const orchestration = opt(/\/\/ 覆盖判定的编排：[\s\S]*?\nexport function judgeCoverage\([\s\S]*?\n\}\n/);
+  if (!coverage || !orchestration) fail(`termbase.mjs 里找不到 S6 的落位判定 / judgeCoverage`, 2);
+  if (!contained) return "（这份 termbase.mjs 没有语境内的词级包含一节——TC-A-04 的旧模块）";
+  return ["```js", coverage.trimEnd(), "", contained.trimEnd(), "", orchestration.trimEnd(), "```"].join("\n");
 }
 
 function genAnomalies(M) {
@@ -902,6 +941,238 @@ function genAnomalies(M) {
     out.push(`- ${run.name}：chunk ${run.chunks.length}、已译 ${run.translated.size}；glossary ${m.glossary.length} 条；${run.keepListFile ? `keep-list 存在（键：${rawKeys.join(" / ") || "无"}）` : "无 keep-list"}${notes.length ? "；" + notes.join("；") : ""}。`);
   }
   return out.join("\n");
+}
+
+// ---------- TC-A-11 的生成节（名字跨度 / 语境内包含 / 小写佐证） ----------
+
+// 两个变体的关卡数字（逐轮；数字取自各轮存下的清单 × 人工分类）：变体、候选数、(a) 的分类构成与噪声占比、是否过门。
+// 过门口径同 ratios：噪声占比与"噪声 + 存疑"占比在 5 运行、6 语料两个口径下都 ≤30%。
+function genVariantSummary(data) {
+  const cell = (list) => {
+    const c = { total: 0, noise: 0, variant: 0, gap: 0, doubt: 0 };
+    for (const x of list) {
+      const l = label(data, x.id, x.term);
+      c.total++;
+      c[l.cls]++;
+      if (l.doubt) c.doubt++;
+    }
+    const pct = (n) => (c.total ? `${n}/${c.total} = ${((100 * n) / c.total).toFixed(1)}%` : "—");
+    return { ...c, noisePct: pct(c.noise), ndPct: pct(c.noise + c.doubt), pass: c.total === 0 || (100 * c.noise / c.total <= 30 && 100 * (c.noise + c.doubt) / c.total <= 30) };
+  };
+  const withId = (r, id) => (r.a[id] ?? []).map((x) => ({ ...x, id }));
+  const VAR = { A: "不含小写佐证", B: "含小写佐证", xB: "对照（量过不采用）" };
+  const shape = (c) => `${c.gap} / ${c.variant} / ${c.noise} = ${c.total}`;
+  const rows = [
+    "| 标签轮次 | 变体 | 候选（5 运行） | (a) 5 运行：真空档 / 已登记异形 / 噪声 = 总数 | 噪声占比 | 噪声+存疑占比 | (a) 6 语料：真空档 / 已登记异形 / 噪声 = 总数 | 噪声占比 | 噪声+存疑占比 | 过门（两口径都 ≤30%） |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+  ];
+  for (const r of data.rounds) {
+    const ids = Object.keys(r.a);
+    const a5 = cell(ids.filter((x) => x !== FIXTURE_ID).flatMap((id) => withId(r, id)));
+    const a6 = cell(ids.flatMap((id) => withId(r, id)));
+    const cand = r.rows.filter((x) => x.id !== FIXTURE_ID).reduce((s, x) => s + x.cand, 0);
+    rows.push(
+      `| 第 ${r.round} 轮 | ${VAR[r.variant] ?? r.variant ?? "—"} | ${cand} | ${shape(a5)} | ${a5.noisePct} | ${a5.ndPct} | ${shape(a6)} | ${a6.noisePct} | ${a6.ndPct} | ${a5.pass && a6.pass ? "是" : "否"} |`
+    );
+  }
+  return rows.join("\n");
+}
+
+// 同一变体相邻两轮的候选差（第 0 轮 → 第 2 轮、第 1 轮 → 第 3 轮：三处语法修订；第 3 轮 → 第 5 轮：停用表补两条多词地名）。
+// 量过不采用的对照轮（variant 以 x 开头）不配对。清单 (a)(b) 的增减一并列出。
+function genRevisionDiffs(data) {
+  const out = [];
+  data.rounds.forEach((r, i) => {
+    if (!r.variant || r.variant.startsWith("x")) return;
+    let j = -1;
+    for (let k = i - 1; k >= 0; k--) if (data.rounds[k].variant === r.variant) { j = k; break; }
+    if (j < 0 || !r.cands) return;
+    const p = data.rounds[j];
+    out.push(`**第 ${p.round} 轮 → 第 ${r.round} 轮（同为${r.variant === "A" ? "不含" : "含"}小写佐证）**`, "");
+    out.push("| 语料 | 候选新增 | 新增的候选 | 候选消失 | 消失的候选 | (a)(b) 清单的增减 |", "|---|---|---|---|---|---|");
+    for (const id of Object.keys(r.cands)) {
+      const cur = r.cands[id];
+      const prev = p.cands?.[id] ?? [];
+      const add = cur.filter((t) => !prev.includes(t));
+      const rem = prev.filter((t) => !cur.includes(t));
+      const list = (x) => new Set([...(x.a[id] ?? []), ...(x.b[id] ?? [])].map((y) => y.term));
+      const now = list(r);
+      const before = list(p);
+      const lt = [
+        ...( [...now].some((t) => !before.has(t)) ? [`+${[...now].filter((t) => !before.has(t)).join(" ")}`] : []),
+        ...( [...before].some((t) => !now.has(t)) ? [`−${[...before].filter((t) => !now.has(t)).join(" ")}`] : []),
+      ].join("  ") || "无";
+      out.push(`| ${nameOf(id, data)} | ${add.length} | ${add.join(" ") || "—"} | ${rem.length} | ${rem.join(" ") || "—"} | ${lt} |`);
+    }
+    out.push("");
+  });
+  return out.join("\n");
+}
+
+// 语境内包含的规模（当前模块）：同一批候选分别用 resolveCoverage（只看登记表的整串规则）与 judgeCoverage（多一条
+// 语境内包含）判，落位数的差就是靠语境内包含落位的条数（频次 ≥3 与 ≥2 两档）；末列列出这些候选（≥2 档）。
+function genContainment(M) {
+  const keys = Object.keys(M);
+  const rows = keys.map((id) => {
+    const m = M[id];
+    const cells = [];
+    let via = [];
+    for (const [minFreq, full] of [[3, m.r3], [2, m.r2]]) {
+      const unresolvedExact = m.tb.resolveCoverage(m.candidates, m.glossary, m.registry, { minFreq }).unresolved.map((u) => u.term);
+      const exactResolved = full.examined - unresolvedExact.length; // 整串规则下的落位数 = 考察数 − 整串规则下的未落位数
+      cells.push(full.examined, exactResolved, full.resolved - exactResolved, full.unresolved.length);
+      if (minFreq === 2) via = m.candidates.filter((c) => c.count >= minFreq && unresolvedExact.includes(c.term) && !full.unresolved.some((u) => u.term === c.term));
+    }
+    return { name: m.run.name, fixture: id === FIXTURE_ID, cells, via };
+  });
+  const viaText = (list) => list.flatMap((r) => r.via.map((c) => `${c.term}（${c.count}）`)).join(" ") || "—";
+  const sum = (list, name) => `| ${name} | ${[0, 1, 2, 3, 4, 5, 6, 7].map((k) => list.reduce((s, r) => s + r.cells[k], 0)).join(" | ")} | ${viaText(list)} |`;
+  return [
+    "| 语料 | ≥3 考察 | 整串规则落位 | 语境内包含落位 | 未落位 | ≥2 考察 | 整串规则落位 | 语境内包含落位 | 未落位 | 靠语境内包含落位的候选（≥2，附频次） |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+    ...rows.map((r) => `| ${r.name} | ${r.cells.join(" | ")} | ${viaText([r])} |`),
+    sum(rows.filter((r) => !r.fixture), "5 运行合计"),
+    sum(rows, "6 语料合计"),
+  ].join("\n");
+}
+
+// 候选的构成与关卡数字（当前模块）：全部候选里多词跨度、带数字词元的跨度、带连字符的跨度各多少
+function genSpanStats(M) {
+  const keys = Object.keys(M);
+  const rows = keys.map((id) => {
+    const m = M[id];
+    return {
+      name: m.run.name, cand: m.candidates.length,
+      multi: m.candidates.filter((c) => / /.test(c.term)).length,
+      num: m.candidates.filter((c) => / [0-9]/.test(c.term)).length,
+      hyph: m.candidates.filter((c) => /-/.test(c.term)).length,
+      ex3: m.r3.examined, res3: m.r3.resolved, un3: m.a.length, band2: m.b.length,
+    };
+  });
+  const sum = (ids, name) => {
+    const o = { name };
+    for (const k of ["cand", "multi", "num", "hyph", "ex3", "res3", "un3", "band2"]) o[k] = ids.reduce((n, i) => n + rows[i][k], 0);
+    return o;
+  };
+  const all = [...rows, sum(keys.filter((x) => x !== FIXTURE_ID).map((x) => keys.indexOf(x)), "5 运行合计"), sum(keys.map((_, i) => i), "6 语料合计")];
+  return [
+    "| 语料 | 候选 | 多词跨度 | 其中带数字词元 | 其中带连字符 | ≥3 考察 | 落位 | 未落位 | 恰 2 未落位 |",
+    "|---|---|---|---|---|---|---|---|---|",
+    ...all.map((r) => `| ${r.name} | ${r.cand} | ${r.multi} | ${r.num} | ${r.hyph} | ${r.ex3} | ${r.res3} | ${r.un3} | ${r.band2} |`),
+  ].join("\n");
+}
+
+// 既有真空档的去向：旧标签文件（--old-labels）末轮清单里标成真空档的词，在当前规则下怎么了——仍是未落位 /
+// 降频出关 / 已落位 / 被小写佐证淘汰 / 并入了哪个多词跨度。任务卡要求逐条有交代，不许静默消失。
+// 汇总行按"5 运行 / 夹具"分开计——任务卡的条数（≥3 带 17 条、=2 带 23 条）是 5 运行的口径。
+function genOldGaps(data, M, old) {
+  if (!old) return "（缺旧标签文件：--old-labels）";
+  const last = old.rounds[old.rounds.length - 1];
+  const noEv = data.rounds.filter((r) => r.variant === "A"); // 不含小写佐证的对照轮次
+  const whole = (t) => new RegExp(`(?<![A-Za-z0-9])${esc(t)}(?![A-Za-z0-9])`);
+  const exact = (m, t) =>
+    m.glossary.some((g) => m.tb.enVariants(g.en).includes(lower(t))) ||
+    [m.registry?.keep, m.registry?.properNouns, m.registry?.abbreviations].some((l) => Array.isArray(l) && l.map(lower).includes(lower(t))) ||
+    Object.hasOwn(m.registry?.scoped ?? {}, t);
+  const state = (m, x) =>
+    m.a.some((u) => u.term === x.term) ? "≥3 未落位" : m.b.some((u) => u.term === x.term) ? "=2 未落位" : m.ones.some((u) => u.term === x.term) ? "频次 1，未落位" : "已落位";
+  // → [去向类别, 文案]。类别供汇总计数。
+  const fate = (id, t, oldCount) => {
+    const m = M[id];
+    const u3 = m.a.find((u) => u.term === t);
+    if (u3) return ["still", `仍是 ≥3 带未落位（频次 ${oldCount} → ${u3.count}）`];
+    const u2 = m.b.find((u) => u.term === t);
+    if (u2) return ["band2", oldCount === 2 ? "仍在频次 2 带，未落位（频次不变）" : `降到频次 2 带，未落位（频次 ${oldCount} → 2）`];
+    if (m.ones.some((u) => u.term === t)) return ["band1", "降到频次 1，未落位（候选件照列，不进关卡）"];
+    const c = m.candidates.find((x) => x.term === t);
+    if (c) return ["resolved", `已落位（${exact(m, t) ? "整串相等" : "语境内包含"}）`];
+    const rA = [...noEv].reverse().find((r) => r.cands?.[id]?.includes(t));
+    if (rA) return ["killed", `**被小写佐证淘汰**（不含佐证的第 ${rA.round} 轮里仍是候选）`];
+    const spans = m.candidates.filter((x) => x.term !== t && whole(t).test(x.term));
+    return ["merged", spans.length ? "不再是候选：出现全部并入了多词跨度（见右列）" : "不再是候选（没过位置规则，或只在标题行出现）"];
+  };
+  const NAME = { still: "仍是 ≥3 带未落位", band2: "降到 / 留在频次 2 带", band1: "降到频次 1", resolved: "已落位", killed: "被小写佐证淘汰", merged: "不再是候选（并入跨度或没过位置规则）" };
+  const tallyText = (tally) => Object.keys(NAME).filter((k) => tally[k]).map((k) => `${NAME[k]} ${tally[k]}`).join("，");
+  const out = [];
+  for (const [band, title] of [["a", "≥3"], ["b", "=2"]]) {
+    const rows = [];
+    const tally = { runs: {}, fx: {} };
+    let nRuns = 0;
+    let nFx = 0;
+    for (const [id, list] of Object.entries(last[band])) {
+      const m = M[id];
+      if (!m) continue;
+      for (const x of list) {
+        const l = old.labels.terms[id]?.[x.term];
+        if (l?.cls !== "gap") continue;
+        const [kind, text] = fate(id, x.term, x.count);
+        const scope = id === FIXTURE_ID ? "fx" : "runs";
+        if (scope === "fx") nFx++; else nRuns++;
+        tally[scope][kind] = (tally[scope][kind] ?? 0) + 1;
+        const spans = m.candidates.filter((c) => c.term !== x.term && whole(x.term).test(c.term)).map((c) => `${c.term}（${c.count}，${state(m, c)}）`);
+        rows.push(`| ${nameOf(id, data)} | ${x.term} | ${x.count} | ${l.reason} | ${text} | ${spans.join("；") || "—"} |`);
+      }
+    }
+    out.push(`**旧终稿${title}带的真空档（${rows.length} 条 = 5 运行 ${nRuns} + 夹具 ${nFx}）**`, "");
+    out.push(`- 5 运行 ${nRuns} 条：${tallyText(tally.runs) || "无"}`);
+    out.push(`- 夹具 ${nFx} 条：${tallyText(tally.fx) || "无"}`, "");
+    out.push("| 语料 | 词 | 旧频次 | 旧理由 | 新设计下的去向 | 含它的多词跨度（频次，状态） |", "|---|---|---|---|---|---|", ...rows, "");
+  }
+  return out.join("\n");
+}
+
+// 小写佐证的边际效果：每一对"不含佐证（--variant A）→ 含佐证（--variant B）"的轮次对照（B 轮与它之前最近的 A 轮配对）。
+// (a) 清单里不含佐证时的每一条，含佐证之后怎么了；被淘汰的按人工分类计数并逐条列出。只做减法的规则，新增恒为 0。
+function genEvidence(data) {
+  const out = [];
+  data.rounds.forEach((rB, i) => {
+    if (rB.variant !== "B") return;
+    let j = -1;
+    for (let k = i - 1; k >= 0; k--) if (data.rounds[k].variant === "A") { j = k; break; }
+    if (j < 0) return;
+    const rA = data.rounds[j];
+    if (rB.round !== data.rounds.length - 1 && rA.round !== 0) return; // 只贴两对：第 0 轮的对照，与终稿的那一对（中间的同语法配对重复）
+    // 终稿那一对标的是末轮；末轮与夹在中间的同变体轮次（停用表补条之前的那一轮）逐条相同时注明——那一对等价于
+    // "对照轮 → 中间轮"，读的人按哪个轮次对账都是同一份数
+    const key = (r) => JSON.stringify([r.a, r.b, r.cands ?? null]);
+    const twin = data.rounds.filter((x, k) => k > j && k < i && x.variant === "B" && key(x) === key(rB)).pop();
+    out.push(
+      `**第 ${rA.round} 轮（不含佐证）→ 第 ${rB.round} 轮（含佐证）**${
+        twin ? `（第 ${rB.round} 轮与第 ${twin.round} 轮的候选、(a)(b) 清单逐条相同——这一对也就是第 ${rA.round} 轮 → 第 ${twin.round} 轮）` : ""
+      }`,
+      ""
+    );
+    out.push("| 语料 | (a) 条数：不含 → 含 | (a) 被佐证淘汰：噪声 / 已登记异形 / 真空档 / 未分类 | (b) 带被淘汰 |", "|---|---|---|---|");
+    const detail = [];
+    for (const id of Object.keys(rB.a)) {
+      const inB = new Set(rB.cands?.[id] ?? []);
+      const aB = new Set((rB.a[id] ?? []).map((x) => x.term));
+      const bB = new Set((rB.b[id] ?? []).map((x) => x.term));
+      const c = { noise: [], variant: [], gap: [], none: [] };
+      const stay = [];
+      for (const x of rA.a[id] ?? []) {
+        const t = x.term;
+        if (aB.has(t)) { stay.push(`${t}（仍是未落位）`); continue; }
+        if (bB.has(t)) { stay.push(`${t}（降到频次 2 带）`); continue; }
+        if (inB.has(t)) { stay.push(`${t}（含佐证时仍列在候选件里）`); continue; }
+        const l = label(data, id, t);
+        (l ? c[l.cls] : c.none).push(l && l.doubt ? `${t}（存疑）` : t);
+      }
+      const bKilled = (rA.b[id] ?? []).filter((x) => !inB.has(x.term) && !aB.has(x.term));
+      const bNamed = bKilled.filter((x) => label(data, id, x.term)).map((x) => { const l = label(data, id, x.term); return `${x.term}（${TERM_CLS[l.cls]}${l.doubt ? "，存疑" : ""}）`; });
+      out.push(`| ${nameOf(id, data)} | ${(rA.a[id] ?? []).length} → ${(rB.a[id] ?? []).length} | ${c.noise.length} / ${c.variant.length} / ${c.gap.length} / ${c.none.length} | ${bKilled.length} |`);
+      const parts = [];
+      if (c.noise.length) parts.push(`噪声 ${c.noise.length}：${c.noise.join("、")}`);
+      if (c.variant.length) parts.push(`已登记异形 ${c.variant.length}：${c.variant.join("、")}`);
+      if (c.gap.length) parts.push(`真空档 ${c.gap.length}：${c.gap.join("、")}`);
+      if (c.none.length) parts.push(`未分类 ${c.none.length}：${c.none.join("、")}`);
+      if (bNamed.length) parts.push(`(b) 带被淘汰且有分类的：${bNamed.join("、")}`);
+      if (stay.length) parts.push(`不受影响：${stay.join("、")}`);
+      detail.push(`- ${nameOf(id, data)}：${parts.join("；")}`);
+    }
+    out.push("", ...detail, "");
+  });
+  return out.length ? out.join("\n") : "（没有配对的 A / B 轮次）";
 }
 
 // ---------- 主流程 ----------
@@ -938,6 +1209,8 @@ async function main() {
     const data = readLabels(o.labels);
     if (!data.rounds.length) fail(`${o.labels} 里没有 rounds——先 --snapshot`);
     checkComplete(data, M);
+    const oldLabelsFile = o.oldLabels ?? path.join(HERE, "calibration-TC-A.labels.json");
+    const old = fs.existsSync(oldLabelsFile) ? JSON.parse(fs.readFileSync(oldLabelsFile, "utf-8")) : null;
     console.log("\n## 分类与占比\n" + genRatios(data, M));
     console.log("\n## 分频带\n" + genBand(data, M));
     console.log("\n## 已登记异形\n" + genVariants(data, M));
@@ -946,8 +1219,14 @@ async function main() {
     console.log("\n## 调规则记录\n" + genDiffs(data));
     console.log("\n## 噪声主因\n" + genNoiseCauses(data, M));
     console.log("\n## 点名 7 词\n" + genNamed7(data, M));
-    console.log("\n## 碎片拆分\n" + genFrag(data, M));
-    console.log("\n## 假想分析\n" + genWhatIf(data, M));
+    if (!data.meta.aOnly) {
+      // 这两节是 TC-A-04 的专用分析（单词候选的碎片拆分、"左邻 / 右邻是大写词就跳"的假想规则），依赖频次 2 带的分类
+      console.log("\n## 碎片拆分\n" + genFrag(data, M));
+      console.log("\n## 假想分析\n" + genWhatIf(data, M));
+    }
+    console.log("\n## 候选的构成（TC-A-11）\n" + genSpanStats(M));
+    console.log("\n## 既有真空档的去向\n" + genOldGaps(data, M, old));
+    console.log("\n## 小写佐证的边际效果\n" + genEvidence(data));
     console.log("\n## 目录与数据\n" + genAnomalies(M));
     if (o.assemble) {
       const gen = {
@@ -964,11 +1243,20 @@ async function main() {
         mix8: genMix8(data, M),
         named7: genNamed7(data, M),
         "round-ratios": genRoundRatios(data),
-        sensitivity: genSensitivity(data, M),
-        frag: genFrag(data, M),
-        whatif: genWhatIf(data, M),
+        // TC-A-04 专用的三节依赖频次 2 带的分类；aOnly 的标签文件没有，占位
+        sensitivity: data.meta.aOnly ? "（TC-A-04 专用节，本卡不用）" : genSensitivity(data, M),
+        frag: data.meta.aOnly ? "（TC-A-04 专用节，本卡不用）" : genFrag(data, M),
+        whatif: data.meta.aOnly ? "（TC-A-04 专用节，本卡不用）" : genWhatIf(data, M),
         rules: genRules(o),
+        "s6-rules": genS6Rules(o),
+        "variant-summary": genVariantSummary(data),
+        "revision-diffs": genRevisionDiffs(data),
+        containment: genContainment(M),
         anomalies: genAnomalies(M),
+        "span-stats": genSpanStats(M),
+        "old-gaps": genOldGaps(data, M, old),
+        evidence: genEvidence(data),
+        "stop-size": `停用表 ${M[Object.keys(M)[0]].tb.STOP.size} 条`,
       };
       const tpl = fs.readFileSync(o.assemble, "utf-8");
       const missing = [...tpl.matchAll(/\{\{gen:([a-z0-9-]+)\}\}/g)].map((x) => x[1]).filter((k) => !(k in gen));

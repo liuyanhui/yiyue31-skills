@@ -10365,6 +10365,38 @@
           "doubt": false,
           "reason": "全大写图表标签 IN FORCE 的成分",
           "cause": "sym"
+        },
+        "AI Act": {
+          "cls": "variant",
+          "doubt": false,
+          "reason": "法规名简称；登记的是 EU AI Act，文中省掉 EU 单独使用"
+        },
+        "AI Report 2026": {
+          "cls": "noise",
+          "doubt": true,
+          "reason": "报告自身名称（# State of AI Report 2026）的片段，普通名词",
+          "cause": "frag"
+        },
+        "Claude Opus 5": {
+          "cls": "variant",
+          "doubt": false,
+          "reason": "模型名全称；登记的是 Opus 5 / Claude Opus 5.5"
+        },
+        "Data Center": {
+          "cls": "noise",
+          "doubt": false,
+          "reason": "普通名词短语（NVIDIA 的 Data Center revenue）；登记的是另一整串 Data Center Watch",
+          "cause": "pos"
+        },
+        "Large 4 Preview": {
+          "cls": "variant",
+          "doubt": false,
+          "reason": "型号名简称；登记的是 Mistral Large 4 Preview"
+        },
+        "System 2": {
+          "cls": "gap",
+          "doubt": false,
+          "reason": "技术名（System 2 / System 1 architecture），未登记"
         }
       },
       "sdlc": {
@@ -10398,6 +10430,12 @@
           "cls": "gap",
           "doubt": false,
           "reason": "领域缩写，未登记"
+        },
+        "AI-Native SDLC": {
+          "cls": "noise",
+          "doubt": false,
+          "reason": "文档自身名称（The AI-Native SDLC playbook）",
+          "cause": "pos"
         }
       },
       "wsp": {

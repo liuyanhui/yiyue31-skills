@@ -1,5 +1,5 @@
 // termbase.mjs — xl-translator 术语一致性的地基模块（术语表 / 裁定台账 / 精选表解析 + 形态归一 + sha 锚 / 原子写
-//                + 术语候选提取 / 候选件渲染 + 登记表读取 / 覆盖判定 + 括注匹配 / 括注重复聚合）
+//                + 术语候选提取（名字跨度）/ 候选件渲染 + 登记表读取 / 覆盖判定（含语境内的词级包含）+ 括注匹配 / 括注重复聚合）
 //
 // 依赖纪律（D1 / S1）：import 只允许 node:fs、node:path、node:crypto、node:url、./cli-guard.mjs。
 // 为什么：handoff.mjs 已 import status.mjs，本模块若反向 import status / handoff / verify-mech /
@@ -8,7 +8,7 @@
 // 单一事实源（D2）：parseGlossary / enVariants 自 handoff.mjs 迁入，parseLedger / parseSpecialPhrases
 // 自 final-gate.mjs 迁入，括注匹配 englishAnnotationMatches / fenceAwareAnnotationMatches 自 verify-mech.mjs
 // 迁入（TC-A-06）；原处改为再导出，调用方与测试的 import 路径不动。迁入函数对同一输入输出
-// 不变；parseGlossary 只在表头识别上变（字面比对 → 结构化识别，S2）。
+// 不变；parseGlossary 只在表头识别上变（字面比对 → 结构化识别，S2；无分隔行分支的表头判定收紧为整格，执行计划 §1.4 #9）。
 //
 // 确定性：产物无时间戳（sha 锚是内容派生），同输入重跑字节相同（M5 同款纪律）。
 // CLI：node termbase.mjs <workdir> --verb candidates [--json]
@@ -51,12 +51,15 @@ function firstCell(line) {
 
 // 分隔行：首列去空白后只含 `-` 与 `:`（`|---|`、`| :---: |`）
 const SEPARATOR_RE = /^[-:]+$/;
-// 无分隔行时，第一表格行的首列字面命中即视为表头
-const HEADER_WORD_RE = /english|term|英文|术语/i;
+// 无分隔行时，第一表格行的首列**整格**是表头词才算表头：由 english / term / 英文 / 术语 构成（大小写不敏感，
+// 可组合——English term、英文术语；词间允许空白）。
+// 为什么整格判定（执行计划 §1.4 #9，用户 2026-12-11 同意）：未锚定的 /english|term|英文|术语/i 会把 Terminal、
+// Determinantal 这类首行条目当成表头丢掉——条目被静默吞掉就得不到 glossary 硬判，比多留一行表头危险。
+const HEADER_CELL_RE = /^(?:english|term|英文|术语)(?:\s*(?:english|term|英文|术语))*$/i;
 
 // 表头识别走结构而非字面：字面比对会把表头解析成幻影条目 `English :: Translation` 并带进投影。
 //   有分隔行：第一条分隔行及其之上的表格行全是表头；
-//   无分隔行：仅第一表格行按首列字面判，其余照常。
+//   无分隔行：仅第一表格行按首列整格判（firstCell 已去空白；正则大小写不敏感），其余照常。
 // 其余现行为保留：[KEEP] 条目跳过（归 keep-list 硬判）；第二列按 `/` 拆主译名与别名；首列或次列为空的行跳过。
 export function parseGlossary(text) {
   const lines = String(text ?? "").split(/\r?\n/);
@@ -67,7 +70,7 @@ export function parseGlossary(text) {
   let headerEnd = -1; // ≤ 此下标的行不入条目（表头之上的非表格行本就不成条目，一并跳过无差别）
   const sep = rows.find((r) => SEPARATOR_RE.test(r.cell));
   if (sep) headerEnd = sep.i;
-  else if (rows.length && HEADER_WORD_RE.test(rows[0].cell)) headerEnd = rows[0].i;
+  else if (rows.length && HEADER_CELL_RE.test(rows[0].cell)) headerEnd = rows[0].i;
 
   const out = [];
   for (const line of lines.slice(headerEnd + 1)) {
@@ -230,8 +233,26 @@ export function findDuplicateKeeps(ledgers, { exempt } = {}) {
 // 先有一份可复现的候选清单。生成（candidates，写盘）与判定（coverage，只读；TC-A-03）是两个动词（D3）
 // ——本节只管生成。
 
-// 停用表（S3 初稿 + TC-A-04 标定增补；按候选原样匹配）。
+// 句首功能词（小写）：定冠词、代词、疑问词、连词、介词、助动词、数量词。两个用处——
+//   ① 并入下面的停用表（TC-A-04）：位置规则只认左端字符，认不出"伪标题 / 字段标签 / 图表记录与正文粘连"的句首
+//      （BEFORE THE PULL REQUEST The work…、Model A The answer is…），标定里 The 在 State-of-AI 频次 149、在
+//      AI-Native-SDLC 109。表沿用 measure.mjs 度量脚本的同一份（它当初就是为同一类泄漏写的）。
+//   ② 名字跨度不以它们起头（TC-A-11，见 lineSpans）。
+// 量过：有了小写佐证之后，它们作为停用表条目已是冗余的（去掉后 6 个语料的候选逐条相同）；留下是因为 ②。
+const SENTENCE_FUNCTION_WORDS = [
+  "The", "This", "That", "These", "Those", "There", "Then", "They", "Their", "Theirs", "Them", "We", "Our", "Ours", "You",
+  "Your", "He", "She", "His", "Her", "Him", "It", "Its", "But", "And", "Or", "Nor", "So", "If", "In", "On", "At", "To",
+  "For", "From", "With", "As", "By", "Of", "Is", "Are", "Was", "Were", "Be", "Been", "Being", "Has", "Have", "Had", "Do",
+  "Does", "Did", "Not", "No", "Yes", "What", "When", "Where", "Which", "Who", "Whom", "Whose", "Why", "How", "While",
+  "Since", "After", "Before", "Because", "Although", "Though", "However", "Even", "Still", "Yet", "Now", "Just", "Most",
+  "Many", "Some", "Any", "All", "Both", "Each", "Every", "One", "Two", "Three", "First", "Second", "Also", "More", "Less",
+  "Than", "Per", "Via", "About", "Across", "Over", "Under", "Into", "Out", "Up", "Down", "Such", "Other", "Another", "Only",
+  "Same", "New", "Old", "Several", "Half", "Full",
+];
+
+// 停用表（S3 初稿 + TC-A-04 / TC-A-11 标定增补；按候选原样匹配）。
 // 只收与具体文档无关的通用词，不收语料里的专名。停用词若在文档里另作专名（如姓氏 May），评审者人工补登，不改表。
+// 多词跨度的丢弃条件见 lineSpans：名字词元全部命中，或整串命中。
 export const STOP = new Set([
   // 月份
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
@@ -250,6 +271,9 @@ export const STOP = new Set([
   // 地名与族名（同上组；标定里漏收的：Australia / Iran 各占一条未落位，London / Singapore 等是首都国名，译法固定）
   "Australia", "Bahrain", "Beijing", "Brussels", "Canberra", "Finland", "Gulf", "Iran", "London", "Memphis", "Mexican",
   "Pennsylvania", "San", "Saudi", "Singapore", "Virginia", "Western", "York",
+  // 多词地名（TC-A-11）：多词跨度只在名字词元全部命中或整串命中停用表时丢弃——单词条目接不住以停用词开头的
+  // United Kingdom 这种地名，要整串加表（标定里 State-of-AI 各出现 2 次）
+  "United Kingdom", "European Union",
   // 罗马数字（Part II / Part III 一类编号符号，不是术语；IV 在医学文本里另作"静脉注射"缩写，遇到时人工补登）
   "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
   // 通用缩写与记号：地区缩写（同 Europe / European，译法固定）、全大写常用缩写（同 AI）、财年时间记号（同月份星期）、
@@ -259,18 +283,7 @@ export const STOP = new Set([
   "THE", "OF", "AND", "IN", "ON", "TO", "FOR", "BY", "OR", "IS", "NOT", "BUT", "IF", "ARE", "WAS",
   // 带编号的通名（Part 1 / Phase 3 / Figure 2：章节、阶段、图表的编号引用，不是术语）
   "Part", "Section", "Chapter", "Phase", "Stage", "Step", "Figure", "Table", "Player", "Experiment",
-  // 句首功能词：定冠词、代词、疑问词、连词、介词、助动词、数量词。位置规则只认左端字符，认不出"伪标题 / 字段标签 /
-  // 图表记录与正文粘连"的句首（BEFORE THE PULL REQUEST The work…、Model A The answer is…），标定里 The 在 State-of-AI
-  // 频次 149、在 AI-Native-SDLC 109。这些词在行内以大写出现只可能是粘连的句首，从不是术语。
-  // 表沿用 measure.mjs 度量脚本的同一份（它当初就是为同一类泄漏写的）。
-  "The", "This", "That", "These", "Those", "There", "Then", "They", "Their", "Theirs", "Them", "We", "Our", "Ours", "You",
-  "Your", "He", "She", "His", "Her", "Him", "It", "Its", "But", "And", "Or", "Nor", "So", "If", "In", "On", "At", "To",
-  "For", "From", "With", "As", "By", "Of", "Is", "Are", "Was", "Were", "Be", "Been", "Being", "Has", "Have", "Had", "Do",
-  "Does", "Did", "Not", "No", "Yes", "What", "When", "Where", "Which", "Who", "Whom", "Whose", "Why", "How", "While",
-  "Since", "After", "Before", "Because", "Although", "Though", "However", "Even", "Still", "Yet", "Now", "Just", "Most",
-  "Many", "Some", "Any", "All", "Both", "Each", "Every", "One", "Two", "Three", "First", "Second", "Also", "More", "Less",
-  "Than", "Per", "Via", "About", "Across", "Over", "Under", "Into", "Out", "Up", "Down", "Such", "Other", "Another", "Only",
-  "Same", "New", "Old", "Several", "Half", "Full",
+  ...SENTENCE_FUNCTION_WORDS,
 ]);
 
 // 候选视图：剥机械结构 + 分离标题行 → { body, headings }（headings 是剥过机械结构的标题行数组）。
@@ -293,64 +306,174 @@ export function candidateView(text) {
   return { body: body.join("\n"), headings };
 }
 
-// 三类规则（S3 初稿，TC-A-04 标定后定稿）。三类形状互斥：一个词只有一种类别。
-// 词尾边界含拉丁扩展字母（À-ɏ：ő ć á é ü ñ …）：不然 Erdős / Gordić / Nicolás 会被截成 Erd / Gordi / Nicol——
-// 截出来的半截词永远不是术语（标定实测这三个都是量法假信号）。
+// 三类形状（TC-A-04 终稿逐字相同；互斥：一个词只有一种类别）。词尾边界含拉丁扩展字母（À-ɏ：ő ć á é ü ñ …）：
+// 不然 Erdős / Gordić / Nicolás 会被截成 Erd / Gordi / Nicol——截出来的半截词永远不是术语（标定实测这三个都是量法假信号）。
 const LATIN_TAIL = "\\u00C0-\\u024F";
-const CAMEL_RE = new RegExp(`(?<![A-Za-z0-9])[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+(?![A-Za-z0-9${LATIN_TAIL}])`, "g"); // 内部含大写的鸟形词
-const CAPS_RE = /(?<![A-Za-z0-9])[A-Z]{2,}(?![A-Za-z0-9])/g; // 全大写缩写，两个字母起
-const MEDIAL_RE = new RegExp(`(?<![A-Za-z])[A-Z][a-z]{2,}(?![A-Za-z${LATIN_TAIL}-])`, "g"); // 句中大写词——只看正文、逐行
-// medial 的位置规则：命中处左侧文本（右去空白）为空 → 行首，跳过；左端字符不在下述集合 → 跳过。
-// 为什么是白名单而不是黑名单：标定（TC-A-04）实测初稿的 21 个跳过字符漏了一整类——下划线强调标记（__Prerequisites__）、
+const CAMEL_SRC = `[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+(?![A-Za-z0-9${LATIN_TAIL}])`; // 内部含大写的鸟形词
+const CAPS_SRC = `[A-Z]{2,}(?![A-Za-z0-9])`; // 全大写缩写，两个字母起
+// 句中大写词。后面可以直接跟连字符（TC-A-11 订正了 TC-A-04 的 `(?![A-Za-z-])`）：Terminal-Bench、Weight-Space 的
+// 首段是 medial，不认它，整串就成不了候选。连字符后是小写的不吸收，只留首段（Agent-based → Agent）。
+const MEDIAL_SRC = `[A-Z][a-z]{2,}(?![A-Za-z${LATIN_TAIL}])`;
+// 位置规则（作用于 medial 单词、以及以 medial 词元起头的跨度的起点）：命中处左侧文本（右去空白）为空 → 行首，跳过；
+// 左端字符不在下述集合 → 跳过。
+// 为什么是白名单而不是黑名单：TC-A-04 实测初稿的 21 个跳过字符漏了一整类——下划线强调标记（__Prerequisites__）、
 // 项目符号与对勾字形（● Companies、✓ Correct）、百分号（65% 78% Need）、全角冒号、右花括号，6 个语料里 19 个候选
 // 只凭这些位置入关，全是标签与普通词；黑名单逐个补必漏，所以反过来定义什么算"句中"。
-// 左端是字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符 / 提及符才算句中：标定里 Nathan · Benaich、Hellman & Friedman、
-// TCS + Infosys、"…going.” Altman"、99-1 Senate vote、2025 Trump signs 这些位置后面是真名字，不能一刀切地跳。
-// 左端是字母时既有专名也有普通词（Claude Code、Nathan Benaich 的后半截是登记过的整串）——这一类标定里量出来
-// 是噪声大头，但"左邻是大写词就跳"会误伤 Decagon's Autopilot、OpenAI Codex、Matthew Koen 这类未登记的名字，没有采用。
+// 左端是字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符 / 提及符才算句中：标定里 Hellman & Friedman、TCS + Infosys、
+// "…going.” Altman"、99-1 Senate vote、2025 Trump signs 这些位置后面是真名字，不能一刀切地跳。
 const MEDIAL_KEEP_LEFT_RE = /[A-Za-z0-9,)\]&+·”’@#]/;
 
-// 候选提取（S3）：chunks = [{ nn, text }]（约定按 nn 升序；此处再排一次，firstNn 不依赖调用方）→
-// { candidates: [{ term, count, firstNn, kind }] }，按 term 码位序。
-//   count：该候选（原样、整词——字母数字为边界）在全部 chunk 的正文视图 + 标题行里的出现次数（D13）。
-//          只在正文产生候选，计数不看位置——行首 / 句首 / 标题里的那次都算出现。
-//   firstNn：首次出现（正文或标题）的 chunk 号。
-export function extractTermCandidates(chunks) {
+// ---------- 名字跨度（TC-A-11） ----------
+//
+// 为什么：TC-A-04 量出单词候选的噪声是结构性的——终稿噪声的 79% 是多词专名的碎片（Code ← Claude Code、
+// GPT ← GPT-5.5）：候选是单个词、落位是整串相等，多词专名只能以碎片出现，再调停用表也下不去（两轮仍 59.3%）。
+// 候选单元改成"名字跨度"：连续的名字词元并成一个候选，已登记的多词专名整串落位，未登记的以整串出现在清单上。
+// 一个词元的出现只属于它所在的那一个跨度——碎片不再是候选（Code、Bench、Face 从清单上消失）。
+//
+// 名字词元 = 三类形状之一的大写词，可带两样附件：
+//   ① 单个大写字母 + 连字符的前缀（V-JEPA、R-Zero、E-CommerceBench）：V 单独不是任何形状，但 V-JEPA 是登记的整串；
+//   ② 连字符 + 大写或数字开头的尾段，可多段（GPT-5.5、ARC-AGI-2、TTT-Discover、Gemma-3-12B）。
+// 词元不得起于字母、数字之后，也不得起于大写字母或数字后的连字符之后：Qwen3.5-397B-A17B 里的 A17B、Qwen3-GPT 里的
+// GPT 是别的词的尾段，不是名字。小写字母后的连字符不拦：non-OpenAI、pre-ChatGPT 里的名字仍是名字（与 TC-A-04 的
+// 词边界一致）。
+// 数字词元 = 版本号、参数量（Evo 1、Opus 4.5、Gemma 3 270M 里的 3 与 270M），只作跨度的夹层或结尾；百分数不算
+// （图表标签 "GPT-5 30%" 不该并成一条）。
+const HYPHEN_PIECE_SRC = `-[A-Z0-9][A-Za-z0-9]*(?:\\.[0-9]+)*`;
+const NAME_TOKEN_SRC = `(?<![A-Za-z0-9])(?<![A-Z0-9]-)(?:[A-Z]-(?=[A-Z]))?(?:(?<camel>${CAMEL_SRC})|(?<caps>${CAPS_SRC})|(?<medial>${MEDIAL_SRC}))(?:${HYPHEN_PIECE_SRC})*`;
+const NUMBER_SRC = `(?<![A-Za-z0-9.,])[0-9]+(?:[.,][0-9]+)*[A-Za-z]{0,3}(?![A-Za-z0-9%])`;
+const TOKEN_RE = new RegExp(`(?<name>${NAME_TOKEN_SRC})|(?<number>${NUMBER_SRC})`, "g");
+// 跨度里名字词元之间的连接符（两侧各一个空格）：Hellman & Friedman、TCS + Infosys、Nathan · Benaich。
+// 小写连接词（of / for / and）不吸收：标定里 "X and Y" 是并列的两个名字（OpenAI and Anthropic ×10），并成一条是假跨度；
+// "X of Y" 的零件要么是登记了的整串（League of Legends——零件靠语境内包含落位），要么是普通名词短语（State of AI Report）。
+const CONNECTOR_GAP_RE = /^ [&+·] $/;
+// 词元的"基形"：形状词本身（去掉单字母前缀与连字符尾段）——类别、停用表、句首功能词、小写佐证都看它
+const baseOf = (text) => (/^[A-Z]-/.test(text) ? text.slice(2) : text).split("-")[0];
+// 句首功能词的小写形（跨度起点按大小写不敏感比对）
+const SENTENCE_FUNCTION = new Set(SENTENCE_FUNCTION_WORDS.map((w) => w.toLowerCase()));
+
+// 一行里的跨度（从左到右、互不重叠）→ [{ term, i, j, kind, stop, eligible }]，i / j 是行内偏移。
+//   跨度 = 名字词元，后接由单个空格隔开的名字词元或数字词元；名字词元之间也可隔连接符。不跨行。
+//   不以句首功能词起头：它们夹在大写词前面只可能是粘连的句首（"…same QA dataset The QA dataset"、伪标题 IN FORCE），
+//   让它们起头会把真名吞进一条假跨度（The QA 吞掉 QA，旧真空档 QA 就此降到频次 1 出关）。去掉它、从下一个名字词元
+//   起算；The Economist 这类以 The 起头的刊名因此读成 Economist，靠语境内包含落位。单独成词的照旧，只受停用表管
+//   （图表标签 YES / NO 不受影响）。比对大小写不敏感：全大写小标题里的 THE、IN 也算。
+//   位置规则作用于跨度的起点（规则见 MEDIAL_KEEP_LEFT_RE）。camel / caps 形状的单词词元不需要位置规则（与 TC-A-04
+//   一致：图表标签里独占一行的 GPT-5.5 仍是候选），camel / caps 起点的多词跨度同样免检——标定里量过，多词跨度一律
+//   要过位置规则的变体关卡清单逐条相同，按任务卡原文取"与现行一致"。
+//   停用表：单词跨度看词元本身（基形命中也算：Jan-Aug 的基形是 Jan）；多词跨度只在名字词元全部命中、或整串命中时
+//   丢弃——August 2026 / Stage 3 / Part III 这类日期与编号整串丢掉，而 United Kingdom 这种要整串加表、
+//   AI Safety Institute 这种以停用词开头的真名字不会被静默丢掉。
+function lineSpans(line) {
+  const toks = [];
+  for (const m of line.matchAll(TOKEN_RE)) {
+    if (m.groups.number != null) toks.push({ name: false, i: m.index, j: m.index + m[0].length });
+    else {
+      const base = baseOf(m[0]);
+      toks.push({ name: true, base, kind: m.groups.camel != null ? "camel" : m.groups.caps != null ? "caps" : "medial", stop: STOP.has(m[0]) || STOP.has(base), i: m.index, j: m.index + m[0].length });
+    }
+  }
+  const out = [];
+  let k = 0;
+  while (k < toks.length) {
+    const first = toks[k];
+    if (!first.name) { k++; continue; }
+    const parts = [line.slice(first.i, first.j)];
+    const names = [first];
+    let end = first.j;
+    let e = k + 1;
+    for (let nx = toks[e]; nx; nx = toks[e]) {
+      const gap = line.slice(end, nx.i);
+      if (nx.name && (gap === " " || CONNECTOR_GAP_RE.test(gap))) { parts.push(gap, line.slice(nx.i, nx.j)); names.push(nx); end = nx.j; e++; }
+      else if (!nx.name && gap === " ") { parts.push(gap, line.slice(nx.i, nx.j)); end = nx.j; e++; }
+      else break;
+    }
+    while (names.length > 1 && SENTENCE_FUNCTION.has(names[0].base.toLowerCase())) { names.shift(); parts.splice(0, 2); }
+    const head = names[0];
+    const term = parts.join("");
+    const multi = names.length > 1 || end !== head.j;
+    const left = line.slice(0, head.i).trimEnd();
+    const whitelisted = !!left && MEDIAL_KEEP_LEFT_RE.test(left[left.length - 1]);
+    const eligible = head.kind !== "medial" || whitelisted;
+    const stop = !multi ? head.stop : names.every((t) => t.stop) || STOP.has(term);
+    out.push({ term, i: head.i, j: end, kind: head.kind, stop, eligible });
+    k = e;
+  }
+  return out;
+}
+
+// 扫描全部 chunk：每个跨度串的出现位置（正文 + 标题行，带 chunk 号与绝对偏移，供词级包含用）。
+// 视图文本 = 正文 + "\n" + 标题行（与 candidateView 同一次剥离）。出现按 chunk 号升序压入。
+function scanChunks(chunks) {
   const views = (Array.isArray(chunks) ? chunks : [])
     .map((c) => ({ nn: Number(c.nn), ...candidateView(c.text) }))
     .sort((a, b) => a.nn - b.nn);
-
-  const kinds = new Map(); // term → kind（首个命中的规则）
-  for (const v of views) {
-    for (const m of v.body.matchAll(CAMEL_RE)) if (!kinds.has(m[0])) kinds.set(m[0], "camel");
-    for (const m of v.body.matchAll(CAPS_RE)) if (!kinds.has(m[0])) kinds.set(m[0], "caps");
-    for (const line of v.body.split("\n")) {
-      for (const m of line.matchAll(MEDIAL_RE)) {
-        const left = line.slice(0, m.index).trimEnd();
-        if (!left || !MEDIAL_KEEP_LEFT_RE.test(left[left.length - 1])) continue;
-        if (!kinds.has(m[0])) kinds.set(m[0], "medial");
+  const occ = new Map(); // term → [{ nn, ci, s, e, ok }]；ok = 正文里起点过了位置规则的出现
+  const info = new Map(); // term → { kind, stop }
+  views.forEach((v, ci) => {
+    const visit = (text, base, isHeading) => {
+      let at = base;
+      for (const line of text.split("\n")) {
+        for (const s of lineSpans(line)) {
+          if (!info.has(s.term)) info.set(s.term, { kind: s.kind, stop: s.stop });
+          (occ.get(s.term) ?? occ.set(s.term, []).get(s.term)).push({ nn: v.nn, ci, s: at + s.i, e: at + s.j, ok: !isHeading && s.eligible });
+        }
+        at += line.length + 1;
       }
-    }
-  }
-
-  const candidates = [];
-  for (const [term, kind] of kinds) {
-    if (STOP.has(term)) continue;
-    const re = new RegExp(`(?<![A-Za-z0-9])${term}(?![A-Za-z0-9])`, "g"); // 候选只含 [A-Za-z0-9]，无需转义
-    let count = 0;
-    let firstNn = null;
-    for (const v of views) {
-      const n = (v.body.match(re) ?? []).length + (v.headings.join("\n").match(re) ?? []).length;
-      if (n > 0 && firstNn === null) firstNn = v.nn;
-      count += n;
-    }
-    candidates.push({ term, count, firstNn, kind });
-  }
-  // 码位序：候选全是 ASCII，UTF-16 码元序即码位序
-  candidates.sort((a, b) => (a.term < b.term ? -1 : a.term > b.term ? 1 : 0));
-  return { candidates };
+    };
+    visit(v.body, 0, false);
+    visit(v.headings.join("\n"), v.body.length + 1, true);
+  });
+  return {
+    occ,
+    info,
+    viewTexts: () => views.map((v) => v.body + "\n" + v.headings.join("\n")),
+  };
 }
 
+// 小写佐证：候选里的每个字母词（全大写的词不参与），若在同一语料的散文视图（正文 + 标题行，与候选同一个视图）中
+// 也以小写整词出现，说明文档把它当普通词用；全是这种词的候选不入候选。
+// 为什么：只做跨度与语境内包含时，图表标签与粗体小标题里的普通词（Revenue、Data scientists、Build tests、
+// Standard Gemma 4）仍是噪声——TC-A-11 第 0 轮量得 5 运行噪声占比 35.9%，加了这一条降到 4.3%。
+// 为什么看整个候选而不是逐词：多词专名多由普通词拼成（Claude Code、Hugging Face、Air Street Capital），逐词淘汰会把
+// 名字拆散；只要候选里有一个词文档从不当普通词用（Claude、Hugging），整条就还是名字。
+// 为什么全大写的词不参与：它们的小写形会撞上别的词（NAV 撞 nav、RAM 撞 ram），小写出现说明不了什么；全大写小标题的
+// 残留（IN FORCE、THE PULL REQUEST）靠其余的词淘汰，只剩全大写词的（PAGE）淘汰不了——已知的残留噪声。
+// 代价：首字母大写的普通词被文档当专名用的一类（夹具里的 Memory、Tier、Session）不再进候选——这类靠大写规则本来就
+// 抓不准，归批 B 的定义句观测（T3）。量过"小写次数不少于大写次数才淘汰"的放宽：救得回这三条，也把 Model、Coding、
+// Build 这类噪声全放回来（5 运行 36.6%），不采用。
+function lowercaseAttested(texts) {
+  const set = new Set();
+  for (const t of texts) for (const m of t.matchAll(/(?<![A-Za-z0-9À-ɏ])[a-zÀ-ɏ]+(?![A-Za-z0-9À-ɏ])/g)) set.add(m[0]);
+  return set;
+}
+function commonWordCandidate(term, lowerSet) {
+  const words = [];
+  for (const m of term.matchAll(/[A-Za-zÀ-ɏ]+/g)) if (!/^[A-ZÀ-ɏ]+$/.test(m[0])) words.push(m[0]); // 全大写的缩写不参与
+  return words.length > 0 && words.every((w) => lowerSet.has(w.toLowerCase()));
+}
+
+// 候选提取（S3）：chunks = [{ nn, text }]（约定按 nn 升序；此处再排一次，firstNn 不依赖调用方）→
+// { candidates: [{ term, count, firstNn, kind }] }，按 term 码位序。term 可以是多词的名字跨度。
+//   kind：跨度首个词元的形状（camel / caps / medial）。
+//   count：该跨度在全部 chunk 的正文视图 + 标题行里的出现次数（D13）。
+//   firstNn：首次出现（正文或标题）的 chunk 号。
+//   成候选的条件：非停用；至少有一处正文出现的起点过了位置规则——只在标题行、行首、句首出现的跨度不产候选
+//   （D13：只在标题里出现的专名归标题树预译与 consistency ④ 管），但它们的出现计入 count 与 firstNn；再过小写佐证。
+function collectCandidates(scan) {
+  const lowerSet = lowercaseAttested(scan.viewTexts());
+  const candidates = [];
+  for (const [term, list] of scan.occ) {
+    if (scan.info.get(term).stop || !list.some((o) => o.ok)) continue;
+    if (commonWordCandidate(term, lowerSet)) continue;
+    candidates.push({ term, count: list.length, firstNn: list[0].nn, kind: scan.info.get(term).kind });
+  }
+  // 码位序：候选是 BMP 字符（含连接符 ·），UTF-16 码元序即码位序
+  candidates.sort((a, b) => (a.term < b.term ? -1 : a.term > b.term ? 1 : 0));
+  return candidates;
+}
+export function extractTermCandidates(chunks) {
+  return { candidates: collectCandidates(scanChunks(chunks)) };
+}
 // 候选件（S4 冻结格式）：列出全部候选（不限频次）；首现 chunk 两位补零。
 // 终检（TC-A-05）拿落盘件与本函数的重渲染结果做字节比较——本函数是唯一渲染口径。
 export function renderCandidates(candidates, { originalSha, chunkCount } = {}) {
@@ -407,18 +530,20 @@ const hasAsciiLetter = (s) => /[A-Za-z]/.test(s);
 // 落位判定（S6；纯函数）。candidates 是 extractTermCandidates 的结果（或任一 [{ term, count, firstNn, kind }]），
 // glossary 是 parseGlossary 的结果，registry 是 loadRegistry 的结果或 null（无 keep-list 文件 → 按空表）。
 // 只考察 count ≥ minFreq 的候选：examined = 这些候选的个数，resolved = 其中落位的个数。
-// 落位规则（逐条按 S6，**不做子串包含，两个方向都不做**——子串包含会造成假落位，让关卡形同虚设）：
+// 落位规则（逐条按 S6；**不做无条件的子串包含**——那会造成假落位，让关卡形同虚设）：
 //   ① glossary：存在条目 g 使 enVariants(g.en) 含 term.toLowerCase()——单向：条目 agent 接得住候选 Agents，
 //      条目 Agents 接不住候选 agent（是否对称由标定 TC-A-04 量，不在此"顺手对称化"）；
 //   ② keep-list 三列表：有与 term 大小写不敏感相等的条目（整串相等，不 trim、不做单复数归一）；
 //   ③ ignored：term 大小写不敏感相等且 reason.trim() 非空（非字符串 reason 视同空）；
 //   ④ scoped：term 是 scoped 的键（原样查找，同 checkKeepList 的 scoped[t]）但不在三列表 → 落位并出 WARN——
 //      死键是登记表自身的事实，候选已由 glossary / ignored 落位时 WARN 照出；
-//   ⑤ 只有理由为空的 ignored 条目 → why = "ignored 理由为空"；其余 → why = "未落位"。
+//   ⑥ 语境内的词级包含（TC-A-11）：term 在 options.contained 里——它的每一处出现都落在某条已登记多词条目的一处
+//      出现之内。出现覆盖由 judgeCoverage 从原文算好传进来（本函数不读盘）；contained 缺省为空集。
+//   ⑤ 都不是 → unresolved：只有理由为空的 ignored 条目 → why = "ignored 理由为空"；其余 → why = "未落位"。
 // warns 是字符串数组，每条自带前缀词。考察范围：scoped 死条目、登记冲突只看入关候选；ignored 非候选看
 // 任何频次的候选；多源一译与候选无关。顺序确定：逐候选（码位序）的 scoped 死条目、登记冲突 →
 // ignored 非候选（登记表顺序）→ 多源一译（术语表顺序）。
-export function resolveCoverage(candidates, glossary, registry, { minFreq = 3 } = {}) {
+export function resolveCoverage(candidates, glossary, registry, { minFreq = 3, contained = null } = {}) {
   const cands = Array.isArray(candidates) ? candidates : [];
   const reg = registry ?? {};
   const listKeys = new Set(
@@ -432,6 +557,7 @@ export function resolveCoverage(candidates, glossary, registry, { minFreq = 3 } 
     .filter((g) => g != null && typeof g.en === "string")
     .map((g) => ({ g, variants: enVariants(g.en) }));
   const candKeys = new Set(cands.map((c) => lower(c?.term)));
+  const covered = contained instanceof Set ? contained : new Set(contained ?? []);
 
   const unresolved = [];
   const warns = [];
@@ -447,7 +573,7 @@ export function resolveCoverage(candidates, glossary, registry, { minFreq = 3 } 
     const igHits = ignored.filter((e) => e.term.toLowerCase() === tl);
     const scopedDead = Object.hasOwn(scoped, term) && !inLists;
     // "存在"一条理由非空的 ignored 即落位；"只有"空理由条目才算「ignored 理由为空」
-    if (gHits.length || inLists || igHits.some((e) => e.reason.trim() !== "") || scopedDead) {
+    if (gHits.length || inLists || igHits.some((e) => e.reason.trim() !== "") || scopedDead || covered.has(term)) {
       resolved++;
     } else {
       unresolved.push({ term, count: c.count, firstNn: c.firstNn, kind: c.kind, why: igHits.length ? "ignored 理由为空" : "未落位" });
@@ -479,6 +605,77 @@ export function resolveCoverage(candidates, glossary, registry, { minFreq = 3 } 
   return { unresolved, warns, examined, resolved };
 }
 
+// ---------- 语境内的词级包含（TC-A-11） ----------
+//
+// 为什么：跨度语法吸收不了名字里的小写词与连接词（SK hynix、Center for AI Safety、League of Legends）、所有格与括注
+// （Liars' Bench、Adam's Law、Pair(s)）、带冒号的阶段名（Stage 3: Build）、以句首功能词起头的刊名（The Economist）——
+// 这些名字里的名字词元仍是单词候选，整串相等接不住。候选的每一处出现都落在某条已登记多词条目的一处出现之内时，
+// 它并没有被单独使用，译法随那条条目走，算落位。
+// 为什么必须是"每一处"：无条件的词级包含会把真缺口藏起来——State-of-AI 里 Google 单独用了 19 次、只登记了
+// Google DeepMind，单独使用就是缺口，不能算落位。
+// 已登记条目的出现怎么认：条目原文按空白拆成段、段间允许同一行内的任意空白（不跨行——跨行会把两个挨着的词拼成一条
+// 假条目）、大小写不敏感（与整串相等同一口径：登记 Air Street Capital 也接得住全大写的 AIR STREET CAPITAL）、
+// 两端以字母数字为界、后面不紧跟 ".数字"（Opus 5 不算出现在 Opus 5.5 里）。只有含 ≥2 个字母数字段的条目才可能
+// 包住别的词，单词条目不参与。
+
+// 条目 → 匹配它全部出现的正则；只有一个字母数字段的条目返回 null
+function entryPattern(entry) {
+  const runs = String(entry ?? "").match(/[A-Za-z0-9]+/g) ?? [];
+  if (runs.length < 2) return null;
+  return `(?<![A-Za-z0-9])(?:${String(entry).trim().split(/\s+/).map(escRe).join("[^\\S\\n]+")})(?![A-Za-z0-9]|\\.[0-9])`;
+}
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// 区间覆盖索引：starts 升序，maxEnd[i] = 前 i + 1 个区间里最大的右端点。
+// covers(s, e) ⟺ 存在单个区间 [a, b) 使 a ≤ s 且 e ≤ b——必须是同一条目的一处出现包住整条候选，相邻两条拼起来不算。
+function coverIndex(intervals) {
+  intervals.sort((x, y) => x[0] - y[0]);
+  const starts = intervals.map((x) => x[0]);
+  const maxEnd = [];
+  let cur = -1;
+  for (const [, e] of intervals) { cur = Math.max(cur, e); maxEnd.push(cur); }
+  return {
+    covers(s, e) {
+      let lo = 0;
+      let hi = starts.length; // 二分：最后一个 start ≤ s 的下标 + 1
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (starts[mid] <= s) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo > 0 && maxEnd[lo - 1] >= e;
+    },
+  };
+}
+
+// 算出"每一处出现都被已登记多词条目包住"的候选：Set<term>。纯函数。
+// scan 是 scanChunks 的结果（候选与出现位置同源）；countAtLeast 以下的候选不参与（调用方只考察达门槛的）。
+// 每条条目各自扫一遍：条目之间会嵌套（SWE-bench 与 SWE-bench Lite、Terminal-Bench 与 Terminal-Bench 2.0），
+// 并成一条交替正则时同一位置只有先试到的那条算数，长条目的出现会丢。实测不慢：State-of-AI 的 653 条专名 × 13 个 chunk
+// 约 160 毫秒。
+function containedTerms(scan, glossary, registry, countAtLeast = 1) {
+  const add = (entry) => {
+    const p = entryPattern(entry);
+    if (p) patterns.push(new RegExp(p, "gi"));
+  };
+  const patterns = [];
+  for (const g of Array.isArray(glossary) ? glossary : []) if (g != null) add(g.en);
+  const reg = registry ?? {};
+  for (const k of ["keep", "properNouns", "abbreviations"]) for (const e of Array.isArray(reg[k]) ? reg[k] : []) add(e);
+  const out = new Set();
+  if (!patterns.length) return out;
+  const covers = scan.viewTexts().map((text) => {
+    const iv = [];
+    for (const re of patterns) for (const m of text.matchAll(re)) iv.push([m.index, m.index + m[0].length]);
+    return coverIndex(iv);
+  });
+  for (const [term, list] of scan.occ) {
+    if (list.length < countAtLeast) continue;
+    if (list.every((o) => covers[o.ci].covers(o.s, o.e))) out.add(term);
+  }
+  return out;
+}
+
 // 落盘候选件与重推导不一致时的提示（S8 文案逐字）
 const CANDIDATES_STALE_WARN = "候选件与重推导不一致——判以重推导为准，建议重跑 termbase.mjs --verb candidates";
 
@@ -488,9 +685,11 @@ const CANDIDATES_STALE_WARN = "候选件与重推导不一致——判以重推�
 //   glossary：parseGlossary 的结果（缺术语表 → null / []）；registry：loadRegistry 的结果或 null
 //   candidatesOnDisk：落盘候选件全文；null（文件不存在）→ 不比对。非 null 时须同时给 originalSha 与
 //   chunkCount（candidates 动词写盘时的同参数）——不一致只追加一条 warns，不影响判定。
+// 候选与出现位置出自同一次扫描：语境内包含（containedTerms）用的是候选 count 的同一份出现，判据才对得上。
 export function judgeCoverage(chunks, glossary, registry, { minFreq = 3, candidatesOnDisk = null, originalSha, chunkCount } = {}) {
-  const { candidates } = extractTermCandidates(Array.isArray(chunks) ? chunks : []);
-  const r = resolveCoverage(candidates, glossary, registry, { minFreq });
+  const scan = scanChunks(Array.isArray(chunks) ? chunks : []);
+  const candidates = collectCandidates(scan);
+  const r = resolveCoverage(candidates, glossary, registry, { minFreq, contained: containedTerms(scan, glossary, registry, minFreq) });
   if (candidatesOnDisk != null && candidatesOnDisk !== renderCandidates(candidates, { originalSha, chunkCount })) {
     r.warns.push(CANDIDATES_STALE_WARN);
   }
@@ -604,10 +803,12 @@ const __help = `termbase.mjs — 术语一致性地基模块 + 候选件生成 +
   node termbase.mjs <workdir> --verb coverage [--min-freq N] [--json]
 
 动词:
-  candidates   从 chunks/ 原文抽术语候选（camel / caps / medial 三类，停用表过滤），计频次与首现 chunk，
+  candidates   从 chunks/ 原文抽术语候选（名字跨度：camel / caps / medial 三类形状的词元并成跨度，可以多词；
+               停用表与小写佐证过滤），计频次与首现 chunk，
                写 termbase/candidates-<title>.md（幂等重生成：同输入字节相同、无时间戳）。
   coverage     覆盖关卡（只读，不写任何文件）：频次 ≥ N（缺省 3）的候选逐个判落位——glossary 行 /
-               keep-list 三列表 / 带理由的 ignored / scoped；没落位的逐条列出，补登记后重跑。
+               keep-list 三列表 / 带理由的 ignored / scoped / 语境内的词级包含（每一处出现都在某条已登记
+               多词条目的一处出现之内）；没落位的逐条列出，补登记后重跑。
                零信任：候选一律从 chunks/ 原文重推导，不拿落盘候选件下结论（它与重推导不一致只提示）。
   两个动词都目录自读：original-<title>.md 定 title；chunks/ 下 chunk-<NN[X]>-<slug>.md 按 NN 排序；
   coverage 另读 glossary-<title>.md 与 keep-list-<title>.json（缺失按空表）。

@@ -1,7 +1,8 @@
 // termbase.test.mjs — termbase.mjs 地基模块 + 术语候选提取 + 覆盖判定（术语一致性批 A；TC-A-01 / TC-A-02 / TC-A-03）
 //
 // 覆盖：
-//   - TA1：parseGlossary 表头结构化识别（S2）——四种表头夹具，解析结果不含表头行、数据行逐条正确
+//   - TA1：parseGlossary 表头结构化识别（S2）——四种表头夹具，解析结果不含表头行、数据行逐条正确；
+//     无分隔行分支的表头整格判定（裁定 #9：Terminal 这类首行条目不丢）
 //   - parseGlossary 现行为保留：[KEEP] 跳过 / `/` 拆主译名与别名 / 空列跳过 / 无分隔行分支 / null·空串 → []
 //   - parseGlossary 数据行迁移前后逐条不变（期望值取自迁移前 handoff.mjs 实现，删旧实现之前钉住）
 //   - enVariants / surfaceVariants / annoKey：单复数与括注归一键（S9、S10）
@@ -11,12 +12,15 @@
 //   - sha12 / writeAtomic：内容锚、先写 .tmp 再 rename、无残留、覆盖旧件、失败不吞错
 //   - TA2：候选提取（S3 / S4 / S7 的 candidates 部分）——固定夹具逐字节、确定性、视图剥离与 medial 位置规则
 //     （TA2-3 初稿跳过字符仍跳；TA2-12 终稿白名单：字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符 / 提及符）、
-//     停用表（TA2-4 终稿全文）、词尾不含拉丁扩展字母（TA2-13）、D13 标题行计入频次 + 超限原子块文件名、
-//     CLI（退出码 0/1/2/4、--json 形态、源锚与 status.mjs 同值）
+//     停用表（TA2-4 终稿全文 258 条）、词尾不含拉丁扩展字母（TA2-13）、D13 标题行计入频次 + 超限原子块文件名、
+//     CLI（退出码 0/1/2/4、--json 形态、源锚与 status.mjs 同值）；
+//     名字跨度（TC-A-11）：TA2-14 多词成候选、TA2-15 连字符与版本号、TA2-16 跨度边界、TA2-17 不以句首功能词起头、
+//     TA2-18 位置规则看起点、TA2-19 停用表对多词跨度、TA2-20 小写佐证、TA2-21 D13 与多词跨度
 //   - loadRegistry（S5）：前四键与 loadKeepList 逐键相同、ignored 过滤、失败文案逐字相同
 //   - TA3：覆盖关卡（S7 的 coverage 部分）——退出码 0 / 1 / 2 / 4、--json 形态、只读性、无 keep-list 按空表
 //   - TA4：落位判定（S6）——整串相等不做子串包含、单向单复数、ignored 理由非空、四类 WARN 及其边界、
-//     落盘候选件被篡改判定不变
+//     落盘候选件被篡改判定不变；语境内的词级包含（TC-A-11）：TA4-8 正例、TA4-9 每一处都要被包住、
+//     TA4-10 条目出现的认法、TA4-11 contained 参数、TA4-12 嵌套条目、TA4-13 CLI
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -63,9 +67,9 @@ const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", 
 // ---------- TA2 CLI 夹具（系统临时目录，仓库内不留产物） ----------
 
 // 迷你工作目录：original 定 title；三个 chunk，其中 chunk 2 用超限原子块文件名 chunk-02X-big.md
-const CH1 = "## Mark Zuckerberg speaks with Chan\n"; // 只有标题行
+const CH1 = "## Zuckerberg speaks with Chan\n"; // 只有标题行（标题里 Zuckerberg 独占成词；TC-A-11 起标题里的 Mark Zuckerberg 会并成跨度，单词名就不计了）
 const CH2 = "Zuckerberg said so. Later, Zuckerberg repeated it, and Sandberg agreed.\n"; // Zuckerberg 正文 2 次（行首那次算出现）
-const CH3 = "### Sheryl Sandberg replies\n\nNothing else here.\n"; // Sandberg 在标题行 1 次
+const CH3 = "### Sandberg replies\n\nNothing else here.\n"; // Sandberg 在标题行 1 次
 const CHUNKS = () => [{ nn: 1, text: CH1 }, { nn: 2, text: CH2 }, { nn: 3, text: CH3 }];
 const mkWorkdir = (title) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ta2-"));
@@ -139,6 +143,24 @@ test("parseGlossary：无分隔行——第一表格行首列表头字样（engl
   assert.deepEqual(parseGlossary("| agent | 智能体 |\n| pipeline | 管线 |\n"), [
     { en: "agent", zh: "智能体", aliases: [] },
     { en: "pipeline", zh: "管线", aliases: [] },
+  ]);
+});
+
+test("TA1 表头收紧（执行计划 §1.4 #9）：无分隔行时首列整格判定——首列由 english / term / 英文 / 术语构成（大小写不敏感、可组合）才是表头；Terminal、Determinantal 这类含表头字样的首行条目不丢；带分隔行的表不受影响", () => {
+  const ROW = { en: "agent", zh: "智能体", aliases: [] };
+  // 正例：整格是表头词（或其组合）→ 跳过
+  for (const h of ["English", "english", "English Term", "ENGLISH  TERM", "英文", "术语", "英文术语", "英文 术语", "英文 term"]) {
+    assert.deepEqual(parseGlossary(`| ${h} | 译名 |\n| agent | 智能体 |\n`), [ROW], `表头「${h}」`);
+  }
+  // 反例：含表头字样但不是整格 → 是数据行，一行不丢（收紧前被未锚定的 /english|term|英文|术语/i 当表头丢掉）
+  for (const en of ["Terminal", "Determinantal", "Terms", "subterm", "terminology", "Englishman", "英文术语表"]) {
+    assert.deepEqual(parseGlossary(`| ${en} | 译名 |\n| agent | 智能体 |\n`), [{ en, zh: "译名", aliases: [] }, ROW], `首行条目「${en}」`);
+  }
+  // 表头判定只看第一条表格行；带分隔行的表照旧按结构识别（分隔行之上的全跳，之下的照收）
+  assert.deepEqual(parseGlossary("| English | 译名 |\n| Terminal | 终端 |\n"), [{ en: "Terminal", zh: "终端", aliases: [] }]);
+  assert.deepEqual(parseGlossary("| 英文术语 | 译名 |\n|---|---|\n| Term | 术语 |\n| Terminal | 终端 |\n"), [
+    { en: "Term", zh: "术语", aliases: [] },
+    { en: "Terminal", zh: "终端", aliases: [] },
   ]);
 });
 
@@ -507,7 +529,9 @@ test("writeAtomic：先写 .tmp 再 rename——内容落盘、无 .tmp 残留�
 // 钉死字符串先按 S3 规则手算、再拿程序输出对照，两边一致才钉（不是程序出什么就钉什么）。
 
 // 单 chunk 夹具的逐行手算（行号 = 数组下标 + 1）：
-//   L1  标题行：不产生候选（Raises / Funding 不入）；CoreWeave 已在正文入候选，此处计 1 次（D13）
+//   L1  标题行：不产生候选（raises / funding 小写，不是词元）；CoreWeave 已在正文入候选，此处计 1 次（D13）。
+//       （TC-A-11 起标题若写成 Title Case「CoreWeave Raises Funding」，三个词元会并成一条只在标题里出现的跨度，
+//        CoreWeave 的这次就归那条跨度、不再计入单词名——标题里的多词跨度见 TA2-21）
 //   L3  CoreWeave（camel）；Nvidia（medial，左端 h）；US 是 caps 形状但被停用表拦（TC-A-04：通用地区缩写）；
 //       July、English 是 medial 形状但被停用表拦；OK、AI 是 caps 形状但被停用表拦；The 在句首（左端 .）不入
 //   L4  URL https://example.com/OpenRouter 与裸域名 MetaPlatform.com 整段剥掉（OpenRouter / MetaPlatform 不入）；
@@ -519,7 +543,7 @@ test("writeAtomic：先写 .tmp 再 rename——内容落盘、无 .tmp 残留�
 //   → CoreWeave 4（正文 3 + 标题 1）、GPU 1、Nvidia 2、OpenAI 1；码位序 CoreWeave < GPU < Nvidia < OpenAI
 //   （TC-A-04 之前另有两行 EU 1、US 1：初稿停用表没收地区缩写，标定后入表——改的就是这两行与候选计数）
 const FIX1 = [
-  "# CoreWeave Raises Funding",
+  "# CoreWeave raises funding",
   "",
   "CoreWeave raised a round with Nvidia in July 2026. The deal was OK for US investors and AI firms, in English.",
   "See https://example.com/OpenRouter and `SaaS` for details; visit MetaPlatform.com today.",
@@ -555,7 +579,7 @@ test("TA2-1 固定夹具（围栏 / 行内代码 / URL / 裸域名 / HTML 标签
   const out = renderCandidates(extractTermCandidates([{ nn: 1, text: FIX1 }]).candidates, { originalSha: "abcdef012345", chunkCount: 1 });
   assert.ok(FIX1_EXPECTED.length > 0 && out.length > 0, "钉死字符串与输出都非空");
   assert.equal(out, FIX1_EXPECTED);
-  assert.deepEqual(candidateView(FIX1).headings, ["# CoreWeave Raises Funding"], "标题行被分离出正文视图");
+  assert.deepEqual(candidateView(FIX1).headings, ["# CoreWeave raises funding"], "标题行被分离出正文视图");
 });
 
 test("TA2-2 确定性：同输入连跑两次字节相同；产物不含时间戳", () => {
@@ -574,11 +598,12 @@ const probe = (text) => extractTermCandidates([{ nn: 1, text }]).candidates.map(
 
 test("TA2-3 视图剥离与位置规则：围栏内 / 行内代码内 / URL 内的词不入候选；只在标题行里出现的词不入；行首、句首、列表标记后、表格单元首的词不入 medial", () => {
   // 四类剥离 + 标题行：只有正文里的 Anchor（medial）、IOU / NATO（caps，不在停用表）、CamelCase（camel）入
+  //（IOU、NATO、CamelCase 之间用小写词隔开：相邻的大写词元会并成一条跨度，见 TA2-14）
   //（TC-A-04 之前这里用的是 EU / US：地区缩写标定后入停用表，正例换成不在表里的缩写）
   const FIX3 = [
     "# HeadingOnly CamelHeading HTS",
     "",
-    "Text with Anchor and IOU NATO CamelCase here.",
+    "Text with Anchor and IOU, plus NATO in CamelCase here.",
     "",
     "```",
     "FencedOnly FencedCamel FTS",
@@ -600,9 +625,10 @@ test("TA2-3 视图剥离与位置规则：围栏内 / 行内代码内 / URL 内�
     renderCandidates([], { originalSha: "000000000000", chunkCount: 1 }),
     "# 机器生成（termbase.mjs）——勿手改；重跑覆盖\n# 源锚：原文 sha 000000000000｜chunk 1 个｜候选 0 个\n| 候选 | 频次 | 首现 chunk | 类别 |\n|---|---|---|---|\n"
   );
-  // medial 位置规则：左端字符（S3 集合逐字）→ 跳过
+  // medial 位置规则：左端字符（S3 集合逐字）→ 跳过。垫词用小写的 see——大写的 Pre 自己是名字词元（TC-A-11），
+  // 放在这里会把"Zeta 的左端字符"与"Pre 所在跨度的起点"混在一起
   for (const ch of [".", "!", "?", "…", ":", ";", "(", "[", "\"", "“", "‘", "'", "*", "|", ">", "/", "-", "—", "–"]) {
-    assert.deepEqual(probe(`Pre ${ch} Zeta tail.`), [], `左端字符 ${JSON.stringify(ch)} → 不入 medial`);
+    assert.deepEqual(probe(`see ${ch} Zeta tail.`), [], `左端字符 ${JSON.stringify(ch)} → 不入 medial`);
   }
   assert.deepEqual(probe("Zeta starts the line."), [], "行首");
   assert.deepEqual(probe("  Zeta indented."), [], "缩进行首（左去空白为空）");
@@ -611,8 +637,10 @@ test("TA2-3 视图剥离与位置规则：围栏内 / 行内代码内 / URL 内�
   assert.deepEqual(probe("1. Zeta item"), [], "有序列表标记后的首词");
   assert.deepEqual(probe("| Zeta | two |"), [], "表格单元首词");
   assert.deepEqual(probe("> Zeta quoted"), [], "引用首词");
-  // 对照：句中入（逗号、右单引号不在跳过集合）
-  assert.deepEqual(probe("Pre Zeta tail."), ["Zeta"]);
+  // 对照：句中入（逗号、右单引号不在跳过集合）。垫词用小写的 see：TC-A-11 起大写的 Pre 是名字词元，
+  // "Pre Zeta tail." 并成跨度 Pre Zeta、起点在行首 → 不产候选（见 TA2-18）；Pre, / Pre’ 里的 Pre 不与 Zeta 相邻，
+  // Zeta 的左端是 , / ’ → 入
+  assert.deepEqual(probe("see Zeta tail."), ["Zeta"]);
   assert.deepEqual(probe("Pre, Zeta tail."), ["Zeta"]);
   assert.deepEqual(probe("Pre’ Zeta tail."), ["Zeta"]);
   // 位置规则只管 medial：camel / caps 在行首、列表标记后、单元首照样入
@@ -621,7 +649,7 @@ test("TA2-3 视图剥离与位置规则：围栏内 / 行内代码内 / URL 内�
   assert.deepEqual(probe("| CoreWeave | NATO |"), ["CoreWeave", "NATO"]);
 });
 
-// 停用表终稿全文（TC-A-04 标定后；与 scripts/termbase.mjs 的 STOP 逐字一致——改表须同改此处，让改表成为一次有意识的改动）
+// 停用表终稿全文（TC-A-04 标定后定、TC-A-11 补两条多词地名；与 scripts/termbase.mjs 的 STOP 逐字一致——改表须同改此处，让改表成为一次有意识的改动）
 const STOP_FINAL = [
   "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
   "Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec",
@@ -633,6 +661,7 @@ const STOP_FINAL = [
   "AI", "OK",
   "Australia", "Bahrain", "Beijing", "Brussels", "Canberra", "Finland", "Gulf", "Iran", "London", "Memphis", "Mexican",
   "Pennsylvania", "San", "Saudi", "Singapore", "Virginia", "Western", "York",
+  "United Kingdom", "European Union",
   "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
   "US", "UK", "EU", "ML", "FY", "YoY", "GB", "TB", "CNY",
   "THE", "OF", "AND", "IN", "ON", "TO", "FOR", "BY", "OR", "IS", "NOT", "BUT", "IF", "ARE", "WAS",
@@ -658,24 +687,31 @@ test("TA2-4 停用表：GPU、NATO 入 caps（不在表里）；US、EU、The、
   // 每个停用词各占一行、放在句中位置（左端是数字，位置规则放行；全是 medial 或 caps 形状，不被拦就必入候选）→ 一个都不入
   const text = STOP_FINAL.map((w, i) => `w${i} ${w} t${i}`).join("\n");
   assert.deepEqual(extractTermCandidates([{ nn: 1, text }]).candidates, []);
-  // 停用表按原样匹配（大小写敏感、整词）；May 作姓氏时由评审者人工补登，不改表
-  assert.deepEqual(probe("with May Smith."), ["Smith"]);
+  // 停用表按原样匹配（大小写敏感、整词）；May 单独成词时被拦。以停用词起头的多词跨度不丢（TC-A-11：
+  // AI Safety Institute 这类真名字不能被静默丢掉）——May Smith 整串成候选，评审者照常落位
+  assert.deepEqual(probe("with May Smith."), ["May Smith"]);
   assert.deepEqual(probe("with Usa and Parts today."), ["Parts", "Usa"]);
 });
 
-test("TA2-12 位置规则终稿（白名单）：左端是字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符（& + ·）/ 提及符才入 medial；下划线强调标记、项目符号与对勾等字形、百分号、全角冒号、右花括号与其他符号 → 不入；专名跟在大写词后面照样入", () => {
+test("TA2-12 位置规则终稿（白名单）：左端是字母 / 数字 / 逗号 / 右括号右引号 / 列表连接符（& + ·）/ 提及符才入 medial；下划线强调标记、项目符号与对勾等字形、百分号、全角冒号、右花括号与其他符号 → 不入；专名跟在大写词后面并进跨度", () => {
   // 不入：标定里只出现在噪声前面的左端字符（下划线粗斜体标记 __Prerequisites__、● Companies、✓ Correct、
   // 65% 78% Need、**原文**：The、复制按钮的 }），以及其他未列出的符号
   for (const ch of ["_", "●", "✓", "•", "▶", "❚", "%", "}", "：", "σ", "=", "~", "^"]) {
-    assert.deepEqual(probe(`Pre ${ch} Zeta tail.`), [], `左端字符 ${JSON.stringify(ch)} → 不入 medial`);
+    assert.deepEqual(probe(`see ${ch} Zeta tail.`), [], `左端字符 ${JSON.stringify(ch)} → 不入 medial`);
   }
   assert.deepEqual(probe("__Zeta label__"), [], "下划线强调标记的行首词");
   assert.deepEqual(probe("w0 __Zeta__ t0"), [], "数字后的下划线标记仍不入（看的是紧邻的左端字符）");
-  // 入：字母（含大写——Nathan Benaich、A Slack thread）、数字（2025 Trump signs、99-1 Senate vote 这类年份与比分之后）、
-  // 逗号（In July, Anthropic shipped）、右括号与右引号、列表连接符、提及符
-  for (const left of ["Pre", "Nathan", "A", "2025", "99-1", "Pre,", "(see chart)", "rates)", "[1]", "said”", "Pre’", "Hellman &", "a +", "2026 ·", "Pre @", "Pre #"]) {
+  // 入：字母（含大写——A Slack thread）、数字（2025 Trump signs、99-1 Senate vote 这类年份与比分之后）、
+  // 逗号（In July, Anthropic shipped）、右括号与右引号、列表连接符、提及符。
+  // 垫词：小写的 see 是纯左端；A 不是任何形状的词元；Pre, / Pre’ / Pre @ / Pre # 里的 Pre 是行首的名字词元
+  // （自己不产候选），与 Zeta 之间隔着标点、不并跨度——Zeta 的左端分别是 , / ’ / @ / #
+  for (const left of ["see", "A", "2025", "99-1", "Pre,", "(see chart)", "rates)", "[1]", "said”", "Pre’", "a +", "2026 ·", "Pre @", "Pre #"]) {
     assert.deepEqual(probe(`${left} Zeta tail.`), ["Zeta"], `左端 ${JSON.stringify(left)} → 入 medial`);
   }
+  // 左端是名字词元（Nathan Benaich、Hellman & Friedman）：白名单照旧放行，但 Zeta 不再单独成候选，并进跨度（TC-A-11）；
+  // 跨度的起点是 Nathan / Hellman，所以前置小写的 see 让它过位置规则
+  assert.deepEqual(probe("see Nathan Zeta tail."), ["Nathan Zeta"]);
+  assert.deepEqual(probe("see Hellman & Zeta tail."), ["Hellman & Zeta"]);
   // 对照：camel / caps 不受位置规则约束，标记之后照样入
   assert.deepEqual(probe("● CoreWeave item"), ["CoreWeave"]);
   assert.deepEqual(probe("✓ EUX here"), ["EUX"]);
@@ -691,7 +727,143 @@ test("TA2-13 词尾边界含拉丁扩展字母：Erdős 不截成 Erd、Kanté �
   assert.deepEqual(probe("with Zeta—ok"), ["Zeta"]);
   assert.deepEqual(probe("with Zeta→ok"), ["Zeta"]);
   assert.deepEqual(probe("naïve Zeta tail"), ["Zeta"], "左端不是拉丁字母边界所在（看右端），naïve 的 ï 不影响");
-  assert.deepEqual(probe("with Zeta-ness"), [], "连字符后接字母仍不算句中词（初稿规则不变）");
+  // 连字符后接小写：尾段不吸收，首段照常成候选（Agent-based → Agent；TC-A-11 订正了初稿的 `(?![A-Za-z-])`）
+  assert.deepEqual(probe("with Zeta-ness"), ["Zeta"]);
+});
+
+// ---------- TA2-14 … TA2-21：名字跨度（TC-A-11 的三个机制在抽取侧；规则冻结在标定终稿） ----------
+//
+// 手算口径（与 scripts/termbase.mjs 的 lineSpans / collectCandidates 一致）：逐行找名字词元（camel / caps / medial
+// 三种形状，可带连字符尾段），相邻（恰一个空格，或两侧各一个空格的 & + ·）的名字词元、隔一个空格的数字词元并成
+// 跨度；跨度不以句首功能词起头（起头的剥掉）；medial 起头的跨度看起点的位置规则；停用表按"名字词元全部命中或
+// 整串命中"丢；至少一处正文出现过了位置规则才成候选；候选里的字母词（全大写除外）都在语料里以小写整词出现 → 淘汰。
+// 成候选 = 过位置规则的正文出现 ≥ 1；标题行、行首、句首的出现只计频次。
+
+test("TA2-14 名字跨度：相邻的名字词元并成一个候选，整串是 term——两个词（Claude Code）、连接符 & / + / ·（Hellman & Friedman、TCS + Infosys、Nathan · Benaich）；kind 取首个词元的形状；碎片不再是候选；候选件照列整串", () => {
+  // 行首的 Anthropic 不过位置规则 → 不入；and / plus 是小写 → 两侧的名字不并
+  const text = "Anthropic ships Claude Code today with Nathan Benaich and Hellman & Friedman plus TCS + Infosys, Nathan · Benaich wrote.\n";
+  const { candidates } = extractTermCandidates([{ nn: 1, text }]);
+  assert.deepEqual(candidates, [
+    { term: "Claude Code", count: 1, firstNn: 1, kind: "medial" },
+    { term: "Hellman & Friedman", count: 1, firstNn: 1, kind: "medial" },
+    { term: "Nathan Benaich", count: 1, firstNn: 1, kind: "medial" },
+    { term: "Nathan · Benaich", count: 1, firstNn: 1, kind: "medial" }, // 码位序：B（U+0042）在 ·（U+00B7）前
+    { term: "TCS + Infosys", count: 1, firstNn: 1, kind: "caps" },
+  ]);
+  // 一个词元的出现只属于它所在的那一个跨度：Code、Benaich、Friedman、Infosys、TCS 都不单独成候选
+  assert.ok(!candidates.some((c) => ["Claude", "Code", "Nathan", "Benaich", "Hellman", "Friedman", "TCS", "Infosys", "Anthropic"].includes(c.term)));
+  // 同一个跨度串跨 chunk 合计频次；首现 chunk 取最早
+  const two = extractTermCandidates([{ nn: 2, text: "see Claude Code again.\n" }, { nn: 1, text: "with Claude Code today.\n" }]).candidates;
+  assert.deepEqual(two, [{ term: "Claude Code", count: 2, firstNn: 1, kind: "medial" }]);
+  assert.ok(renderCandidates(candidates, { originalSha: "000000000000", chunkCount: 1 }).includes("| Hellman & Friedman | 1 | 01 | medial |"), "候选件（S4）照列整串，格式不变");
+});
+
+test("TA2-15 连字符与版本号：名字词元带走连字符尾段与版本号，不被切开——GPT-5.5、APEX-Agents、V-JEPA 2.1、ARC-AGI-2、Gemma-3-12B、TTT-Discover 各是一个 term；别的词的尾段不是词元（Qwen3-GPT 里没有 GPT）；连字符后是小写则尾段不吸收、小写字母后的连字符不拦", () => {
+  const { candidates } = extractTermCandidates([{ nn: 1, text: "with GPT-5.5 and APEX-Agents; see V-JEPA 2.1, ARC-AGI-2, Evo 1, Opus 4.5 and Gemma 3 270M today.\n" }]);
+  assert.deepEqual(candidates, [
+    { term: "APEX-Agents", count: 1, firstNn: 1, kind: "caps" }, // caps + 连字符尾段 -Agents
+    { term: "ARC-AGI-2", count: 1, firstNn: 1, kind: "caps" }, // 多段尾段 -AGI-2
+    { term: "Evo 1", count: 1, firstNn: 1, kind: "medial" }, // 名字词元 + 数字词元
+    { term: "GPT-5.5", count: 1, firstNn: 1, kind: "caps" }, // 尾段 -5 带版本号 .5
+    { term: "Gemma 3 270M", count: 1, firstNn: 1, kind: "medial" }, // 数字词元作夹层与结尾（270M 是数字词元）
+    { term: "Opus 4.5", count: 1, firstNn: 1, kind: "medial" },
+    { term: "V-JEPA 2.1", count: 1, firstNn: 1, kind: "caps" }, // 单个大写字母 + 连字符的前缀
+  ]);
+  assert.deepEqual(probe("with TTT-Discover and Gemma-3-12B today."), ["Gemma-3-12B", "TTT-Discover"]);
+  // 词元不得起于字母 / 数字之后，也不得起于大写字母或数字后的连字符之后：Qwen 是 medial（后面跟的是数字），
+  // GPT（3- 之后）与 A17B（B- 之后）是别的词的尾段 → 只有 Qwen，频次 2
+  assert.deepEqual(extractTermCandidates([{ nn: 1, text: "with Qwen3-GPT and Qwen3.5-397B-A17B today.\n" }]).candidates, [
+    { term: "Qwen", count: 2, firstNn: 1, kind: "medial" },
+  ]);
+  // 连字符后是小写：尾段不吸收，只留首段；小写字母后的连字符不拦，名字仍是名字
+  assert.deepEqual(probe("with Agent-based, non-OpenAI and pre-ChatGPT today."), ["Agent", "ChatGPT", "OpenAI"]);
+});
+
+test("TA2-16 跨度的边界：小写连接词（of / for / and）不吸收；不跨行；词元之间只认一个空格——名字里的小写词把名字拆成几个单词候选（Center / AI Safety / League / Legends），留给语境内包含去落位（TA4-8）", () => {
+  assert.deepEqual(probe("with OpenAI and Anthropic today; the Center for AI Safety and League of Legends are names."), [
+    "AI Safety", // AI 在停用表、Safety 不在 → 整串不丢
+    "Anthropic",
+    "Center",
+    "League",
+    "Legends",
+    "OpenAI",
+  ]);
+  // 不跨行：第二行的 Code 在行首，不过位置规则
+  assert.deepEqual(probe("with Claude\nCode today."), ["Claude"]);
+  // 两个空格：不是相邻，各自成词（Code 的左端是字母 → 过位置规则）
+  assert.deepEqual(probe("with Claude  Code today."), ["Claude", "Code"]);
+});
+
+test("TA2-17 跨度不以句首功能词起头：起头的功能词从跨度上剥掉、从下一个名字词元起算（The QA → QA、THE QA → QA，比对大小写不敏感）；连续几个都剥（The New York Times → York Times）；只剩功能词时照旧受停用表管；The Economist 读成 Economist", () => {
+  // 第一处 QA 左端是 the；第二处 "The QA" 剥掉 The，起点 QA 的左端是 The（字母）→ 两处都过位置规则
+  assert.deepEqual(extractTermCandidates([{ nn: 1, text: "on the same QA dataset The QA dataset: x.\n" }]).candidates, [
+    { term: "QA", count: 2, firstNn: 1, kind: "caps" },
+  ]);
+  assert.deepEqual(probe("w0 THE QA dataset t0."), ["QA"]);
+  assert.deepEqual(probe("with The New York Times today."), ["York Times"]); // The、New 都是句首功能词
+  assert.deepEqual(probe("with This That today."), []); // 剥掉 This 后只剩 That（停用词）
+  assert.deepEqual(probe("w0 Yes t0."), []); // 单独成词的功能词只受停用表管
+  assert.deepEqual(probe("The Economist reported."), ["Economist"]); // 以 The 起头的刊名：读成 Economist，左端 The 是字母
+});
+
+test("TA2-18 位置规则作用于跨度的起点：medial 起头的多词跨度，起点在行首 / 句首 / 括号后 → 整条不产候选（后面词元的左端是字母也不算）；camel / caps 起头的跨度免检（列表标记后、项目符号后照样入）", () => {
+  assert.deepEqual(probe("Zeta Alpha beta."), []); // 行首
+  assert.deepEqual(probe("(Zeta Alpha) ok."), []); // 左端 (
+  assert.deepEqual(probe("Pre. Zeta Alpha ok."), []); // 句首：Zeta 的左端是 .（Pre 自己在行首，也不入）
+  assert.deepEqual(probe("see Zeta Alpha ok."), ["Zeta Alpha"]);
+  assert.deepEqual(probe("- GPT 4 is here."), ["GPT 4"]); // caps 起点免检
+  assert.deepEqual(probe("● CoreWeave Max here"), ["CoreWeave Max"]); // camel 起点免检
+});
+
+test("TA2-19 停用表对多词跨度：名字词元全部命中（August 2026、Stage 3、Part III、Figure 2）或整串命中（United Kingdom、European Union）才丢弃；以停用词起头的真名字不丢（AI Safety Institute、May Smith）；单词跨度看基形（Jan-Aug）", () => {
+  assert.deepEqual(
+    extractTermCandidates([
+      { nn: 1, text: "In August 2026 the Stage 3 of Part III and Figure 2 passed; the United Kingdom and European Union met; AI Safety Institute opened; with May Smith too.\n" },
+    ]).candidates,
+    [
+      { term: "AI Safety Institute", count: 1, firstNn: 1, kind: "caps" }, // AI 在停用表，Safety / Institute 不在
+      { term: "May Smith", count: 1, firstNn: 1, kind: "medial" }, // May 在停用表，Smith 不在
+    ]
+  );
+  assert.deepEqual(probe("w0 United Kingdom t0"), [], "整串命中 → 丢");
+  assert.deepEqual(probe("w0 European Union t0"), [], "整串命中 → 丢");
+  assert.deepEqual(probe("w0 Jan-Aug t0"), [], "单词跨度按基形（Jan）命中 → 丢");
+  assert.deepEqual(probe("w0 GPT 4 t0"), ["GPT 4"], "GPT 不在停用表：带数字的跨度照留");
+});
+
+test("TA2-20 小写佐证：候选里的字母词（全大写除外）都在同一语料的视图里以小写整词出现 → 不入候选（Model、Data Center、Build Tests）；有一个词不是普通词就保留（Google、Claude Code）；全大写缩写不参与（NAV 不因小写 nav 被淘汰）；只看剥过代码与 URL 的视图；跨 chunk 生效", () => {
+  // 淘汰：Model ← model；Data Center 两个词都有小写形；Build Tests 同理
+  assert.deepEqual(probe("with Model today. The model works."), []);
+  assert.deepEqual(probe("with Data Center today; our data center is near."), []);
+  assert.deepEqual(probe("w0 Build Tests t0; the build fails, tests pass."), []);
+  // 保留：Google 没有小写形；Claude Code 里 code 有小写形、claude 没有 → 整条仍是名字
+  assert.deepEqual(probe("with Google today."), ["Google"]);
+  assert.deepEqual(probe("with Claude Code today; write code carefully."), ["Claude Code"]);
+  // 全大写不参与：NAV 不会撞上小写 nav
+  assert.deepEqual(probe("with NAV today; the nav bar works."), ["NAV"]);
+  assert.deepEqual(probe("w0 PAGE t0"), ["PAGE"], "只剩全大写词的淘汰不了——已知的残留噪声");
+  // 只看剥过代码与 URL 的视图：google 只出现在 URL、裸域名、行内代码里 → 不算佐证
+  assert.deepEqual(probe("Visit https://example.com/google/path and `google` in code; with Google today."), ["Google"]);
+  assert.deepEqual(probe("with Google today; see google.com for details."), ["Google"]);
+  assert.deepEqual(probe("with Zeta today.\n```\nzeta\n```\n"), ["Zeta"], "围栏里的小写不算");
+  // 跨 chunk：小写形在另一个 chunk 里也算
+  assert.deepEqual(extractTermCandidates([{ nn: 1, text: "with Zeta today." }]).candidates, [{ term: "Zeta", count: 1, firstNn: 1, kind: "medial" }]);
+  assert.deepEqual(extractTermCandidates([{ nn: 1, text: "with Zeta today." }, { nn: 2, text: "the zeta function." }]).candidates, []);
+});
+
+test("TA2-21 D13 与多词跨度：标题行不产候选（只在标题里出现的多词跨度不入，camel 起头也一样）；已入候选的跨度在标题行里的出现计入 count 与 firstNn；一个词元的出现只属于它所在的那个跨度——标题里的 Mark Zuckerberg 不再给 Zuckerberg 计数", () => {
+  // 标题 1 处（chunk 1，只计频次）+ 正文 2 处（chunk 2）= 3，首现 chunk 1
+  assert.deepEqual(
+    extractTermCandidates([{ nn: 1, text: "## Claude Code ships\n" }, { nn: 2, text: "with Claude Code today and Claude Code tomorrow.\n" }]).candidates,
+    [{ term: "Claude Code", count: 3, firstNn: 1, kind: "medial" }]
+  );
+  // 只在标题里：整条跨度没有过位置规则的正文出现 → 不入；CoreWeave 的那次归这条跨度
+  assert.deepEqual(extractTermCandidates([{ nn: 1, text: "# CoreWeave Raises Funding\n\nnothing else here.\n" }]).candidates, []);
+  // 标题里的 Zuckerberg 属于跨度 Mark Zuckerberg：正文 2 处（行首那处只计频次）→ count 2、首现 chunk 2（不到门槛）
+  assert.deepEqual(
+    extractTermCandidates([{ nn: 1, text: "## Mark Zuckerberg speaks\n" }, { nn: 2, text: "Zuckerberg said so. Later, Zuckerberg repeated it.\n" }]).candidates,
+    [{ term: "Zuckerberg", count: 2, firstNn: 2, kind: "medial" }]
+  );
 });
 
 // 迷你工作目录：original 定 title；三个 chunk，其中 chunk 2 用超限原子块文件名 chunk-02X-big.md
@@ -699,7 +871,7 @@ test("TA2-13 词尾边界含拉丁扩展字母：Erdős 不截成 Erd、Kanté �
 
 test("TA2-5 D13：正文 2 次 + 标题 1 次的词 count 为 3、firstNn 取最早那处（标题所在的 chunk 1）；CLI 把 chunk-02X-big.md 当作 chunk 2 读入", () => {
   // Zuckerberg：正文 2（chunk 2）+ 标题 1（chunk 1）= 3，首现 chunk 1；Sandberg：正文 1（chunk 2）+ 标题 1（chunk 3）= 2，首现 chunk 2；
-  // Chan / Mark / Sheryl 只在标题行里 → 不入候选
+  // Chan 只在标题行里 → 不入候选
   const expected = [
     { term: "Sandberg", count: 2, firstNn: 2, kind: "medial" },
     { term: "Zuckerberg", count: 3, firstNn: 1, kind: "medial" },
@@ -1476,4 +1648,146 @@ test("TA4-7 四类 WARN 的边界（负对照）：译名含 ASCII 字母不出�
   assert.deepEqual(resolveCoverage([], [G("agent", "智能体"), G("agents", "智能体")], null).warns, ["多源一译：「智能体」← agent、agents"]);
   // 三条同译并成一条，按术语表顺序列英文
   assert.deepEqual(resolveCoverage([], [G("a1", "甲"), G("b2", "乙"), G("c3", "甲"), G("d4", "甲")], null).warns, ["多源一译：「甲」← a1、c3、d4"]);
+});
+
+// ---------- TA4-8 … TA4-13：语境内的词级包含（TC-A-11；S6 修订稿） ----------
+//
+// 手算口径：先抽候选（TA2-14 … TA2-21 的规则——出现按跨度串各算各的），再判"候选的每一处出现（正文 + 标题行，
+// 含不过位置规则的）是否都落在某条已登记多词条目（glossary 的 en、keep / properNouns / abbreviations 的条目；
+// 含 ≥2 个字母数字段）的一处出现之内"。
+// 条目的出现：按空白拆段、段间同一行内任意空白、大小写不敏感、两端字母数字为界、后面不紧跟 .数字。
+// 全部被包住 → 落位（计入 resolved，不入 unresolved）；有一处不在 → 未落位。其余落位规则与 TA4-1 … TA4-7 相同。
+
+test("TA4-8 语境内的词级包含：候选的每一处出现都落在某条已登记多词条目的一处出现之内 → 落位（SK ← SK hynix；Center / AI Safety ← Center for AI Safety）；glossary 与三列表都算、大小写不敏感；单词条目、ignored、scoped 键不参与", () => {
+  // SK：名字里的小写词 hynix 不是词元 → SK 是单词候选，整串相等接不住
+  const sk = [{ nn: 1, text: "with SK hynix today, SK hynix again and SK hynix once more.\n" }];
+  const SK = { term: "SK", count: 3, firstNn: 1, kind: "caps" };
+  assert.deepEqual(extractTermCandidates(sk).candidates, [SK], "夹具自证");
+  assert.deepEqual(judgeCoverage(sk, [], null), { unresolved: [{ ...SK, why: "未落位" }], warns: [], examined: 1, resolved: 0, minFreq: 3 });
+  assert.deepEqual(judgeCoverage(sk, [G("SK hynix", "SK 海力士")], null), { unresolved: [], warns: [], examined: 1, resolved: 1, minFreq: 3 });
+  for (const list of ["keep", "properNouns", "abbreviations"]) {
+    assert.deepEqual(judgeCoverage(sk, [], withReg({ [list]: ["sk hynix"] })), { unresolved: [], warns: [], examined: 1, resolved: 1, minFreq: 3 }, `${list}：多词条目也算，大小写不敏感`);
+  }
+  // 不参与的：只有一个字母数字段的条目（hynix 包不住任何别的词）、scoped 的键
+  for (const registry of [withReg({ keep: ["hynix"] }), withReg({ scoped: { "SK hynix": [1] } })]) {
+    assert.deepEqual(judgeCoverage(sk, [], registry).unresolved, [{ ...SK, why: "未落位" }]);
+  }
+  // ignored 只按整串相等落位（TA4-1），不作包含的条目
+  const ig = judgeCoverage(sk, [], withReg({ ignored: [{ term: "SK hynix", reason: "专名" }] }));
+  assert.deepEqual([ig.unresolved, ig.warns], [[{ ...SK, why: "未落位" }], ["ignored 非候选：SK hynix"]]);
+  // 名字里的小写连接词把名字拆成几个单词候选：Center 与 AI Safety 的每一处都在 Center for AI Safety 之内
+  const cfas = [{ nn: 1, text: "w0 Center for AI Safety t0\nw1 Center for AI Safety t1\nw2 Center for AI Safety t2\n" }];
+  assert.deepEqual(extractTermCandidates(cfas).candidates, [
+    { term: "AI Safety", count: 3, firstNn: 1, kind: "caps" },
+    { term: "Center", count: 3, firstNn: 1, kind: "medial" },
+  ]);
+  assert.deepEqual(judgeCoverage(cfas, [], null).unresolved.map((u) => u.term), ["AI Safety", "Center"]);
+  assert.deepEqual(judgeCoverage(cfas, [G("Center for AI Safety", "AI 安全中心")], null), { unresolved: [], warns: [], examined: 2, resolved: 2, minFreq: 3 });
+});
+
+test("TA4-9 语境内包含要求每一处出现都被包住：只登记 Google DeepMind 时，单独使用的 Google 不落位；同一个跨度串有一处不在条目之内就不落位（SK：2 处在 SK hynix 里、1 处单独用）；标题行里的那次出现也要被包住；相邻两条条目的出现拼起来不算", () => {
+  // Google DeepMind 3 处（整串相等落位）；Google 单独使用 3 处——出现按跨度串各算各的，单词跨度 Google 没有一处
+  // 在条目之内 → 未落位（不因"Google 是某条条目的一部分"落位）
+  const glossary = [G("Google DeepMind", "谷歌深度思维")];
+  const lone = [{ nn: 1, text: "with Google DeepMind a, Google DeepMind b and Google DeepMind c. We use Google alone, Google again and Google often.\n" }];
+  assert.deepEqual(judgeCoverage(lone, glossary, null), { unresolved: [{ term: "Google", count: 3, firstNn: 1, kind: "medial", why: "未落位" }], warns: [], examined: 2, resolved: 1, minFreq: 3 });
+  // 对照：没有一处单独使用 → 没有 Google 这个候选，只有整串
+  const all = [{ nn: 1, text: "with Google DeepMind a, Google DeepMind b and Google DeepMind c.\n" }];
+  assert.deepEqual(judgeCoverage(all, glossary, null), { unresolved: [], warns: [], examined: 1, resolved: 1, minFreq: 3 });
+  // 同一个跨度串部分在条目之内：SK 3 处里 2 处在 SK hynix 里、1 处单独用 → 仍不落位（不是"有一处在就算"）
+  const partial = [{ nn: 1, text: "with SK hynix today, SK alone and SK hynix again.\n" }];
+  assert.deepEqual(judgeCoverage(partial, [G("SK hynix", "SK 海力士")], null), { unresolved: [{ term: "SK", count: 3, firstNn: 1, kind: "caps", why: "未落位" }], warns: [], examined: 1, resolved: 0, minFreq: 3 });
+  // 标题行里的那次出现自己不产候选，但计入出现、也要被包住：标题 1 + 条目内 3 = 4
+  const inHeading = [{ nn: 1, text: "## SK in brief\n\nwith SK hynix a, SK hynix b and SK hynix c.\n" }];
+  assert.deepEqual(judgeCoverage(inHeading, [G("SK hynix", "SK 海力士")], null).unresolved, [{ term: "SK", count: 4, firstNn: 1, kind: "caps", why: "未落位" }]);
+  // 相邻两条条目（Claude Code、GitHub Action）拼起来不算一条出现：跨度 Claude Code GitHub Action 不落位
+  const adjacent = [{ nn: 1, text: "w0 Claude Code GitHub Action t0\nw1 Claude Code GitHub Action t1\nw2 Claude Code GitHub Action t2\n" }];
+  assert.deepEqual(judgeCoverage(adjacent, [G("Claude Code", "克劳德代码"), G("GitHub Action", "动作")], null), {
+    unresolved: [{ term: "Claude Code GitHub Action", count: 3, firstNn: 1, kind: "medial", why: "未落位" }],
+    warns: [],
+    examined: 1,
+    resolved: 0,
+    minFreq: 3,
+  });
+});
+
+test("TA4-10 已登记条目的出现怎么认：按空白拆段、段间允许同一行内的任意空白（不跨行）；大小写不敏感；两端以字母数字为界；后面不紧跟 .数字", () => {
+  const at1 = (chunks, registry) => judgeCoverage(chunks, [], registry, { minFreq: 1 });
+  const U = (term, kind) => ({ term, count: 1, firstNn: 1, kind, why: "未落位" });
+  // 段间任意空白：Air / Street / Capital 之间是多个空格（不成跨度，三个单词候选），条目仍认得出这一处出现
+  const ws = [{ nn: 1, text: "w0 Air  Street   Capital t0\n" }];
+  assert.deepEqual(at1(ws, withReg({ keep: ["Air Street Capital"] })), { unresolved: [], warns: [], examined: 3, resolved: 3, minFreq: 1 });
+  // 不跨行：Air Street 换行后接 Capital，条目在视图里没有出现
+  const nl = [{ nn: 1, text: "w0 Air Street\nCapital t0\n" }];
+  assert.deepEqual(at1(nl, withReg({ keep: ["Air Street Capital"] })).unresolved, [U("Air Street", "medial")]);
+  // 大小写不敏感：登记小写的 air street capital，接得住全大写的跨度
+  const caps = [{ nn: 1, text: "w0 AIR STREET CAPITAL t0\n" }];
+  assert.deepEqual(at1(caps, withReg({ properNouns: ["air street capital"] })), { unresolved: [], warns: [], examined: 1, resolved: 1, minFreq: 1 });
+  // 左端以字母数字为界：Test Suite 不算出现在 ReTest Suite 里
+  const re = [{ nn: 1, text: "w0 ReTest Suite t0\n" }];
+  assert.deepEqual(at1(re, withReg({ keep: ["Test Suite"] })).unresolved, [U("ReTest Suite", "camel")]);
+  // 右端以字母数字为界：OpenAI Codex 不算出现在 OpenAI CodexCLI 里
+  const cl = [{ nn: 1, text: "w0 OpenAI CodexCLI t0\n" }];
+  assert.deepEqual(at1(cl, withReg({ keep: ["OpenAI Codex"] })).unresolved, [U("OpenAI CodexCLI", "camel")]);
+  // 后面不紧跟 .数字：Opus 与 5.5 之间两个空格 → 候选是 Opus；Opus 5 不算出现在 Opus  5.5 里，Opus 5.5 算
+  const op = [{ nn: 1, text: "w0 Opus  5.5 t0\n" }];
+  assert.deepEqual(at1(op, withReg({ keep: ["Opus 5"] })).unresolved, [U("Opus", "medial")]);
+  assert.deepEqual(at1(op, withReg({ keep: ["Opus 5.5"] })), { unresolved: [], warns: [], examined: 1, resolved: 1, minFreq: 1 });
+});
+
+test("TA4-11 resolveCoverage 的 contained：在其中的候选落位（resolved 计数、不入 unresolved）；与 ignored 理由为空并存时算落位；接受 Set 或数组，缺省 / null 按空集（TC-A-03 的行为不变）；contained 里的词不是候选、或候选不到门槛 → 无副作用；不改变 WARN", () => {
+  const sk = CAND("SK", 3, 1, "caps");
+  const unresolved = { unresolved: [{ ...sk, why: "未落位" }], warns: [], examined: 1, resolved: 0 };
+  const resolved = { unresolved: [], warns: [], examined: 1, resolved: 1 };
+  assert.deepEqual(resolveCoverage([sk], [], null), unresolved, "缺省：不传 contained");
+  assert.deepEqual(resolveCoverage([sk], [], null, {}), unresolved);
+  assert.deepEqual(resolveCoverage([sk], [], null, { contained: null }), unresolved);
+  assert.deepEqual(resolveCoverage([sk], [], null, { contained: new Set() }), unresolved);
+  assert.deepEqual(resolveCoverage([sk], [], null, { contained: new Set(["SK"]) }), resolved);
+  assert.deepEqual(resolveCoverage([sk], [], null, { contained: ["SK"] }), resolved);
+  assert.deepEqual(resolveCoverage([sk], [], null, { contained: ["sk"] }), unresolved, "按原样比对，大小写敏感（与 judgeCoverage 传进来的是候选原形一致）");
+  // "ignored 理由为空"只留给确实没落位的：contained 落了位就不算未落位
+  assert.deepEqual(resolveCoverage([sk], [], withReg({ ignored: [{ term: "SK", reason: " " }] }), { contained: ["SK"] }), resolved);
+  // 不是候选的词、不到门槛的候选：不被考察，也不报任何东西
+  assert.deepEqual(resolveCoverage([sk, CAND("Ghost", 1, 1, "caps")], [], null, { contained: ["SK", "Ghost", "Nobody"] }), resolved);
+  // WARN 照出：scoped 死键是登记表自身的事实
+  assert.deepEqual(resolveCoverage([sk], [], withReg({ scoped: { SK: [1] } }), { contained: ["SK"] }), { unresolved: [], warns: [scopedDeadWarn("SK")], examined: 1, resolved: 1 });
+});
+
+test("TA4-12 嵌套条目：SWE-bench 与 SWE-bench Lite 都登记时，长条目的出现不因短条目排在前面而丢——Lite 落位；只登记短条目时 Lite 不落位", () => {
+  // 连字符后是小写：尾段不吸收 → SWE 与 Lite 是两个单词候选，各自的出现都在 SWE-bench Lite 之内
+  const nest = [{ nn: 1, text: "w0 SWE-bench Lite t0\nw1 SWE-bench Lite t1\nw2 SWE-bench Lite t2\n" }];
+  const LITE = { term: "Lite", count: 3, firstNn: 1, kind: "medial" };
+  assert.deepEqual(extractTermCandidates(nest).candidates, [LITE, { term: "SWE", count: 3, firstNn: 1, kind: "caps" }], "夹具自证");
+  for (const list of [["SWE-bench", "SWE-bench Lite"], ["SWE-bench Lite", "SWE-bench"]]) {
+    assert.deepEqual(judgeCoverage(nest, [], withReg({ properNouns: list })), { unresolved: [], warns: [], examined: 2, resolved: 2, minFreq: 3 }, list.join(" / "));
+  }
+  // 只登记短条目：SWE 落位，Lite 的出现不在 SWE-bench 之内 → 未落位
+  assert.deepEqual(judgeCoverage(nest, [], withReg({ properNouns: ["SWE-bench"] })), { unresolved: [{ ...LITE, why: "未落位" }], warns: [], examined: 2, resolved: 1, minFreq: 3 });
+});
+
+test("TA4-13 CLI 走同一条判定：语境内包含让 coverage exit 0（结论行「全部落位」），--json 仍是五键；删掉那条多词条目 → exit 1、人话逐条列出；candidates 动词的候选件照列整串；判定只读", () => {
+  const dir = mkWorkdirWith("ta413", ["with SK hynix today, SK hynix again and SK hynix once more.\n"]);
+  try {
+    // 没有术语表：SK 未落位 → exit 1
+    const bare = cli([dir, "--verb", "coverage"]);
+    assert.equal(bare.status, 1);
+    assert.equal(bare.stderr, "");
+    assert.equal(bare.stdout, `❌ 覆盖判定未过：频次 ≥3 的候选 1 个，落位 0 个，未落位 1 个\n- 候选「SK」（频次 3，首现 chunk 01，caps）未落位${TAIL}\n`);
+    writeGlossary(dir, "ta413", [["SK hynix", "SK 海力士", "专名"]]);
+    const before = snapshot(dir);
+    const r = cli([dir, "--verb", "coverage"]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, "");
+    assert.equal(r.stdout, "✅ 覆盖判定通过：频次 ≥3 的候选 1 个，全部落位\n");
+    assert.deepEqual(JSON.parse(cli([dir, "--verb", "coverage", "--json"]).stdout), { unresolved: [], warns: [], examined: 1, resolved: 1, minFreq: 3 });
+    assert.deepEqual(snapshot(dir), before, "判定只读");
+    assert.equal(cli([dir, "--verb", "candidates"]).status, 0);
+    assert.ok(fs.readFileSync(path.join(dir, "termbase", "candidates-ta413.md"), "utf-8").includes("| SK | 3 | 01 | caps |"));
+    // 整串登记的条目接不住别的词：换成 SK Telecom → SK 的 3 处都不在它之内 → exit 1
+    writeGlossary(dir, "ta413", [["SK Telecom", "SK 电信", "专名"]]);
+    assert.equal(cli([dir, "--verb", "coverage"]).status, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
