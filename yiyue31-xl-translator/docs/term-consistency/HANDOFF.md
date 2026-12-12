@@ -46,17 +46,16 @@
 - **12 笔提交没有 push**（到本文所在提交为止）。用户没有要求 push，所以没推；**换机前要先 push**。
 - `refined-stock` 仓库（`/home/claude/project/refined-stock`）的 `git status --porcelain` 为空，全程只读。
 
-**下一步与阻塞点**：
+**下一步与阻塞点**（2026-12-12 更新）：
 
-1. **TC-A-05（终检接入候选覆盖）开工前，要用户确认"小写佐证"**——见 §2 的待裁定。用户确认之前不进这张卡。
-2. 之后按序：TC-A-08（⑧ 不接入，只做 ① 的两件事）→ TC-A-09（文档与登记）→ TC-A-10（收尾）。
-3. TC-A-09 写括注重复的豁免规则之前，最好先有 §2 里"括注重复要不要豁免文件路径与裸域名"的裁定；没有裁定就按现行规格（只豁免带 scheme 的 URL 与精选表左值）写，并在 terminology.md 里点明这是待定项。
-4. TC-A-10 之后另开会话做独立评估（§11），通过之前不进批 B。
+1. **三项待裁定已落定**（§1.5）：小写佐证**采用**、括注重复**豁免**文件路径与裸域名、标题行条目**维持算违规**。TC-A-05 的阻塞解除，目前没有待裁定的项。
+2. 顺序：TC-A-05（终检接入候选覆盖）→ TC-A-08（⑧ 不接入，只做 ① 的两件事）→ **TC-A-12**（新卡：括注重复豁免文件路径与裸域名）→ TC-A-09（文档与登记）→ TC-A-10（收尾）。各卡状态看 §4。
+3. TC-A-10 之后另开会话做独立评估（§11），通过之前不进批 B。
 
 ### 0.2 怎么接着做（冷启动步骤）
 
 1. **对表**：`git log --oneline -3` 的 HEAD 应是本文之后的那笔交接提交；`git status --short` 应只有上面两类未跟踪文件。对不上先查清再动手。
-2. **有阻塞点先问用户**：小写佐证采不采用（§2）。用户只说"继续"时不要当作同意——这一条要明确的答复。
+2. **有阻塞点先问用户**：涉及产品口径或范围的事要明确的答复，用户只说"继续"不当作同意（先例：小写佐证，2026-12-12 用户明确答复"采用"，记在 §1.5）。目前没有阻塞点。
 3. **一张卡一张卡做**：读 §4 里那张卡与它引用的规格节 → 派**一个**实现 subagent（任务书只给当前卡与它引用的规格节、硬约束、报告格式；不要让它读全文）→ 主会话按卡上的"评估方法"实跑验收 → 通过后按文件路径提交，message 以任务 ID 开头，末尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 4. **主会话只编排与验收**，不读实现细节；每张卡自己的经验：
    - 卡与规格里的行号是 2026-12-08 写的，之后多个文件改过——按名字定位，对不上就在报告里说明。
@@ -98,8 +97,8 @@
 - **⑧（Step 8 处置混用清单）不接入**：按 S11 定义被列为混用的 44 条里真混用 1 条（2.3%），远低于 50%。TC-A-08 只做 ① 的两件事。
 - **N=3 维持**：频次 2 带的未落位候选里噪声过半，降门槛只是放大清单。
 - **真实运行上新检查的实跑结果**（纯函数、只读）：
-  - 括注重复——跨 chunk 重复 3 个键：`ai-first`（c01 → c13）、`gpt-5.5`（c04 → c11）、`reasoning`（c01 → c02/03/04）；**同 chunk 重复 13 处**，多为文件路径括注（`plan.md`、`review.md`、`.claude/settings.json`）与裸域名（`airstreet.com/event`）——S9 的豁免只覆盖带 scheme 的 URL 与精选表左值，这一类不在内（待裁定，§2）。
-  - keep-list 正文保留——5 条：正文 2 条（`Erdős problems`、`pull request`），条目只出现在原文标题行的 3 条（`Millennium Prize`、`ROI`、`M&A`；译文标题译成了中文，锚行照录）。按 S10 算违规；是否让标题例外待裁定（§2）。
+  - 括注重复——跨 chunk 重复 3 个键：`ai-first`（c01 → c13）、`gpt-5.5`（c04 → c11）、`reasoning`（c01 → c02/03/04）；**同 chunk 重复 13 处**，多为文件路径括注（`plan.md`、`review.md`、`.claude/settings.json`）与裸域名（`airstreet.com/event`）——原 S9 的豁免只覆盖带 scheme 的 URL 与精选表左值，不覆盖这一类；2026-12-12 用户裁定豁免（S9 修订稿，新卡 TC-A-12）。主会话定规格时用纯函数量过：豁免后剩 3 处真实术语——`RSI` ×2、`Reasoning` ×3、`Reasoning` ×2。
+  - keep-list 正文保留——5 条：正文 2 条（`Erdős problems`、`pull request`），条目只出现在原文标题行的 3 条（`Millennium Prize`、`ROI`、`M&A`；译文标题译成了中文，锚行照录）。按 S10 算违规；2026-12-12 用户裁定维持算违规（标题也是正文），规格不动。
   - 动机实例 `IDs`（正文写 `ID`）按 D7 是合法形态，`keep-list-body` 不报。
 
 ## 1. 裁定
@@ -147,7 +146,7 @@
 | 8 | 等待期间做什么 | 先做只依赖 TC-A-01 的 TC-A-06、TC-A-07；TC-A-05、08、09、10 排在重标之后 | 即行 |
 | 9 | glossary 无分隔行分支的表头正则（§10 #4） | 2026-12-08 的"同意"曾按"维持现状"理解；**2026-12-11 用户问明后同意收紧**：无分隔行时，首列去空白、转小写后整格等于 english / english term / term / 英文 / 术语才算表头，`Terminal`、`Determinantal` 这类不再被当表头丢掉；带分隔行的表与 5 个真实术语表的解析结果不变（已核实 5 个真实术语表都带分隔行） | 并入 TC-A-11 收尾实施：`parseGlossary` 的表头判定改一行多一点，补一条 TA1 用例 |
 
-### 1.5 待用户裁定（2026-12-12 的现状）
+### 1.5 2026-12-12 的三项裁定（原"待用户裁定"；用户逐项明确答复）
 
 | # | 事项 | 现状 | 主会话的建议 | 阻塞什么 |
 |---|---|---|---|---|
@@ -155,7 +154,15 @@
 | B | 括注重复要不要豁免文件路径与裸域名（§10 #13） | 按 S9 只豁免带 scheme 的 URL 与精选表左值；真实运行上同 chunk 重复 13 处多是这两类 | 豁免：它们保留英文是天然一致的，不存在译法漂移 | 不阻塞；TC-A-09 写豁免规则前定了最好 |
 | C | keep-list 条目只出现在原文标题行、被译成中文算不算违规（§10 #14） | 按 S10 算（"原文含该条目"含标题行） | 维持算违规：标题也是正文，`ROI` 别处保留、标题里译成"投资回报率"就是不一致 | 不阻塞；terminology.md 照现行规格写 |
 
-用户对 A 只说过"继续"，没有明确答复——不要当作同意。
+**裁定（2026-12-12，新会话冷启动时逐项问，用户明确选择；上表保留裁定前的现状与建议备查）**：
+
+| # | 裁定 | 落在哪 |
+|---|---|---|
+| A | **采用**小写佐证。代价——首字母大写的普通词被文档当专名用的一类不再进候选（夹具的 `Memory`、`Session`、`Tier`，State-of-AI 频次 2 带的 `System 2`）——写进 terminology.md 的"已知局限"，这一类归批 B 的定义句观测（T3） | 代码已在 TC-A-11（be4d462）；**TC-A-05 据此开工**。本记录的提交先于 TC-A-05 的提交（git log 可核） |
+| B | **豁免**文件路径与裸域名的括注（跨 chunk 与同 chunk 共用）。判据见 §3 的 S9 修订稿 | **新卡 TC-A-12**（§4.2，排 TC-A-08 之后、TC-A-09 之前）；TC-A-09 的 terminology.md 按修订后的 S9 写 |
+| C | **维持算违规**：标题也是正文，S10 不动 | 无改动；terminology.md 照现行 S10 写 |
+
+目前没有待裁定的项。
 
 **实现期新登记的既有问题**（都不在本批修，记下来免得丢）：
 
@@ -192,7 +199,7 @@
 
 ## 3. 规格（冻结接口——先定接口再编码）
 
-行号以 2026-12-08 工作区为准，之后多个文件改过，按名字定位。S2、S3、S6 含 2026-12-12 的修订稿（TC-A-11）；S9、S10 已实现；S8、S11、S12、S13 是剩余各卡要用的。
+行号以 2026-12-08 工作区为准，之后多个文件改过，按名字定位。S2、S3、S6 含 2026-12-12 的修订稿（TC-A-11）；S9、S10 已实现，S9 另有 2026-12-12 的豁免修订稿待 TC-A-12 实施；S8、S11、S12、S13 是剩余各卡要用的。
 
 行号以 2026-12-08 工作区为准（scripts/ 下三个大文件与提交一致）。
 
@@ -291,6 +298,15 @@ node termbase.mjs <workdir> --verb coverage   [--min-freq N] [--json]
 
 归一键：`annoKey(s)` = 小写后，若以 `s` 结尾、前一个字符不是 s/i/u、长度 >3，则去掉词尾 s。以下两类括注一律跳过：以 `http://` 或 `https://` 开头的；在精选表左值集合（`exempt`）里的。
 
+> **2026-12-12 修订（用户裁定，§1.5 的 B）——豁免加一类：文件路径与裸域名的括注。** 为什么：它们在译文里原样保留是天然一致的，不存在译法漂移；按原规格，真实运行上同 chunk 重复 13 处里有 10 处是这一类（§10 #13），重跑时会多报一批 annotation-dup。跨 chunk 与同 chunk 共用——判定只有 `isExemptAnnotation` 一处，status.mjs 与 final-gate.mjs 不动。
+>
+> - **判据**（termbase 纯函数 `isPathOrDomain(s)`，作用于去首尾空白后的括注串）：不含空白，且满足其一——
+>   - **裸域名**：`^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/\S*)?$`（`airstreet.com`、`press.airstreet.com`、`airstreet.com/event`）；
+>   - **文件路径**：含一个带扩展名的文件名段——`(?:^|[/\\.])[A-Za-z0-9_-]*\.[a-z]{2,10}(?=$|[/\\?:#])`，且该段的**主干不是大小写混合**（全小写、全大写或不含字母；主干 = 该段去掉起首的 `/`、`\` 或 `.`，再去掉末尾的扩展名）。例：`plan.md`、`settings.json`、`.env`、`.claude/settings.json`、`.claude/agents`、`docs/foo/bar.md`、`CLAUDE.md`、`.claude/skills/secure-api-review/SKILL.md`。
+> - **为什么这样设闸**：豁免一个真术语括注等于漏掉一次重复检查，所以只认"小写扩展名 + 主干不混合大小写"。`Node.js`、`Next.js`（主干混合大小写）是产品名，不算；`ASP.NET`（扩展名是大写）不算；`GPT-5.5`（点号后是数字）、`Claude 3.5 Sonnet`（含空白）不算；`and/or`、`chunks/03`（没有点分扩展名段）不算。判据作用于**原串**而不是归一键——`annoKey` 会把大小写抹平，判据需要原串的大小写。
+> - **量过的结果**（纯函数、只读，5 个已交付运行）：同 chunk 重复 13 处 → 3 处，剩下的是真实术语 `RSI` ×2、`Reasoning` ×3、`Reasoning` ×2。初稿写的是"整串不含大写字母"，量出来只降到 6 处——漏掉三个全大写的文件名（`CLAUDE.md`、`SKILL.md`、`REVIEW.md`），冻结前改掉了。
+> - **已知局限**（写进 terminology.md）：不含任何点分扩展名段的路径（`chunks/03`）与带大写扩展名的文件名不在豁免内，照常计入重复。
+
 **跨 chunk**——termbase 纯函数 `findDuplicateKeeps(ledgers, { exempt })` → `{ cross: [{ key, owner, violators }] }`。`ledgers = [{ nn, keep: Set<string> }]`，`keep` 即 `parseLedger(text).keep`（是集合）。同一键出现在 ≥2 个不同 chunk 的保留集里 → 一条 cross，owner = 最小的 chunk 号，violators = 其余。
 
 **同 chunk**——verify-mech.mjs 导出 `duplicateAnnotations(text, { exempt })` → `[{ key, count }]`：用 `fenceAwareAnnotationMatches(text)`（:99-104，返回带重复的数组）取译文里的括注内容串，按 `annoKey` 计数，只留 count ≥2 的。**判据是译文里同一括注出现 ≥2 次，不看台账行数**（D14）。
@@ -352,7 +368,7 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | `SKILL.md` Step 4 | 关卡行补"括注无重复保留" |
 | `SKILL.md` Step 5 | 补一句正文保留判定 |
 | `SKILL.md` 横切机制 | 一句指针指向 terminology.md |
-| `references/terminology.md`（新，≤6,000B） | 候选三类与停用表终稿、落位三选一、ignored 格式、两条 CLI 用法、括注重复规则与豁免、正文保留规则与已知误差 |
+| `references/terminology.md`（新，≤6,000B） | 候选三类与停用表终稿、小写佐证及其已知局限（§1.5 的 A）、落位三选一、ignored 格式、两条 CLI 用法、括注重复规则与豁免（含文件路径与裸域名，S9 修订稿）、正文保留规则与已知误差 |
 | `references/analysis.md` | Step 2 增：先跑 `--verb candidates`，评审 subagent 逐条落位，`--verb coverage` 过了才进下一关 |
 | `references/adjudicate-prompt.md` | "全文唯一"条补一句：并行批内看不到同批裁定，重复由 status 与终检拦，打回归非首现 chunk（why 同条现有） |
 | `scripts/test/README.md` | 新表 `## TC-A 判据`（§5），放在 `## S3b 判据` 之后、`## 维护规约`（:282）之前；目录结构树（根是 `scripts/test/`）补 `unit/termbase.test.mjs`——运行时脚本 `termbase.mjs` 不在这棵树里；GR5 行（:259）"11 个 CLI"改"12" |
@@ -425,10 +441,10 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
   - [ ] keep-list JSON 解析失败时只报既有的 `params` 一条，不重复报 term-coverage
 评估方法: 串行单跑 final-gate.test.mjs。
 执行注（2026-12-09）: **挂起**——前置的 TC-A-04 未过门，按其评估标准"不带病进 TC-A-05"。等用户对 `calibration-TC-A.md` §10.2 的三种做法裁定后，本卡的 S3 / S6 前提可能要改，届时先改计划再执行。
-执行注续（2026-12-12）: 前置的 TC-A-11 已过门并提交（be4d462），S3 / S6 已修订（§3 的修订稿与 `calibration-TC-A-11.md` §8）。**但还差一件事才能开工：用户确认采不采用小写佐证**——它是裁定 #7 之外新增的机制，没有它过不了门，代价见 TC-A-11 文档 §6。接入方式不变：`judgeCoverage` 的签名与返回没变，S8 的写法照旧；若 greenDir 夹具被新检查触发，照卡上约束补登记，不给检查加旁路。
-依赖: TC-A-11（过门）、用户对小写佐证的确认
+执行注续（2026-12-12）: 前置的 TC-A-11 已过门并提交（be4d462），S3 / S6 已修订（§3 的修订稿与 `calibration-TC-A-11.md` §8）。用户 2026-12-12 明确答复采用小写佐证（§1.5 的 A），开工。接入方式不变：`judgeCoverage` 的签名与返回没变，S8 的写法照旧；若 greenDir 夹具被新检查触发，照卡上约束补登记，不给检查加旁路。
+依赖: TC-A-11（过门）、用户对小写佐证的确认（已给，2026-12-12）
 最大轮次: 2
-状态: 待开始（等用户确认小写佐证）
+状态: 进行中（2026-12-12）
 
 ---
 
@@ -449,8 +465,24 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 
 ---
 
+任务ID: TC-A-12
+描述: 括注重复豁免文件路径与裸域名（S9 修订稿；用户 2026-12-12 裁定，§1.5 的 B）。termbase.mjs 增纯函数 `isPathOrDomain(s)` 并导出，`isExemptAnnotation` 加这一类；跨 chunk（`findDuplicateKeeps`）与同 chunk（`duplicateAnnotations`）两条路径自动跟随，status.mjs 与 final-gate.mjs 不动。
+约束: 判据按 S9 修订稿逐字。只扩豁免：不改归一键、message 文案、scope、违规方的阶段推导。既有 TA6-1 至 TA6-4 的断言值不改。
+任务产出: termbase.mjs 改动；termbase.test.mjs 新用例（TA6-5 起）。
+评估标准:
+  - [ ] TA6-5：`isPathOrDomain` 正例（plan.md、settings.json、.env、.claude/settings.json、CLAUDE.md、.claude/skills/secure-api-review/SKILL.md、airstreet.com、press.airstreet.com、airstreet.com/event）为 true；反例（GPT-5.5、Node.js、Next.js、ASP.NET、Claude 3.5 Sonnet、and/or、chunks/03、agent、python 3.12）为 false
+  - [ ] TA6-6：两条路径都豁免——同 chunk 译文里 `（plan.md）` 出现两次不报；两个 chunk 的台账都保留 «plan.md» 不成 cross
+  - [ ] 既有豁免与判定不变：TA6-1 至 TA6-4 结论不变；`isExemptAnnotation("https-example", …)` 仍为 false
+  - [ ] 只读实跑 5 个已交付运行（纯函数，不在运行目录里跑 CLI）：同 chunk 重复由 13 处降到 3 处（`RSI` ×2、`Reasoning` ×3、`Reasoning` ×2）；跨 chunk 仍是 ai-first、gpt-5.5、reasoning 三个键。对不上先查清，不调判据凑数（主会话定规格时已量过一遍：13 → 3）
+评估方法: 串行单跑 termbase.test.mjs、verify-mech.test.mjs；主会话用纯函数在 5 个已交付运行上只读实跑。
+依赖: TC-A-06
+最大轮次: 2
+状态: 待开始
+
+---
+
 任务ID: TC-A-09
-描述: 文档与登记（S12、S13、§5）。SKILL.md 五处；新建 references/terminology.md；analysis.md、adjudicate-prompt.md 各补一段；import-draft.mjs 的 BOUNDARY 加一行；scripts/test/README.md 加判据表、补目录结构树、改 GR5 计数。
+描述: 文档与登记（S12、S13、§5）。SKILL.md 五处；新建 references/terminology.md（括注重复的豁免按 S9 修订稿写，小写佐证的代价写进"已知局限"）；analysis.md、adjudicate-prompt.md 各补一段；import-draft.mjs 的 BOUNDARY 加一行；scripts/test/README.md 加判据表、补目录结构树、改 GR5 计数。
 约束: SKILL.md ≤20,000B（目标 ≤19,950B）；references 单件 ≤6,000B。压缩按三层规则，保留 goal-why。判据表的用例名要与测试里的名字逐字对得上。
 任务产出: 各文档改动；import-draft.test.mjs 新用例。
 评估标准:
@@ -460,7 +492,7 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
   - [ ] scripts/test/README.md：`## TC-A 判据` 表在 `## S3b 判据` 之后、`## 维护规约` 之前，列头为 `| # | 判据 | 防什么 | 钉死用例 |`；目录结构树里有 `unit/termbase.test.mjs`；GR5 行写"12 个 CLI"
   - [ ] TA1–TA12 每条至少有一个具名用例，README 表里的用例名能 grep 到；TA13 不要求具名用例
 评估方法: 主会话跑 sizes.test.mjs、import-draft.test.mjs，并逐条 grep 用例名。
-依赖: TC-A-05、TC-A-06、TC-A-07、TC-A-08
+依赖: TC-A-05、TC-A-06、TC-A-07、TC-A-08、TC-A-12
 最大轮次: 2
 状态: 待开始
 
@@ -492,7 +524,7 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | TA3 | 覆盖关卡退出码与只读性 | 有未落位却放行；判定时写盘 | termbase.test "TA3-" |
 | TA4 | 落位匹配：整词、单复数、不做子串包含、ignored 理由非空、四类 WARN | 子串包含造成假落位；空理由绕过关卡 | termbase.test "TA4-" |
 | TA5 | 终检零信任重推导：scope=`global`、check=`term-coverage`、文案钉死；删件与篡改不改结论 | 删候选件灭判；失败半径写成不存在的值 | final-gate.test "TA5-" |
-| TA6 | 括注重复：跨 chunk 按台账保留集聚合（归属、违规方、单复数归一、URL 与精选表豁免）；同 chunk 按译文出现次数 | 同一术语多处括注 | termbase.test "TA6-" |
+| TA6 | 括注重复：跨 chunk 按台账保留集聚合（归属、违规方、单复数归一、URL 与精选表豁免）；同 chunk 按译文出现次数；文件路径与裸域名豁免（两条路径） | 同一术语多处括注 | termbase.test "TA6-" |
 | TA7 | status 派生：违规方阶段回 adjudicate、⚠ 行、`--json` 出 annotationDups；residue 不被覆盖 | 重复拖到终检才暴露 | status.test "TA7-" |
 | TA8 | 终检括注重复硬判：scope 为违规 chunk、文案含"首现 cNN" | 裁定台账互相矛盾仍交付 | final-gate.test "TA8-" |
 | TA9 | keep-list 正文保留：只在锚行出现即 FAIL；单复数变体；代码与 URL 内保留不误报；既有 keep-list 判定不变 | 锚行那次"出现"让检查放行 | verify-mech.test "TA9-" |
@@ -509,7 +541,7 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | TA2 | termbase.test.mjs | `TA2-1` 至 `TA2-21`（TA2-4 的 caps 正例已改用 GPU / NATO；TA2-12 标题微调过） |
 | TA3 | termbase.test.mjs | `TA3-1` 至 `TA3-7` |
 | TA4 | termbase.test.mjs | `TA4-1` 至 `TA4-13`（TA4-8 起是语境内包含） |
-| TA6 | termbase.test.mjs、verify-mech.test.mjs | `TA6-1`、`TA6-2` 在 termbase；`TA6-3`、`TA6-4` 在 verify-mech（`duplicateAnnotations` 的实现在 termbase、verify-mech 原处再导出） |
+| TA6 | termbase.test.mjs、verify-mech.test.mjs | `TA6-1`、`TA6-2` 在 termbase；`TA6-3`、`TA6-4` 在 verify-mech（`duplicateAnnotations` 的实现在 termbase、verify-mech 原处再导出）；`TA6-5`、`TA6-6`（文件路径与裸域名豁免）待 TC-A-12 新增，放 termbase.test.mjs |
 | TA7 | status.test.mjs | `TA7-1` 至 `TA7-3` |
 | TA8 | final-gate.test.mjs | `TA8-1`、`TA8-2` |
 | TA9 | verify-mech.test.mjs | `TA9-1` 至 `TA9-5` |
@@ -538,10 +570,10 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
                          └─（06、07 只依赖 01，可提前，但仍一次只做一张）
 ```
 
-**2026-12-09 修订后的顺序**（TC-A-04 未过门，用户裁定见 §1.4）：
+**2026-12-09 修订后的顺序**（TC-A-04 未过门，用户裁定见 §1.4；2026-12-12 按裁定 §1.5 的 B 插入 TC-A-12）：
 
 ```
-00 → 01 → 02 → 03 → 04（未过门，停）→ 06 → 07 → 11（候选单元改造与重标，须过门）→ 05 → 08 → 09 → 10
+00 → 01 → 02 → 03 → 04（未过门，停）→ 06 → 07 → 11（候选单元改造与重标，须过门）→ 05 → 08 → 12（括注重复豁免文件路径与裸域名）→ 09 → 10
 ```
 ```
 
@@ -556,10 +588,10 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 
 批 A 算完，当且仅当：
 
-1. 十一张卡的状态都是已完成，§10 的偏离登记完整。
+1. 十三张卡（TC-A-00 至 TC-A-12）的状态都是已完成，§10 的偏离登记完整。
 2. `bash scripts/test/run.sh` exit 0，用例数 = 247 + 新增，零删除零改名。
 3. sizes 三档全绿；SKILL.md ≤20,000B，references 16 件各 ≤6,000B。
-4. calibration-TC-A.md 落盘，噪声占比达标。
+4. calibration-TC-A-11.md 落盘，噪声占比达标（过门的那一轮；calibration-TC-A.md 是未过门的前一轮记录）。
 5. test/README 有 TC-A 判据表，TA1–TA12 各有具名用例。
 6. WORKLOG 有 TC-A 条目；提交按卡分开；`git status` 干净（truth 残留除外）。
 7. 独立评估会话给出结论。评估通过之前不进批 B。
@@ -592,11 +624,12 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | 10 | S11 末段 ⑧ 的接入（TC-A-08 的可选项） | **不接入**：5 运行 213 个对象、44 条被列为混用，真混用 1 条（2.3%），远低于 50% | 按 S11 的判法；TC-A-08 只做 ① 的两件事 | TC-A-08（TA11-4 不适用） |
 | 11 | 实现 subagent 的中断与接续（§7"单 subagent 串行"） | TC-A-04 的实现 subagent 两次因 API 用量上限（429）中断：第一次停在第 0 轮分类之后，第二次停在文档装配之前。两次都从磁盘检查点（标签文件、脚本、/tmp 下的模板与草稿）接续，第二次用消息恢复原 subagent 的上下文；最后的收尾（模板入库、装配正式文档、核对、提交）由主会话完成 | 限额是外部约束；检查点落盘使接续不丢工。主会话做收尾是因为剩下的都是机械步骤，再派一个 subagent 重读全部上下文不划算 | 无：第 0 轮与终稿的数字均经主会话独立复算 |
 | 12 | S1 的依赖图（"status → termbase、verify-mech"）与 S9（status 调 verify-mech.mjs 导出的 `duplicateAnnotations`） | 依赖图漏了一条既有边：verify-mech.mjs:37 `import { sectionSlices, appendEvents } from "./status.mjs"`，而 status 目前并不 import verify-mech。照 S9 字面做会造出 status ↔ verify-mech 的环。**裁定（主会话，2026-12-09）：不成环**——`englishAnnotationMatches` / `fenceAwareAnnotationMatches` 迁入 termbase 并在 verify-mech 原处再导出，`duplicateAnnotations` 的函数体随之放 termbase、verify-mech 原处再导出；status 只 import termbase。S1 / S9 措辞已同步订正 | 仓库的不变量是不成环（HANDOFF §6、D1、G3 ① 把成环判为 major）；做法与 D2"迁入 termbase、原处再导出"的先例一致。这是有唯一合理解的技术决定，没有停下来等用户，在此登记并在汇报里告知 | TC-A-06；S1、S9 |
-| 13 | （观察，待用户定）S9 的豁免范围 | 主会话用纯函数在 5 个已交付运行上只读实跑：跨 chunk 重复 3 个键（ai-first、gpt-5.5、reasoning——与 HANDOFF §2 记的实证对上）；**同 chunk 重复 13 处**（HANDOFF 只记了 2 处）：State-of-AI 3 处（`rsi` ×2、`press.airstreet.com` ×2、`airstreet.com/event` ×2）、AI-Native-SDLC 8 处（全是文件路径括注：`plan.md`、`review.md`、`.claude/settings.json`……各 ×2）、weight-space 2 处（`reasoning` ×3、×2）。S9 只豁免带 scheme 的 URL 与精选表左值，文件路径与裸域名不在内——这类文档重跑时终检会多报一批 annotation-dup | 这是按规格实现的结果，不是缺陷；但"文件路径 / 裸域名的括注同 chunk 出现两次要不要算重复"是产品口径，属计划变更，没有擅自扩豁免 | TC-A-06 / TA6-3；TC-A-09 的 terminology.md 写豁免规则时要与此一致 |
-| 14 | （观察，供用户知悉）S10"原文含该条目"含标题行 | 主会话用 `verify()`（纯函数）在 5 个已交付运行上只读实跑：`keep-list-body` 共 5 条——正文 2 条（State-of-AI c04 `Erdős problems`、claude-code-team c02 `pull request`），条目只出现在原文标题行的 3 条（State-of-AI c04 `Millennium Prize`、c08 `ROI`、c09 `M&A`：译文标题译成了中文，锚行照录）。实现者把后一类标为"疑似假阳性" | 按 S10 照搬 `checkKeepList` 的比法，条目的每一处出现（含标题）都受"原样保留"约束，所以后一类按规格是正文被译出，不是缺陷。若用户认为"标题可例外"，需要改规格（改成"原文非标题部分含该条目"）——没有擅自改 | TC-A-07 / TA9；动机实例（`IDs` 正文写 `ID`）按 D7 是合法形态，本检查不报，与卡片预期一致 |
+| 13 | （观察；2026-12-12 用户裁定豁免——S9 修订、新卡 TC-A-12，见 #18）S9 的豁免范围 | 主会话用纯函数在 5 个已交付运行上只读实跑：跨 chunk 重复 3 个键（ai-first、gpt-5.5、reasoning——与 HANDOFF §2 记的实证对上）；**同 chunk 重复 13 处**（HANDOFF 只记了 2 处）：State-of-AI 3 处（`rsi` ×2、`press.airstreet.com` ×2、`airstreet.com/event` ×2）、AI-Native-SDLC 8 处（全是文件路径括注：`plan.md`、`review.md`、`.claude/settings.json`……各 ×2）、weight-space 2 处（`reasoning` ×3、×2）。S9 只豁免带 scheme 的 URL 与精选表左值，文件路径与裸域名不在内——这类文档重跑时终检会多报一批 annotation-dup | 这是按规格实现的结果，不是缺陷；但"文件路径 / 裸域名的括注同 chunk 出现两次要不要算重复"是产品口径，属计划变更，没有擅自扩豁免 | TC-A-06 / TA6-3；TC-A-09 的 terminology.md 写豁免规则时要与此一致 |
+| 14 | （观察；2026-12-12 用户裁定维持算违规，规格不动）S10"原文含该条目"含标题行 | 主会话用 `verify()`（纯函数）在 5 个已交付运行上只读实跑：`keep-list-body` 共 5 条——正文 2 条（State-of-AI c04 `Erdős problems`、claude-code-team c02 `pull request`），条目只出现在原文标题行的 3 条（State-of-AI c04 `Millennium Prize`、c08 `ROI`、c09 `M&A`：译文标题译成了中文，锚行照录）。实现者把后一类标为"疑似假阳性" | 按 S10 照搬 `checkKeepList` 的比法，条目的每一处出现（含标题）都受"原样保留"约束，所以后一类按规格是正文被译出，不是缺陷。若用户认为"标题可例外"，需要改规格（改成"原文非标题部分含该条目"）——没有擅自改 | TC-A-07 / TA9；动机实例（`IDs` 正文写 `ID`）按 D7 是合法形态，本检查不报，与卡片预期一致 |
 | 15 | TC-A-07 的细节 | ① 既有对照用例"keep-list 条目被改写 → keep-list FAIL"的夹具条目由 `integrity` 换成 `IDs`（原文加 "and stable IDs"、译文加"且 ID 稳定"）：原条目会同时触发 `keep-list` 与 `keep-list-body`，对照夹具不得触发后者；断言两行未动，演示的形态由"整词译出"变成"单复数改写"；② 清单编号用 4.5（S10 没规定编号）；③ TA9-5 在卡上写的是"全绿、一行未改"，本身不可执行，落成"对照夹具不触发 `keep-list-body` 且与 fork 源一致" | 都是规格没写死处的实现选择 | TC-A-07 / TA9 |
-| 16 | TC-A-11 的选型：三个机制（裁定 #7 只说了"多词候选 + 词级包含"） | 变体 A（名字跨度 + 语境内的词级包含）过不了门：5 运行噪声 35.9% / 36.6%（两轮）。变体 B（再加**小写佐证**）过门：4.2% / 3.2%。小写佐证是新增机制——代价：首字母大写的普通词被文档当专名用的一类不再进候选（夹具 ≥3 带的 `Memory`、`Session`、`Tier`；真实运行只有 State-of-AI 频次 2 带的 `System 2`）；5 运行 ≥3 带的真空档一条没少 | 没有它过不了门；这一类靠大写规则本来就抓不准，归批 B 的 T3（定义句观测）。主会话预量后把它写进任务卡，要求两个变体都量、边际效果逐条列出。**用户确认之前不进 TC-A-05** | TC-A-11；TC-A-05 的前置；逐条边际效果在 `calibration-TC-A-11.md` §6 |
+| 16 | TC-A-11 的选型：三个机制（裁定 #7 只说了"多词候选 + 词级包含"） | 变体 A（名字跨度 + 语境内的词级包含）过不了门：5 运行噪声 35.9% / 36.6%（两轮）。变体 B（再加**小写佐证**）过门：4.2% / 3.2%。小写佐证是新增机制——代价：首字母大写的普通词被文档当专名用的一类不再进候选（夹具 ≥3 带的 `Memory`、`Session`、`Tier`；真实运行只有 State-of-AI 频次 2 带的 `System 2`）；5 运行 ≥3 带的真空档一条没少 | 没有它过不了门；这一类靠大写规则本来就抓不准，归批 B 的 T3（定义句观测）。主会话预量后把它写进任务卡，要求两个变体都量、边际效果逐条列出。**用户确认之前不进 TC-A-05**（2026-12-12 用户确认采用，§1.5 的 A） | TC-A-11；TC-A-05 的前置；逐条边际效果在 `calibration-TC-A-11.md` §6 |
 | 17 | TC-A-11 的实现细节 | ① `resolveCoverage` 选项新增 `contained`（签名与返回不变）；② 停用表 256 → 258（`United Kingdom`、`European Union`）；③ 既有真空档里，`Wren`（State-of-AI，旧频次 3）因一处并入多词跨度降到频次 2 带——一条真缺口出了关卡；`AGI` 并入已登记的 ARC-AGI-2/3；④ TA2-12 的标题微调；⑤ `calibration.mjs` 为多词候选做了扩展；⑥ 裁定 #9（glossary 表头收紧）随本卡实施；⑦ 收尾两次被 API 用量上限打断，最后一次的验收由主会话直接做完 | 规格修订稿全文（含代码全文）在 `calibration-TC-A-11.md` §8；执行计划 §3 的 S3 / S6 只留摘要与指针，初稿折叠保留 | TC-A-11；TC-A-09 登记判据表时按新用例名（TA2-14 至 TA2-21、TA4-8 至 TA4-13、TA1 表头收紧） |
+| 18 | 计划的范围（新增一张卡）；S9 的豁免范围 | 2026-12-12 用户对 §1.5 的 B 裁定"豁免"：括注重复的豁免在 URL 与精选表左值之外加一类——文件路径与裸域名（判据见 S9 修订稿；判据初稿"整串不含大写字母"在真实运行上量出 13 → 6，冻结前改为"小写扩展名 + 主干不混合大小写"，改后 13 → 3）。为此新增卡 TC-A-12（排 TC-A-08 之后、TC-A-09 之前），TC-A-09 的依赖随之加 TC-A-12；§8 的"十一张卡"改为十三张 | 按原规格，真实运行上同 chunk 重复 13 处里 10 处是文件路径与裸域名——它们原样保留、不存在译法漂移，报出来是假 FAIL。这是产品口径，用户裁定之后才开始；本条与 §1.5 的记录先于实施 | TC-A-12 / TA6；TC-A-09（terminology.md 的豁免规则）；判据表 TA6 一行 |
 
 ## 11. 独立评估清单（评估会话用）
 
@@ -608,7 +641,8 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 6. 复核 D4、D5、D8、D13、D14 五条新增决定在代码里确实是这样实现的。
 
 7. 复核 TC-A-11 的标定：自己用纯函数重算一个运行的候选数与未落位数，与 `calibration-TC-A-11.md` 对；抽看 §5（既有真空档的去向）与 §6（小写佐证的边际效果）各若干条。
-8. 确认用户对小写佐证的裁定在先、TC-A-05 在后（§1.5 的 A）。
+8. 确认用户对小写佐证的裁定在先、TC-A-05 在后（§1.5 的 A：裁定记录的提交先于 TC-A-05 的提交，git log 可核）。
+9. 复核 TC-A-12 的豁免：5 个已交付运行上同 chunk 重复从 13 处降到 3 处，剩下的是真实术语（§10 #13、#18）。
 
 ## 12. 文档与资产索引
 
