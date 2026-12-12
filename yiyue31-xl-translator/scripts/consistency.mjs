@@ -7,21 +7,26 @@
 //        ⑥ 接缝拼料（相邻 chunk 边界首末段拼条——跨章不一致高发区，判读归决策）
 //        ⑦ 文风遵从拼料（每 chunk 首段抽样 + 指向 style-card——决策 subagent 对照判偏离）。
 //
+// ① 的两处计量修正（S11）：判定视图由只剥代码的 proseOnly 换成 stripMechanical（剥括注对、锚行、代码、URL、
+//   HTML 标签）——首现括注「中文（English）」是阶段 B 的合规产物，旧视图把它算成裸英文残留（假报）；
+//   表上加「原文出现次数 / 译名出现次数」两列——决策 subagent 只读清单、不读整篇译文，没有这组对照分不清
+//   一处残留是漏译还是可接受的保留。无 chunks/ 时两列记 —：原文未知 ≠ 原文里出现 0 次。
+//
 // 清单哲学（fork 源不变）：机械只拼料不判语义——决策 subagent 只读清单下结论，不读整篇译文。
 //
 // CLI: node consistency.mjs <workdir> [--output <path>] [--json]
 //   输入自工作目录推导：merged-draft.md（无则交付物去元信息头——final-gate 同款 strip）+
-//   glossary-<title>.md + translated-chunks/ + style-card.md（存在时）
+//   glossary-<title>.md + translated-chunks/ + style-card.md（存在时）+ chunks/（存在时——① 的原文出现次数）
 // 退出码: 0 正常出清单（清单无 FAIL 语义——统稿判定归决策 subagent）/ 1 用法错 / 2 工作目录异常
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractCode, countEnglishAnnotations, spacingViolations, stripMechanical } from "./verify-mech.mjs";
+import { extractCode, countEnglishAnnotations, spacingViolations, stripMechanical, stripHeadingAnchors } from "./verify-mech.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
-import { parseGlossary } from "./termbase.mjs";
+import { parseGlossary, candidateView, surfaceVariants } from "./termbase.mjs";
 
-// ---------- ① 术语表面形式（fork 源继承） ----------
+// ---------- ① 术语表面形式（fork 源继承；判定视图与对照两列是 S11 的修正） ----------
 
 export function proseOnly(text) {
   const c = extractCode(text);
@@ -30,7 +35,12 @@ export function proseOnly(text) {
     : text;
 }
 
+// 整词、大小写不敏感的匹配正则：① 的裸英文残留（checkTerms）与原文出现次数共用同一条边界（术语先转义）
+const wholeWordRe = (s) => new RegExp(`(?<![\\w])${String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`, "gi");
+
 // glossaryEntries 是 termbase parseGlossary 的条目（{ en, zh, aliases }）：[KEEP] 条目已在解析层跳过，这里不再判
+// 判据：术语本身的整词、大小写不敏感匹配，不做单复数归一（单复数归一只在原文出现次数那一侧做）。
+// 返回项带 aliases：① 的译名出现次数按同一条 glossary 条目的主译名 + 别名数，不必事后按术语回查。
 export function checkTerms(mergedProse, glossaryEntries) {
   const flags = [];
   for (const e of glossaryEntries) {
@@ -38,12 +48,52 @@ export function checkTerms(mergedProse, glossaryEntries) {
     if (/[a-zA-Z]/.test(e.zh)) continue;
     const term = String(e.en).trim();
     if (!term) continue;
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(?<![\\w])${escaped}(?![\\w])`, "gi");
-    const matches = mergedProse.match(re);
-    if (matches && matches.length > 0) flags.push({ term, declared: e.zh, rawCount: matches.length });
+    const matches = mergedProse.match(wholeWordRe(term));
+    if (matches && matches.length > 0) flags.push({ term, declared: e.zh, rawCount: matches.length, aliases: e.aliases ?? [] });
   }
   return flags;
+}
+
+// ---------- ① 的对照两列（S11） ----------
+
+// 逐字、不重叠的出现次数。为什么不把译名拼进正则：译名与别名里可能有正则元字符（半角括号、小数点），
+// 拼进去要么抛错要么静默错配。
+function countLiteral(text, needle) {
+  const n = String(needle ?? "");
+  if (!n) return 0;
+  let count = 0;
+  for (let at = text.indexOf(n); at !== -1; at = text.indexOf(n, at + n.length)) count++;
+  return count;
+}
+
+// 原文出现次数：术语的每个表面形态（surfaceVariants——本身、复数形、单数形）按整词、大小写不敏感计数后相加
+// （整词匹配下各形态互不重叠：agent 与 agents 不会落在同一处）。单复数归一只在这一侧做——原文里 agent / agents
+// 指同一个东西；译文的裸英文残留仍按术语本身的整词计（checkTerms 判据不变）。
+function countSource(source, term) {
+  let n = 0;
+  for (const form of surfaceVariants(term)) n += (source.match(wholeWordRe(form)) ?? []).length;
+  return n;
+}
+
+// 给已入 ① 表的术语补 sourceCount（原文出现次数）与 zhCount（译名出现次数）。
+// originalText 为 null（工作目录无 chunks/）→ 两者都是 null、表里渲染成 —：原文未知 ≠ 原文里出现 0 次。
+// 译名出现次数这时其实算得出来，但降级时一并不出——半份对照容易被当成完整对照。
+function withTermContext(termFlags, mergedText, originalText) {
+  if (originalText == null) {
+    for (const f of termFlags) Object.assign(f, { sourceCount: null, zhCount: null });
+    return termFlags;
+  }
+  // 原文视图 = candidateView（S3 的五步剥离：围栏 / 行内代码 / URL / 裸域名 / HTML 标签）的正文 + 标题行：
+  // 标题行也是原文；与候选计数同一个视图，不另抄一份剥离正则
+  const view = candidateView(originalText);
+  const source = `${view.body}\n${view.headings.join("\n")}`;
+  // 译文只剥锚行：锚行是原文照录，不算译文；中文标题行与正文照数
+  const translated = stripHeadingAnchors(mergedText);
+  for (const f of termFlags) {
+    f.sourceCount = countSource(source, f.term);
+    f.zhCount = [f.declared, ...(f.aliases ?? [])].reduce((sum, z) => sum + countLiteral(translated, z), 0);
+  }
+  return termFlags;
 }
 
 // ---------- ② 注释密度离群（fork 源继承） ----------
@@ -146,9 +196,10 @@ export function styleSamples(chunkTexts) {
 
 // ---------- 汇总 ----------
 
-export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard }) {
-  const prose = proseOnly(mergedText);
-  const termFlags = glossaryEntries ? checkTerms(prose, glossaryEntries) : [];
+export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard, originalText = null }) {
+  const prose = proseOnly(mergedText); // 底料锚用：去代码后的底料量
+  // ① 的判定视图另取 stripMechanical：proseOnly 不剥括注，首现括注「中文（English）」会被算成裸英文残留
+  const termFlags = glossaryEntries ? withTermContext(checkTerms(stripMechanical(mergedText), glossaryEntries), mergedText, originalText) : [];
   const outliers = annotationOutliers(chunkTexts);
   const fmt = checkFormat(mergedText);
   const pairs = headingPairs(mergedText);
@@ -164,8 +215,10 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
   L.push("## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）", "");
   if (!termFlags.length) L.push("- 无残留。");
   else {
-    L.push("| 术语 | 已定译法 | 正文裸英文出现次数 |", "|------|----------|----------------------|");
-    for (const t of termFlags) L.push(`| ${t.term} | ${t.declared} | ${t.rawCount} |`);
+    // 披露降级：决策 subagent 只读这一页，不写明的话 — 会被读成 0 次
+    if (originalText == null) L.push("- 原文对照不可得（读不到 chunks/ 的 chunk 文件）——后两列记 —，不是 0。", "");
+    L.push("| 术语 | 已定译法 | 正文裸英文出现次数 | 原文出现次数 | 译名出现次数 |", "|------|----------|----------------------|--------------|--------------|");
+    for (const t of termFlags) L.push(`| ${t.term} | ${t.declared} | ${t.rawCount} | ${t.sourceCount ?? "—"} | ${t.zhCount ?? "—"} |`);
   }
   L.push("");
 
@@ -214,6 +267,20 @@ export { parseGlossary };
 
 // ---------- 主流程 ----------
 
+// 原文 chunk 拼成的 originalText（① 的原文出现次数）。文件名匹配同 S7（termbase.mjs readWorkdir）：
+// chunk-<NN[X]>-<slug>.md，按 NN 升序、直接拼接——终检的分母复核按拼接后的字节对原文 sha，所以不加分隔符。
+// 没有 chunks/ 目录、或目录里没有匹配的文件 → null：原文未知 ≠ 原文里出现 0 次。
+function readOriginalChunks(dir) {
+  const cdir = path.join(dir, "chunks");
+  const names = fs.existsSync(cdir) ? fs.readdirSync(cdir) : [];
+  const texts = names
+    .map((f) => ({ f, m: f.match(/^chunk-(\d{2,3})X?-/) }))
+    .filter((x) => x.m)
+    .sort((a, b) => Number(a.m[1]) - Number(b.m[1]))
+    .map((x) => fs.readFileSync(path.join(cdir, x.f), "utf-8"));
+  return texts.length ? texts.join("") : null;
+}
+
 export function runConsistency(dir, opts = {}) {
   const title = (() => {
     const f = fs.readdirSync(dir).find((x) => /^original-/.test(x));
@@ -248,7 +315,8 @@ export function runConsistency(dir, opts = {}) {
     : [];
 
   const hasStyleCard = fs.existsSync(path.join(dir, "style-card.md"));
-  const { checklist, stats } = buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard });
+  const originalText = readOriginalChunks(dir);
+  const { checklist, stats } = buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard, originalText });
 
   const outPath = opts.output ?? path.join(dir, `consistency-${title}.md`);
   fs.writeFileSync(outPath, checklist, "utf-8");

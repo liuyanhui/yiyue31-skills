@@ -6,6 +6,8 @@
 //              ⑤ 间距清点 ⑥ 接缝拼料（边界首末段）⑦ 文风抽样（每 chunk 首段）
 //   - runConsistency：工作目录推导 + 交付物去头回退 + 清单落盘 consistency-<title>.md
 //   - CLI 冒烟（--json / 异常目录退出 2）
+//   - TC-A-08（S11）TA11-1 / 2 / 3 / 5：① 的判定视图改 stripMechanical（括注对不算残留）+ 原文 / 译名出现次数两列
+//     （TA11-4 不适用——卡上写明 ⑧ 不接入）
 //
 // 运行：node --test scripts/test/unit/consistency.test.mjs
 
@@ -26,6 +28,7 @@ import {
   spacingInventory,
   seamEntries,
   styleSamples,
+  buildChecklist,
   runConsistency,
 } from "../../consistency.mjs";
 
@@ -180,4 +183,138 @@ test("CLI：--json 出 outPath/stats；非工作目录退出 2", () => {
   } finally {
     fs.rmSync(empty, { recursive: true, force: true });
   }
+});
+
+// ---------- TC-A-08（S11）：① 的计量修正 ----------
+// 字段名：sourceCount = 原文出现次数 n，zhCount = 译名出现次数 m（整数；原文未知时为 null，表里渲染成 —）。
+
+test("TA11-1：无 chunks/ 时行为保持——exit 0、termFlags 仍 1 条、① 新两列为 —", () => {
+  const { dir } = workdir();
+  try {
+    const r = runConsistency(dir);
+    assert.equal(r.exitCode, 0);
+    assert.equal(r.stats.termFlags.length, 1);
+    const [f] = r.stats.termFlags;
+    assert.equal(f.term, "pipeline");
+    assert.equal(f.rawCount, 1);
+    // 原文未知 ≠ 原文里出现 0 次：是 null，不是 0
+    assert.equal(f.sourceCount, null);
+    assert.equal(f.zhCount, null);
+    assert.ok(r.checklist.includes("| 术语 | 已定译法 | 正文裸英文出现次数 | 原文出现次数 | 译名出现次数 |"), "① 表头五列");
+    assert.ok(r.checklist.includes("| pipeline | 管线 | 1 | — | — |"), "新两列渲染成 —");
+    // chunks/ 在、但没有文件名匹配的文件（个位编号 / 不以 chunk- 起头）→ 原文仍未知，清单逐字不变
+    fs.mkdirSync(path.join(dir, "chunks"));
+    fs.writeFileSync(path.join(dir, "chunks", "chunk-1-x.md"), "pipeline pipeline\n", "utf-8");
+    fs.writeFileSync(path.join(dir, "chunks", "notes.md"), "pipeline\n", "utf-8");
+    assert.equal(runConsistency(dir).checklist, r.checklist);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA11-2：首现括注「中文（English）」不算裸英文残留；改成裸英文才报", () => {
+  const { dir } = workdir();
+  try {
+    fs.writeFileSync(path.join(dir, "glossary-cct.md"), "| English Term | Translation | C |\n|---|---|---|\n| agent | 智能体 | c |\n| Introduction | 引言 | c |\n", "utf-8");
+    const scan = (text) => {
+      fs.writeFileSync(path.join(dir, "merged-draft.md"), text, "utf-8");
+      return runConsistency(dir).stats.termFlags.map((f) => `${f.term}×${f.rawCount}`);
+    };
+    // 全角括注对（阶段 B 的合规首现括注）、标题锚行、URL 里的英文：都是契约产物，不是残留
+    assert.deepEqual(scan("# 引言\n*Introduction*\n\n智能体（agent）启动，见 https://example.com/agent。\n"), []);
+    // 半角括注对同判
+    assert.deepEqual(scan("智能体(agent)启动。\n"), []);
+    // 同一行：括注里的不计，括注外的裸英文计 1
+    assert.deepEqual(scan("智能体（agent）启动，agent 再现。\n"), ["agent×1"]);
+    // 裸英文才报：Introduction 出现在正文（不在锚行）
+    assert.deepEqual(scan("这是 Introduction 的正文。\n"), ["Introduction×1"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA11-3：有 chunks/ 时 n、m 为整数，且等于按 S11 口径手算的值", () => {
+  const { dir } = workdir();
+  try {
+    const cdir = path.join(dir, "chunks");
+    fs.mkdirSync(cdir);
+    const chunk = (name, text) => fs.writeFileSync(path.join(cdir, name), text, "utf-8");
+    chunk("chunk-01-data.md", [
+      "# Data Flow",
+      "",
+      "The pipeline moves data, and `pipeline` sits in code. This pipelined approach is another word.",
+      "",
+      "Each agent calls it. Agents cooperate. See https://example.com/agent for details.",
+      "",
+    ].join("\n"));
+    chunk("chunk-02X-more.md", ["## More Agents", "", "An AGENT helps. The vector store scales, and vector stores too.", ""].join("\n"));
+    // 诱饵：文件名不匹配（个位编号 / 不以 chunk- 起头）——被读了 n 就被抬高（pipeline +3、agent +3、vector store +1）
+    chunk("chunk-1-decoy.md", "pipeline agent vector store pipeline agent\n");
+    chunk("notes.md", "pipeline agent\n");
+    fs.writeFileSync(
+      path.join(dir, "merged-draft.md"),
+      [
+        "# 管线",
+        "",
+        "*Pipeline*",
+        "",
+        "管线搬运数据，第二条 pipeline 紧随。每个代理各就各位。",
+        "",
+        "## 更多代理",
+        "",
+        "*More Agents*",
+        "",
+        "智能体调用管线。agent 仍在。向量库与 vector store 并存，vector stores 也在。",
+        "",
+      ].join("\n"),
+      "utf-8"
+    );
+    fs.writeFileSync(
+      path.join(dir, "glossary-cct.md"),
+      "| English Term | Translation | C |\n|---|---|---|\n| pipeline | 管线 | c |\n| agent | 智能体/代理 | c |\n| vector store | 向量库 | c |\n",
+      "utf-8"
+    );
+    // 手算（S11 口径；先算后写）。
+    // 裸英文（判定视图 stripMechanical：锚行 *Pipeline* / *More Agents* 被剥）：三条各 1 处；vector stores 不整词匹配 vector store。
+    // n = candidateView 原文视图（正文 + 标题行）里各表面形态的整词、大小写不敏感次数之和：
+    //   pipeline（pipeline / pipelines）    正文 1；行内代码里的那处被剥；pipelined 不是整词            → 1
+    //   agent（agent / agents）             agent 1 + Agents 1 + AGENT 1 + 标题行 More Agents 1；URL 里的被剥 → 4
+    //   vector store（vector store / vector stores）                                                              → 2
+    // m = stripHeadingAnchors(merged) 里主译名与别名的逐字次数之和：
+    //   pipeline → 管线        标题行 1 + 正文 2                                                              → 3
+    //   agent → 智能体 1 + 别名 代理 2（标题行 1 + 正文 1）                                                    → 3
+    //   vector store → 向量库  1                                                                               → 1
+    const r = runConsistency(dir);
+    assert.equal(r.exitCode, 0);
+    const rows = r.stats.termFlags.map((f) => [f.term, f.rawCount, f.sourceCount, f.zhCount]);
+    assert.deepEqual(rows, [["pipeline", 1, 1, 3], ["agent", 1, 4, 3], ["vector store", 1, 2, 1]]);
+    for (const f of r.stats.termFlags) {
+      assert.ok(Number.isInteger(f.sourceCount), `${f.term} 的原文出现次数是整数`);
+      assert.ok(Number.isInteger(f.zhCount), `${f.term} 的译名出现次数是整数`);
+    }
+    assert.ok(r.checklist.includes("| agent | 智能体 | 1 | 4 | 3 |"), "① 表按五列出");
+    assert.ok(!r.checklist.includes("原文对照不可得"), "有 chunks/ 时不披露降级");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TA11-5：正则元字符——术语按字面整词匹配，译名与别名逐字数（不拼正则）", () => {
+  // 术语转义：裸英文残留（checkTerms）与原文出现次数（n）共用同一条整词正则。Pair(s) 不转义会读成
+  // 「Pair + 可选 s」，Pair(s) / Pairs / Pair 三处全中
+  const pairEntry = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| Pair(s) | 配对 | c |\n");
+  assert.deepEqual(checkTerms("Pair(s) appears once. Pairs appear too. Pair as well.", pairEntry).map((f) => [f.term, f.rawCount]), [["Pair(s)", 1]]);
+  // 译名逐字数：别名「成双(pair)」在译文里按字面 1 处；拼进正则就读成「成双pair」→ 0 处，m 成 1。
+  // 手算：裸英文 1（「成双(pair)」是括注对，判定视图里被剥，只剩正文那处 pair）；n = pair 1 + Pairs 1 = 2；
+  //       m = 配对 1 + 成双(pair) 1 = 2
+  const glossaryEntries = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| pair | 配对/成双(pair) | c |\n");
+  const { checklist, stats } = buildChecklist({
+    mergedText: "配对一处，成双(pair) 一处。正文残留 pair。",
+    glossaryEntries,
+    chunkTexts: [],
+    hasStyleCard: false,
+    originalText: "A pair appears. Pairs too.",
+  });
+  assert.deepEqual(stats.termFlags.map((f) => [f.term, f.rawCount, f.sourceCount, f.zhCount]), [["pair", 1, 2, 2]]);
+  assert.ok(checklist.includes("| pair | 配对 | 1 | 2 | 2 |"));
 });
