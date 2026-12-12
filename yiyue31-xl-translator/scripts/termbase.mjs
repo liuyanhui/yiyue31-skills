@@ -178,12 +178,37 @@ export function fenceAwareAnnotationMatches(text) {
 // 多个 chunk 的台账里各保留一次，只有跨 chunk 聚合才看得见。同 chunk 的重复不靠台账判：台账解析
 // 返回集合、相同的行被折叠，判据只能是译文里同一括注的出现次数（D14）。
 
-// 括注豁免——跨 chunk 与同 chunk 两条路径同一规则（S9）：以 http:// 或 https:// 开头的，或在精选表
-// 左值集合里的。左值比对是**原样相等**：精选表是逐字冻结格式，兑现时也按左值逐字呈现，不归一大小写与单复数。
-// exempt 接受 Set 或任意可迭代；null / 缺省按空集。
+// 文件路径与裸域名的括注（S9 修订稿；用户 2026-12-12 裁定）。为什么豁免：这一类在译文里原样保留，不存在译法漂移，
+// 重复是天然的——真实运行的同 chunk 重复 13 处里有 10 处是它，不豁免则重跑必报一批假 FAIL。
+// 判据（作用于去首尾空白后的括注串）：不含空白，且满足其一——
+//   裸域名   BARE_DOMAIN_RE（只认小写）
+//   文件路径 含一个带扩展名的文件名段（FILE_SEGMENT_RE），且该段的主干不是大小写混合（全小写、全大写或不含字母；
+//            主干 = 该段去掉起首的 /、\ 或 .，再去掉末尾的扩展名）
+// 为什么这样设闸：豁免一个真术语括注等于漏掉一次重复检查，所以只认"小写扩展名 + 主干不混合大小写"——
+// Node.js、Next.js（主干混合大小写）是产品名，不算；ASP.NET（扩展名大写）、GPT-5.5（点号后是数字）、
+// Claude 3.5 Sonnet（含空白）、and/or 与 chunks/03（没有点分扩展名段）都不算。
+// 为什么看原串而不是归一键：annoKey 会抹平大小写，而判据要靠原串的大小写区分 CLAUDE.md（文件名，豁免）与
+// Node.js（产品名，不豁免）。纯函数，入参任意。
+const BARE_DOMAIN_RE = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/\S*)?$/;
+const FILE_SEGMENT_RE = /(?:^|[/\\.])[A-Za-z0-9_-]*\.[a-z]{2,10}(?=$|[/\\?:#])/g;
+export function isPathOrDomain(s) {
+  const t = String(s ?? "").trim();
+  if (!t || /\s/.test(t)) return false;
+  if (BARE_DOMAIN_RE.test(t)) return true;
+  for (const m of t.matchAll(FILE_SEGMENT_RE)) {
+    const stem = m[0].replace(/^[/\\.]/, "").replace(/\.[a-z]{2,10}$/, "");
+    if (!(/[a-z]/.test(stem) && /[A-Z]/.test(stem))) return true;
+  }
+  return false;
+}
+
+// 括注豁免——跨 chunk 与同 chunk 两条路径同一规则（S9），判定只有这一处：以 http:// 或 https:// 开头的、
+// 文件路径与裸域名（isPathOrDomain），或在精选表左值集合里的。左值比对是**原样相等**：精选表是逐字冻结格式，
+// 兑现时也按左值逐字呈现，不归一大小写与单复数。exempt 接受 Set 或任意可迭代；null / 缺省按空集。
 export function isExemptAnnotation(s, exempt) {
   const t = String(s ?? "");
   if (/^https?:\/\//.test(t)) return true;
+  if (isPathOrDomain(t)) return true;
   return (exempt instanceof Set ? exempt : new Set(exempt ?? [])).has(t);
 }
 
@@ -204,7 +229,8 @@ export function duplicateAnnotations(text, { exempt } = {}) {
 
 // 跨 chunk 括注重复（纯函数）。ledgers = [{ nn, keep }]，keep 即 parseLedger(text).keep（集合）。
 // 同一归一键（annoKey）出现在 ≥2 个不同 chunk 的保留集里 → cross 一条：owner = 最小的 chunk 号
-// （全文首现保留处），violators = 其余 chunk 号（升序）。URL 括注与精选表左值不参与。
+// （全文首现保留处），violators = 其余 chunk 号（升序）。URL 括注、文件路径与裸域名括注、精选表左值不参与——
+// 豁免判定只有 isExemptAnnotation 一处，与同 chunk 路径（duplicateAnnotations）共用。
 // cross 按 owner 升序、同 owner 按键的码位序——输出确定，不随入参顺序变。
 export function findDuplicateKeeps(ledgers, { exempt } = {}) {
   const byKey = new Map(); // key → 出现过该键的 chunk 号集合（同一 chunk 保留 «agent» 与 «Agents» 只算一处）

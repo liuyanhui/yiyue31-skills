@@ -49,6 +49,8 @@ import {
   resolveCoverage,
   judgeCoverage,
   findDuplicateKeeps,
+  isExemptAnnotation,
+  isPathOrDomain,
   englishAnnotationMatches,
   fenceAwareAnnotationMatches,
   duplicateAnnotations,
@@ -332,7 +334,8 @@ test("parseSpecialPhrases 夹具 3/3：空串 → []；CRLF 行尾与紧贴 :: �
   ]);
 });
 
-// ---------- TA6：括注重复（S9；TC-A-06）——跨 chunk 聚合在此；豁免与同 chunk 在 verify-mech.test.mjs ----------
+// ---------- TA6：括注重复（S9；TC-A-06）——跨 chunk 聚合在此（TA6-1 / TA6-2）；URL 与精选表左值的豁免、同 chunk 在
+// verify-mech.test.mjs（TA6-3 / TA6-4）；文件路径与裸域名的豁免在此（TA6-5 / TA6-6；TC-A-12） ----------
 
 const keepOf = (s) => parseLedger(s).keep;
 
@@ -409,6 +412,105 @@ test("TA6-2 单复数归一（D6）：c03 保留 «agent»、c07 保留 «Agents
     findDuplicateKeeps([{ nn: 1, keep: keepOf("- «the agents» → 保留\n") }, { nn: 6, keep: keepOf("- «The Agent» → 保留\n") }]),
     { cross: [{ key: "the agent", owner: 1, violators: [6] }] },
   );
+});
+
+// ---------- TC-A-12：括注豁免加文件路径与裸域名（S9 修订稿；用户 2026-12-12 裁定）----------
+//
+// 为什么豁免：这一类在译文里原样保留，不存在译法漂移；真实运行的同 chunk 重复 13 处里有 10 处是它。
+// 为什么设闸（只认"小写扩展名 + 主干不混合大小写"）：豁免一个真术语括注等于漏掉一次重复检查。
+// 两条路径（findDuplicateKeeps / duplicateAnnotations）都只调 isExemptAnnotation，判定只有那一处。
+
+// 卡面正例：文件路径与裸域名
+const PATH_OR_DOMAIN_YES = [
+  "plan.md",
+  "settings.json",
+  ".env",
+  ".claude/settings.json",
+  "CLAUDE.md",
+  ".claude/skills/secure-api-review/SKILL.md",
+  "airstreet.com",
+  "press.airstreet.com",
+  "airstreet.com/event",
+];
+// 卡面反例 + 它被哪道闸拦下
+const PATH_OR_DOMAIN_NO = [
+  ["GPT-5.5", "点号后是数字（扩展名须是 2–10 个小写字母）"],
+  ["Node.js", "主干混合大小写"],
+  ["Next.js", "主干混合大小写"],
+  ["ASP.NET", "扩展名大写"],
+  ["Claude 3.5 Sonnet", "含空白"],
+  ["and/or", "没有点分扩展名段"],
+  ["chunks/03", "没有点分扩展名段"],
+  ["agent", "没有点分扩展名段"],
+  ["python 3.12", "含空白"],
+];
+
+test("TA6-5 isPathOrDomain：正例（文件路径与裸域名）为 true；反例为 false 且逐条注明被哪道闸拦下；每道闸另有只改一处的最小对照", () => {
+  for (const s of PATH_OR_DOMAIN_YES) assert.equal(isPathOrDomain(s), true, `正例「${s}」`);
+  for (const [s, gate] of PATH_OR_DOMAIN_NO) assert.equal(isPathOrDomain(s), false, `反例「${s}」——闸：${gate}`);
+  // 每道闸的最小对照（只改一处，结论翻转）——反例的"闸"不是注释里的说法，是量出来的：
+  //   主干混合大小写：CLAUDE.md（全大写）豁免，Claude.md（混合）不豁免；加目录前缀排除裸域名那条正则后同理
+  assert.equal(isPathOrDomain("Claude.md"), false, "闸：主干混合大小写");
+  assert.equal(isPathOrDomain("lib/node.js"), true, "同一段、主干全小写 → 豁免");
+  assert.equal(isPathOrDomain("lib/Node.js"), false, "同一段、主干混合大小写 → 不豁免");
+  //   扩展名大写：主干照旧全大写，只差扩展名大小写
+  assert.equal(isPathOrDomain("CLAUDE.MD"), false, "闸：扩展名大写");
+  //   点号后是数字：python3.12 去掉空白后仍不豁免
+  assert.equal(isPathOrDomain("python3.12"), false, "闸：点号后是数字");
+  //   含空白：CLAUDE .md 只多一个空格
+  assert.equal(isPathOrDomain("CLAUDE .md"), false, "闸：含空白");
+  //   没有点分扩展名段：补上扩展名就豁免（主干 03 不含字母）
+  assert.equal(isPathOrDomain("chunks/03.md"), true, "闸：没有点分扩展名段");
+  // 作用于去首尾空白后的串：首尾空白不算"含空白"
+  assert.equal(isPathOrDomain("  .claude/settings.json \n"), true, "去首尾空白后判断");
+  assert.equal(isPathOrDomain(" airstreet.com/event "), true);
+  // 域名形而主干混合大小写（Airstreet.com）：裸域名正则只认小写，文件名段的主干又是混合 → 不认
+  assert.equal(isPathOrDomain("Airstreet.com"), false, "域名标签含大写，且主干 Airstreet 混合大小写");
+  // 入参任意：null / undefined / 空串 / 纯空白 → false
+  for (const v of [null, undefined, "", "   "]) assert.equal(isPathOrDomain(v), false, `入参 ${String(v)}`);
+});
+
+test("TA6-6 文件路径与裸域名的豁免两条路径都跟随：同 chunk 与跨 chunk 都不报、不依赖精选表；真术语的重复照报；判据看原串不看归一键", () => {
+  // 同 chunk（duplicateAnnotations）：同一括注出现两次，是文件路径 / 裸域名时不报——不传 exempt 也一样（这一类不看精选表）
+  assert.deepEqual(duplicateAnnotations("计划（plan.md）见下，另见计划（plan.md）。"), []);
+  assert.deepEqual(duplicateAnnotations("规范（CLAUDE.md）与规范（CLAUDE.md）。"), []);
+  assert.deepEqual(
+    duplicateAnnotations("配置（.claude/settings.json）与配置（.claude/settings.json）、站点（airstreet.com/event）与站点（airstreet.com/event）。"),
+    [],
+  );
+  // 对照：形似而不豁免的括注出现两次 → 照报（key 是 annoKey 的输出：词尾 s 被归一掉，与豁免判据无关）
+  assert.deepEqual(duplicateAnnotations("运行时（Node.js）与运行时（Node.js）。"), [{ key: "node.j", count: 2 }]);
+  assert.deepEqual(duplicateAnnotations("模型（GPT-5.5）与模型（GPT-5.5）。"), [{ key: "gpt-5.5", count: 2 }]);
+  assert.deepEqual(duplicateAnnotations("甲（and/or）与乙（and/or）。"), [{ key: "and/or", count: 2 }]);
+  // 豁免的那几处整体跳过，同一句里的真术语重复照报——豁免不吞别处的检查
+  assert.deepEqual(duplicateAnnotations("计划（plan.md）与计划（plan.md）；智能体（agent）与（agent）。"), [{ key: "agent", count: 2 }]);
+  // 跨 chunk（findDuplicateKeeps）：两个 chunk 的台账都保留同一文件路径 / 裸域名 → 无 cross
+  const both = (s) => [3, 7].map((nn) => ({ nn, keep: keepOf(`- «${s}» → 保留\n`) }));
+  assert.deepEqual(findDuplicateKeeps(both("plan.md")), { cross: [] });
+  assert.deepEqual(findDuplicateKeeps(both("CLAUDE.md")), { cross: [] });
+  assert.deepEqual(findDuplicateKeeps(both(".claude/settings.json")), { cross: [] });
+  assert.deepEqual(findDuplicateKeeps(both("airstreet.com/event")), { cross: [] });
+  // 对照：同一夹具里放一个真术语（agent）重复 → 照报，且只报它
+  const mixed = (nn) => ({ nn, keep: keepOf("- «plan.md» → 保留\n- «agent» → 保留\n") });
+  assert.deepEqual(findDuplicateKeeps([mixed(3), mixed(7)]), { cross: [{ key: "agent", owner: 3, violators: [7] }] });
+  assert.deepEqual(findDuplicateKeeps(both("Node.js")), { cross: [{ key: "node.j", owner: 3, violators: [7] }] });
+  // 一个 chunk 写豁免形、另一个写不豁免形（Plan.md 主干混合大小写）：豁免的那处整体跳过，只剩一个 chunk → 不成 cross
+  assert.deepEqual(
+    findDuplicateKeeps([{ nn: 3, keep: keepOf("- «plan.md» → 保留\n") }, { nn: 7, keep: keepOf("- «Plan.md» → 保留\n") }]),
+    { cross: [] },
+  );
+  // 判据看原串、不看归一键：«Claude.md» 主干混合大小写 → 不豁免；归一键抹平大小写后是 claude.md，拿键去判会被误豁免
+  assert.equal(annoKey("Claude.md"), "claude.md");
+  assert.equal(isPathOrDomain("Claude.md"), false);
+  assert.equal(isPathOrDomain("claude.md"), true);
+  assert.deepEqual(findDuplicateKeeps(both("Claude.md")), { cross: [{ key: "claude.md", owner: 3, violators: [7] }] });
+  assert.deepEqual(duplicateAnnotations("（Claude.md）与（Claude.md）。"), [{ key: "claude.md", count: 2 }]);
+  // 豁免判定函数本身：这一类不需要精选表；精选表左值照旧按原样相等豁免
+  assert.equal(isExemptAnnotation(".claude/settings.json", null), true);
+  assert.equal(isExemptAnnotation("Node.js", null), false);
+  assert.equal(isExemptAnnotation("Claude.md", null), false);
+  assert.equal(isExemptAnnotation("Node.js", new Set(["Node.js"])), true, "左值原样相等");
+  assert.equal(isExemptAnnotation("Claude.md", new Set(["claude.md"])), false, "左值不做大小写归一");
 });
 
 // ---------- TC-A-06 做法B：括注匹配迁入 termbase（迁移前后输出相同 + 原处再导出） ----------

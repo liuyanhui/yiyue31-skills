@@ -22,7 +22,7 @@
 //      空集对非空台账即 FAIL）；R23 精选表兑现：chunk 原文含左值 → 译文须以 中文（English）括注形态
 //  6.5 括注重复（scoped/chunk，T7）：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，
 //      违规方 = 其余 chunk）或同 chunk 译文里同一括注出现 ≥2 次 → 违规 chunk 报 annotation-dup；
-//      URL 括注与精选表左值豁免
+//      URL 括注、文件路径与裸域名括注（原样保留、无译法漂移）、精选表左值豁免
 //   7. 标题双语锚（global）：分母 = 原文 fence 感知标题扫描（segment.mjs 同款状态机）；
 //      逐标题核对中文标题行 + 次行锚 `*English*` 逐字相等 + 级别序列一致；brief 关闭时随披露跳过
 //   8. G4 结构化核验（global）：冷读台账覆盖矩阵 = 全稿（逐 chunk sha）；pm-review 选样全覆盖
@@ -520,7 +520,9 @@ export function runGate(dir, opts = {}) {
   // 全文只保留首现那一处（adjudicate-prompt.md）：同一括注在多个 chunk 的台账里各保留一次 = 裁定互相矛盾；
   // 同 chunk 译文里同一括注出现 ≥2 次同理（台账解析返回集合、相同的行被折叠，故以译文出现次数为准，D14）。
   // 同一括注 = annoKey 归一后同键（«agent» 与 «Agents» 同判）。归属 = 最小 chunk 号，违规方 = 其余 chunk——
-  // scope 落在违规 chunk（回 Step 4 删标记）。URL 括注与精选表左值豁免。计入"连续 FAIL ≥3"，不豁免。
+  // scope 落在违规 chunk（回 Step 4 删标记）。URL 括注、文件路径与裸域名括注、精选表左值豁免——URL 与路径 /
+  // 域名在译文里原样保留，不存在译法漂移；路径 / 域名只认"小写扩展名 + 主干不混合大小写"，免得放过真术语括注。
+  // 判定在 termbase 的 isExemptAnnotation，两条路径共用。计入"连续 FAIL ≥3"，不豁免。
   for (const x of findDuplicateKeeps(ledgerRows, { exempt }).cross) {
     for (const v of x.violators) push(v, "annotation-dup", `括注重复：「${x.key}」全文已在 chunk ${nn2(x.owner)} 保留，本 chunk 再现应删除标记（首现 c${nn2(x.owner)}）`);
   }
