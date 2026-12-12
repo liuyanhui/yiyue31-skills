@@ -24,34 +24,35 @@
 | TC-A-07 | 4fbf921 | keep-list 正文保留：`stripHeadingAnchors` 抽取 + 检查 `keep-list-body` |
 | TC-A-08 | c83a60e | Step 8 清单：① 换共享散文视图（D8），加原文 / 译名出现次数两列 |
 | TC-A-11 | be4d462 | 候选单元改造与重标：**过门**（噪声 4.2% / 3.2%） |
-| 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67、8f66de4 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；d608960 是本文的重写，a8a3f67 是三项裁定的记录，8f66de4 是 TC-A-05 的收尾 |
+| TC-A-12 | 8b7d1d6 | 括注重复豁免文件路径与裸域名：`isPathOrDomain`，两条路径共用 |
+| 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67、8f66de4、1a8a407 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；d608960 是本文的重写，a8a3f67 是三项裁定的记录，8f66de4、1a8a407 是 TC-A-05、TC-A-08 的收尾 |
 
-**测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-12 在 HEAD 9ca91e5 上实跑；final-gate 与 consistency 两格是各卡之后单跑的数，其余文件自那以后没动过）：
+**测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-12 在 HEAD 9ca91e5 上实跑；final-gate、consistency、termbase 三格是各卡之后单跑的数，其余文件自那以后没动过）：
 
 | 文件 | TC-A-00 | 现在 | 文件 | TC-A-00 | 现在 |
 |---|---|---|---|---|---|
 | consistency | 10 | **14** | segment | 11 | 11 |
 | derive-bilingual | 23 | 23 | sizes | 4 | 4 |
 | final-gate | 35 | **44** | status | 55 | **58** |
-| handoff | 14 | 14 | termbase | — | **69** |
+| handoff | 14 | 14 | termbase | — | **71** |
 | import-draft | 10 | 10 | verify-mech | 40 | **48** |
 | merge | 18 | 18 | word-counter | 3 | 3 |
 | probe | 9 | 9 | merge.regression | 7 | 7 |
 | | | | segment.regression | 8 | 8 |
-| **合计** | **247** | **340** | | | |
+| **合计** | **247** | **342** | | | |
 
 全绿，0 失败 0 跳过 0 todo。粗体是变过的文件。TC-A-10 对账用这张表：用例数 = 247 + 新增，零删除零改名（基线是 TC-A-00 的 247；之后新增的用例改名不计）。
 
 **工作区与远端**：
 
 - 工作区干净，只有两类未跟踪文件：`docs/term-consistency/execution-plan-TC-A.md`（历史工作稿，用户指示不提交，内容已并入本文 §1–§11）和 `probe/truth/*.json` 四个残留（不提交、不删除）。
-- **17 笔提交没有 push**（到本文所在提交为止；提交本文前用 `git rev-list --count origin/master..HEAD` 实查是 16 笔）。用户没有要求 push，所以没推；**换机前要先 push**。
+- **19 笔提交没有 push**（到本文所在提交为止；提交本文前用 `git rev-list --count origin/master..HEAD` 实查是 18 笔）。用户没有要求 push，所以没推；**换机前要先 push**。
 - `refined-stock` 仓库（`/home/claude/project/refined-stock`）的 `git status --porcelain` 为空，全程只读。
 
 **下一步与阻塞点**（2026-12-12 更新）：
 
-1. **TC-A-05（1d10332）、TC-A-08（c83a60e）已完成并提交**。三项待裁定已落定（§1.5），目前没有待裁定的项，也没有阻塞点。
-2. 下一步按序：**TC-A-12**（括注重复豁免文件路径与裸域名）→ TC-A-09（文档与登记）→ TC-A-10（收尾）。各卡状态看 §4。
+1. **TC-A-05（1d10332）、TC-A-08（c83a60e）、TC-A-12（8b7d1d6）已完成并提交**。三项待裁定已落定（§1.5），目前没有待裁定的项，也没有阻塞点。
+2. 下一步按序：TC-A-09（文档与登记）→ TC-A-10（收尾）。各卡状态看 §4。
 3. TC-A-10 之后另开会话做独立评估（§11），通过之前不进批 B。
 
 ### 0.2 怎么接着做（冷启动步骤）
@@ -308,7 +309,7 @@ node termbase.mjs <workdir> --verb coverage   [--min-freq N] [--json]
 >   - **文件路径**：含一个带扩展名的文件名段——`(?:^|[/\\.])[A-Za-z0-9_-]*\.[a-z]{2,10}(?=$|[/\\?:#])`，且该段的**主干不是大小写混合**（全小写、全大写或不含字母；主干 = 该段去掉起首的 `/`、`\` 或 `.`，再去掉末尾的扩展名）。例：`plan.md`、`settings.json`、`.env`、`.claude/settings.json`、`.claude/agents`、`docs/foo/bar.md`、`CLAUDE.md`、`.claude/skills/secure-api-review/SKILL.md`。
 > - **为什么这样设闸**：豁免一个真术语括注等于漏掉一次重复检查，所以只认"小写扩展名 + 主干不混合大小写"。`Node.js`、`Next.js`（主干混合大小写）是产品名，不算；`ASP.NET`（扩展名是大写）不算；`GPT-5.5`（点号后是数字）、`Claude 3.5 Sonnet`（含空白）不算；`and/or`、`chunks/03`（没有点分扩展名段）不算。判据作用于**原串**而不是归一键——`annoKey` 会把大小写抹平，判据需要原串的大小写。
 > - **量过的结果**（纯函数、只读，5 个已交付运行）：同 chunk 重复 13 处 → 3 处，剩下的是真实术语 `RSI` ×2、`Reasoning` ×3、`Reasoning` ×2。初稿写的是"整串不含大写字母"，量出来只降到 6 处——漏掉三个全大写的文件名（`CLAUDE.md`、`SKILL.md`、`REVIEW.md`），冻结前改掉了。
-> - **已知局限**（写进 terminology.md）：不含任何点分扩展名段的路径（`chunks/03`）与带大写扩展名的文件名不在豁免内，照常计入重复。
+> - **已知局限**（写进 terminology.md）：不含任何点分扩展名段的路径（`chunks/03`）、带大写扩展名的文件名、主干混合大小写的文件名（`MyComponent.tsx`、`Claude.md`）不在豁免内，照常计入重复；全小写写出的带点产品名（`node.js`、`asp.net`）会被当成文件名豁免。
 
 **跨 chunk**——termbase 纯函数 `findDuplicateKeeps(ledgers, { exempt })` → `{ cross: [{ key, owner, violators }] }`。`ledgers = [{ nn, keep: Set<string> }]`，`keep` 即 `parseLedger(text).keep`（是集合）。同一键出现在 ≥2 个不同 chunk 的保留集里 → 一条 cross，owner = 最小的 chunk 号，violators = 其余。
 
@@ -440,23 +441,12 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 - 执行记录（2026-12-12，新会话）: 实现 subagent 一轮完成。① 的判定视图换成 `stripMechanical`（D8）；① 表加「原文出现次数 / 译名出现次数」两列——n 读 `chunks/` 经 `candidateView` 按 `surfaceVariants` 各形态整词计数相加，m 在 `stripHeadingAnchors(mergedText)` 里逐字数主译名与别名；无 `chunks/` 时两列都是 `—`，表前出一行披露。`stats.termFlags` 元素新增 `sourceCount` / `zhCount`。主会话验收：consistency.test.mjs 14/14（既有 10 + 新增 TA11-1 / 2 / 3 / 5，既有断言一行未改），termbase.test.mjs 69/69（它 import 了 consistency.mjs），diff 与 S11 逐字核对。提交 c83a60e。规格含糊处的解读、规格外的一行披露、以及一条经裁定的副作用见 §10 #20。
 - 状态: 已完成（2026-12-12）
 
+- 任务ID: TC-A-12
+- 描述: 括注重复豁免文件路径与裸域名（S9 修订稿；用户 2026-12-12 裁定，§1.5 的 B）。termbase.mjs 增纯函数 `isPathOrDomain(s)` 并导出，`isExemptAnnotation` 加这一类；跨 chunk 与同 chunk 两条路径自动跟随。
+- 执行记录（2026-12-12，新会话）: 实现 subagent 一轮完成。主会话验收：termbase 71/71（既有 69 + 新增 TA6-5、TA6-6，既有断言一行未改）、verify-mech 48/48、status 58/58、final-gate 44/44（串行逐文件）；用实现后的函数在 5 个已交付运行上纯函数只读实跑——同 chunk 重复 13 → 3（`RSI` ×2、`Reasoning` ×3、`Reasoning` ×2），跨 chunk 仍是 ai-first、gpt-5.5、reasoning 三个键；refined-stock 的 porcelain 前后均为空。`status.mjs` 不动；`final-gate.mjs` 只订正两处描述豁免范围的注释。提交 8b7d1d6。解读与已知局限见 §10 #21。
+- 状态: 已完成（2026-12-12）
+
 ### 4.2 剩余的卡（原文，按序）
-
-任务ID: TC-A-12
-描述: 括注重复豁免文件路径与裸域名（S9 修订稿；用户 2026-12-12 裁定，§1.5 的 B）。termbase.mjs 增纯函数 `isPathOrDomain(s)` 并导出，`isExemptAnnotation` 加这一类；跨 chunk（`findDuplicateKeeps`）与同 chunk（`duplicateAnnotations`）两条路径自动跟随，status.mjs 与 final-gate.mjs 不动。
-约束: 判据按 S9 修订稿逐字。只扩豁免：不改归一键、message 文案、scope、违规方的阶段推导。既有 TA6-1 至 TA6-4 的断言值不改。
-任务产出: termbase.mjs 改动；termbase.test.mjs 新用例（TA6-5 起）。
-评估标准:
-  - [ ] TA6-5：`isPathOrDomain` 正例（plan.md、settings.json、.env、.claude/settings.json、CLAUDE.md、.claude/skills/secure-api-review/SKILL.md、airstreet.com、press.airstreet.com、airstreet.com/event）为 true；反例（GPT-5.5、Node.js、Next.js、ASP.NET、Claude 3.5 Sonnet、and/or、chunks/03、agent、python 3.12）为 false
-  - [ ] TA6-6：两条路径都豁免——同 chunk 译文里 `（plan.md）` 出现两次不报；两个 chunk 的台账都保留 «plan.md» 不成 cross
-  - [ ] 既有豁免与判定不变：TA6-1 至 TA6-4 结论不变；`isExemptAnnotation("https-example", …)` 仍为 false
-  - [ ] 只读实跑 5 个已交付运行（纯函数，不在运行目录里跑 CLI）：同 chunk 重复由 13 处降到 3 处（`RSI` ×2、`Reasoning` ×3、`Reasoning` ×2）；跨 chunk 仍是 ai-first、gpt-5.5、reasoning 三个键。对不上先查清，不调判据凑数（主会话定规格时已量过一遍：13 → 3）
-评估方法: 串行单跑 termbase.test.mjs、verify-mech.test.mjs；主会话用纯函数在 5 个已交付运行上只读实跑。
-依赖: TC-A-06
-最大轮次: 2
-状态: 待开始
-
----
 
 任务ID: TC-A-09
 描述: 文档与登记（S12、S13、§5）。SKILL.md 五处；新建 references/terminology.md（括注重复的豁免按 S9 修订稿写，小写佐证的代价写进"已知局限"）；analysis.md、adjudicate-prompt.md 各补一段；import-draft.mjs 的 BOUNDARY 加一行；scripts/test/README.md 加判据表、补目录结构树、改 GR5 计数。
@@ -520,7 +510,7 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | TA4 | termbase.test.mjs | `TA4-1` 至 `TA4-13`（TA4-8 起是语境内包含） |
 | TA5 | final-gate.test.mjs | `TA5-1` 至 `TA5-7`（TA5-2 把"删行改频次"拆成删行、改频次两个变体，共四种篡改；TA5-7 是 chunk 读不到不抛错，超出卡上点名的六条） |
 | TA11 | consistency.test.mjs | `TA11-1`、`TA11-2`、`TA11-3`、`TA11-5`（TA11-5 是术语转义、译名逐字数；TA11-4 因 ⑧ 不接入不适用，没有用例） |
-| TA6 | termbase.test.mjs、verify-mech.test.mjs | `TA6-1`、`TA6-2` 在 termbase；`TA6-3`、`TA6-4` 在 verify-mech（`duplicateAnnotations` 的实现在 termbase、verify-mech 原处再导出）；`TA6-5`、`TA6-6`（文件路径与裸域名豁免）待 TC-A-12 新增，放 termbase.test.mjs |
+| TA6 | termbase.test.mjs、verify-mech.test.mjs | `TA6-1`、`TA6-2` 在 termbase；`TA6-3`、`TA6-4` 在 verify-mech（`duplicateAnnotations` 的实现在 termbase、verify-mech 原处再导出）；`TA6-5`、`TA6-6`（文件路径与裸域名豁免）在 termbase.test.mjs |
 | TA7 | status.test.mjs | `TA7-1` 至 `TA7-3` |
 | TA8 | final-gate.test.mjs | `TA8-1`、`TA8-2` |
 | TA9 | verify-mech.test.mjs | `TA9-1` 至 `TA9-5` |
@@ -611,6 +601,7 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | 18 | 计划的范围（新增一张卡）；S9 的豁免范围 | 2026-12-12 用户对 §1.5 的 B 裁定"豁免"：括注重复的豁免在 URL 与精选表左值之外加一类——文件路径与裸域名（判据见 S9 修订稿；判据初稿"整串不含大写字母"在真实运行上量出 13 → 6，冻结前改为"小写扩展名 + 主干不混合大小写"，改后 13 → 3）。为此新增卡 TC-A-12（排 TC-A-08 之后、TC-A-09 之前），TC-A-09 的依赖随之加 TC-A-12；§8 的"十一张卡"改为十三张 | 按原规格，真实运行上同 chunk 重复 13 处里 10 处是文件路径与裸域名——它们原样保留、不存在译法漂移，报出来是假 FAIL。这是产品口径，用户裁定之后才开始；本条与 §1.5 的记录先于实施 | TC-A-12 / TA6；TC-A-09（terminology.md 的豁免规则）；判据表 TA6 一行 |
 | 19 | TC-A-05 的细节与规格含糊处的解读 | ① keep-list 解析失败时 2.5 段**整段不下判定**（unresolved 与 warns 都不出）——卡上写"只报既有的 params 一条，不重复报 term-coverage"，登记表未知时拿空表判会报出假的未落位；② 候选件不存在 → 不比对、无提示，所以"删除候选件"没有不一致 WARN（主会话的任务书曾要求三种篡改都有提示，是任务书写错，按 S8 实现）；③ "删行改频次"拆成删行、改频次两个变体，加假候选，共四种；④ 多一条 TA5-7（chunk 文件读不到 → 按空串重推、不抛错），卡上没点名；⑤ TA5-2 的基线用真实 CLI 生成候选件而不是手调 `renderCandidates`，顺带钉住"CLI 与终检口径一致"；⑥ chunk 文件集合的两个来源（manifest 与目录列举）病态下不一致，登记为既有问题（§1.5 #13）。**（观察，供用户知悉）半径文案**：term-coverage 是 global，所以摘要与 pending.md 菜单写"全局阶段作废重走"，与 message 里的"不作废翻译成果"读起来不一致；D4 定了 scope 字面值、S8 定了文案，按既有机制未改——要不要给 term-coverage 单独一句摘要，属产品口径 | ①–⑥ 都是规格没写死处的实现选择，记下来供独立评估对账；⑥ 不改任何判定 | TC-A-05 / TA5；TC-A-09（若用户要改半径文案，SKILL.md 与 README 的对应处随之改） |
 | 20 | TC-A-08 的细节与规格含糊处的解读；一条经裁定的副作用 | ① 文件名"同 S7"：按 termbase `readWorkdir` 锚定行首 `^chunk-(\d{2,3})X?-`、不看扩展名；② "正则同 S3"按现行五步的 `candidateView` 读（S11 写的是初稿的三步），没有另抄正则；③ n 与 `checkTerms` 共用同一条整词正则（大小写不敏感、术语先转义），n 的各形态相加不去重——沿用 `surfaceVariants` 的既有性质（以 s 结尾的术语带一个"去 s 形"，Canvas → Canva），单词术语落在更长条目里的出现也计入，与 `rawCount` 同口径；④ m 是主译名与别名各自逐字、不重叠计数之和，互为子串时不去重；⑤ **规格外新增一行**：无 `chunks/` 且 ① 有条目时，表前出"原文对照不可得（读不到 chunks/ 的 chunk 文件）——后两列记 —，不是 0。"不改退出码、termFlags 数与两列取值；⑥ 多一条 TA11-5（术语转义、译名逐字数不拼正则），TA11-4 因 ⑧ 不接入没有用例。**副作用（主会话裁定：接受，不改视图）**：`stripMechanical` 剥所有括号串与形似裸域名的串，glossary 里形似括注对或裸域名的术语（`Pair(s)`、`Node.js`、`spec.md`）若以纯中文译法登记、译文里留了裸英文，① 不再报——旧视图两条都报 | ①–⑥ 是规格没写死处的实现选择；⑤ 的为什么：决策 subagent 只读这一页，`—` 不写明会被读成 0 次。副作用是 D8（与 en-residue 同一个视图）的直接后果——verify-mech 的 en-residue 检查对这类术语同样看不见，是共享视图的既有性质；让 ① 单独只剥英文括注会让两个视图重新分叉（§9 风险表"两份剥离正则日后漂移"），所以不采用 | TC-A-08 / TA11；TC-A-09 把副作用写进 terminology.md 的已知局限 |
+| 21 | TC-A-12 的解读与细节 | ① "含一个带扩展名的文件名段，且该段的主干不是大小写混合"取"存在一段"——多段路径里只要有一段主干不混合就豁免（`Node.js/package.json`）；主会话定规格时的量法也是这一种，真实运行上的 13 → 3 对应它；② "不含空白"用 `/\s/`（含全角空格与 NBSP）；"大小写混合"= 主干同时含 ASCII 大写与小写字母；③ `isPathOrDomain` 自己 trim，`isExemptAnnotation` 传给它的是未 trim 的串——两条路径的调用方都已 trim，精选表比对仍用未 trim 的串；④ `Node.js` 重复照报时归一键是 `node.j`（`annoKey` 去词尾 s 的既有性质，没动）——用例改用 `Claude.md` 演示"看原串不看归一键"；⑤ 用例比卡面清单多钉了每道闸的最小对照（`Claude.md`、`CLAUDE.MD`、`lib/node.js` 与 `lib/Node.js`、`python3.12`、`chunks/03.md` 等）；⑥ `final-gate.mjs` 动了两处注释（描述豁免范围），卡上写的是"不动"——注释过时会误导，属订正不是行为变更 | ①–⑤ 是规格没写死处的实现选择；⑥ 的为什么：注释是给 AI 看的规格说明，留着旧范围等于留着错的规格 | TC-A-12 / TA6；TC-A-09 的 terminology.md 按 S9 修订稿的已知局限写 |
 
 ## 11. 独立评估清单（评估会话用）
 
@@ -644,7 +635,7 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | `tca11-scratch-2026-12-11.tgz` | TC-A-11 各变体的原型模块、笔记与各轮输出（原件在 `/tmp/tca11`，易失）；解包后 `final/` 是终稿原型，`scratch.md` 是实现者笔记 | 要复现非终稿轮次时 |
 | `measure/*.mjs`（其余）、`local-wip-2026-12-08.patch` | 规划阶段的一次性取证脚本与当时本机改动的补丁 | 历史 |
 
-运行时改了哪些文件：`scripts/termbase.mjs`（新）、`scripts/handoff.mjs`、`scripts/final-gate.mjs`、`scripts/consistency.mjs`、`scripts/verify-mech.mjs`、`scripts/status.mjs`；测试 `scripts/test/unit/termbase.test.mjs`（新）、`final-gate.test.mjs`、`status.test.mjs`、`verify-mech.test.mjs`、`consistency.test.mjs`。还没动的：`scripts/import-draft.mjs`、`SKILL.md`、`references/*`、`scripts/test/README.md`、`docs/WORKLOG.md`（都是 TC-A-12 / 09 / 10 的活）。
+运行时改了哪些文件：`scripts/termbase.mjs`（新）、`scripts/handoff.mjs`、`scripts/final-gate.mjs`、`scripts/consistency.mjs`、`scripts/verify-mech.mjs`、`scripts/status.mjs`；测试 `scripts/test/unit/termbase.test.mjs`（新）、`final-gate.test.mjs`、`status.test.mjs`、`verify-mech.test.mjs`、`consistency.test.mjs`。还没动的：`scripts/import-draft.mjs`、`SKILL.md`、`references/*`、`scripts/test/README.md`、`docs/WORKLOG.md`（都是 TC-A-09 / 10 的活）。
 
 ## 13. 历史与旧版节号对照
 
