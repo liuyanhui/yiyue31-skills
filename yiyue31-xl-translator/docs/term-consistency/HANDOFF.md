@@ -22,14 +22,15 @@
 | TC-A-05 | 1d10332 | 终检接入候选覆盖：第 2.5 段，`term-coverage`（global），零信任重推导 |
 | TC-A-06 | 4a383c1 | 首现括注唯一性：status 派生回 `adjudicate` + 终检 6.5 段硬判 |
 | TC-A-07 | 4fbf921 | keep-list 正文保留：`stripHeadingAnchors` 抽取 + 检查 `keep-list-body` |
+| TC-A-08 | c83a60e | Step 8 清单：① 换共享散文视图（D8），加原文 / 译名出现次数两列 |
 | TC-A-11 | be4d462 | 候选单元改造与重标：**过门**（噪声 4.2% / 3.2%） |
-| 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；d608960 是本文的重写，a8a3f67 是三项裁定的记录 |
+| 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67、8f66de4 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；d608960 是本文的重写，a8a3f67 是三项裁定的记录，8f66de4 是 TC-A-05 的收尾 |
 
-**测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-12 在 HEAD 9ca91e5 上实跑；final-gate 一格是 TC-A-05 之后（1d10332）单跑的数，其余文件自那以后没动过）：
+**测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-12 在 HEAD 9ca91e5 上实跑；final-gate 与 consistency 两格是各卡之后单跑的数，其余文件自那以后没动过）：
 
 | 文件 | TC-A-00 | 现在 | 文件 | TC-A-00 | 现在 |
 |---|---|---|---|---|---|
-| consistency | 10 | 10 | segment | 11 | 11 |
+| consistency | 10 | **14** | segment | 11 | 11 |
 | derive-bilingual | 23 | 23 | sizes | 4 | 4 |
 | final-gate | 35 | **44** | status | 55 | **58** |
 | handoff | 14 | 14 | termbase | — | **69** |
@@ -37,20 +38,20 @@
 | merge | 18 | 18 | word-counter | 3 | 3 |
 | probe | 9 | 9 | merge.regression | 7 | 7 |
 | | | | segment.regression | 8 | 8 |
-| **合计** | **247** | **336** | | | |
+| **合计** | **247** | **340** | | | |
 
 全绿，0 失败 0 跳过 0 todo。粗体是变过的文件。TC-A-10 对账用这张表：用例数 = 247 + 新增，零删除零改名（基线是 TC-A-00 的 247；之后新增的用例改名不计）。
 
 **工作区与远端**：
 
 - 工作区干净，只有两类未跟踪文件：`docs/term-consistency/execution-plan-TC-A.md`（历史工作稿，用户指示不提交，内容已并入本文 §1–§11）和 `probe/truth/*.json` 四个残留（不提交、不删除）。
-- **15 笔提交没有 push**（到本文所在提交为止；提交本文前用 `git rev-list --count origin/master..HEAD` 实查是 14 笔）。用户没有要求 push，所以没推；**换机前要先 push**。
+- **17 笔提交没有 push**（到本文所在提交为止；提交本文前用 `git rev-list --count origin/master..HEAD` 实查是 16 笔）。用户没有要求 push，所以没推；**换机前要先 push**。
 - `refined-stock` 仓库（`/home/claude/project/refined-stock`）的 `git status --porcelain` 为空，全程只读。
 
 **下一步与阻塞点**（2026-12-12 更新）：
 
-1. **TC-A-05 已完成并提交**（1d10332）。三项待裁定已落定（§1.5），目前没有待裁定的项，也没有阻塞点。
-2. 下一步按序：TC-A-08（⑧ 不接入，只做 ① 的两件事）→ **TC-A-12**（括注重复豁免文件路径与裸域名）→ TC-A-09（文档与登记）→ TC-A-10（收尾）。各卡状态看 §4。
+1. **TC-A-05（1d10332）、TC-A-08（c83a60e）已完成并提交**。三项待裁定已落定（§1.5），目前没有待裁定的项，也没有阻塞点。
+2. 下一步按序：**TC-A-12**（括注重复豁免文件路径与裸域名）→ TC-A-09（文档与登记）→ TC-A-10（收尾）。各卡状态看 §4。
 3. TC-A-10 之后另开会话做独立评估（§11），通过之前不进批 B。
 
 ### 0.2 怎么接着做（冷启动步骤）
@@ -370,7 +371,7 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | `SKILL.md` Step 4 | 关卡行补"括注无重复保留" |
 | `SKILL.md` Step 5 | 补一句正文保留判定 |
 | `SKILL.md` 横切机制 | 一句指针指向 terminology.md |
-| `references/terminology.md`（新，≤6,000B） | 候选三类与停用表终稿、小写佐证及其已知局限（§1.5 的 A）、落位三选一、ignored 格式、两条 CLI 用法、括注重复规则与豁免（含文件路径与裸域名，S9 修订稿）、正文保留规则与已知误差 |
+| `references/terminology.md`（新，≤6,000B） | 候选三类与停用表终稿、小写佐证及其已知局限（§1.5 的 A）、落位三选一、ignored 格式、两条 CLI 用法、括注重复规则与豁免（含文件路径与裸域名，S9 修订稿）、正文保留规则与已知误差、Step 8 清单 ① 两列的口径与已知局限（§10 #20） |
 | `references/analysis.md` | Step 2 增：先跑 `--verb candidates`，评审 subagent 逐条落位，`--verb coverage` 过了才进下一关 |
 | `references/adjudicate-prompt.md` | "全文唯一"条补一句：并行批内看不到同批裁定，重复由 status 与终检拦，打回归非首现 chunk（why 同条现有） |
 | `scripts/test/README.md` | 新表 `## TC-A 判据`（§5），放在 `## S3b 判据` 之后、`## 维护规约`（:282）之前；目录结构树（根是 `scripts/test/`）补 `unit/termbase.test.mjs`——运行时脚本 `termbase.mjs` 不在这棵树里；GR5 行（:259）"11 个 CLI"改"12" |
@@ -433,24 +434,13 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 - 执行记录（2026-12-12，新会话）: 用户明确答复采用小写佐证（§1.5 的 A，记录在 a8a3f67）后开工；实现 subagent 一轮完成。final-gate.mjs 第 2.5 段调 `judgeCoverage`（与 Step 2 覆盖关卡同一条判定），每条未落位 `push("global", "term-coverage", S8 文案)`；`loadKeepList` 换成 `loadRegistry`，解析失败时既有的 `params` 一条照报、2.5 段不下判定。主会话验收：final-gate.test.mjs 44/44（既有 37 + 新增 TA5-1 至 TA5-7，既有断言一行未改），status.test.mjs 58/58（它 import 了 `runGate`），diff 与 S8 逐字核对；greenDir 夹具没被新检查触发（只抽出 URL、频次 1），没有补登记。提交 1d10332。规格含糊处的解读与登记见 §10 #19。
 - 状态: 已完成（2026-12-12）
 
+- 任务ID: TC-A-08
+- 描述: Step 8 清单的计量修正（S11）。consistency.mjs：① 散文视图改用 `stripMechanical`，加原文与译文次数两列。⑧ 不接入（TC-A-04 结论：44 条里真混用 1 条）。
+- 约束: 没有 `chunks/` 目录时行为保持（exit 0、termFlags 数不变、新列为 `—`）。n 与 m 的口径按 S11。
+- 执行记录（2026-12-12，新会话）: 实现 subagent 一轮完成。① 的判定视图换成 `stripMechanical`（D8）；① 表加「原文出现次数 / 译名出现次数」两列——n 读 `chunks/` 经 `candidateView` 按 `surfaceVariants` 各形态整词计数相加，m 在 `stripHeadingAnchors(mergedText)` 里逐字数主译名与别名；无 `chunks/` 时两列都是 `—`，表前出一行披露。`stats.termFlags` 元素新增 `sourceCount` / `zhCount`。主会话验收：consistency.test.mjs 14/14（既有 10 + 新增 TA11-1 / 2 / 3 / 5，既有断言一行未改），termbase.test.mjs 69/69（它 import 了 consistency.mjs），diff 与 S11 逐字核对。提交 c83a60e。规格含糊处的解读、规格外的一行披露、以及一条经裁定的副作用见 §10 #20。
+- 状态: 已完成（2026-12-12）
+
 ### 4.2 剩余的卡（原文，按序）
-
-任务ID: TC-A-08
-描述: Step 8 清单的计量修正（S11）。consistency.mjs：① 散文视图改用 `stripMechanical`，加原文与译文次数两列。⑧ 仅当 TC-A-04 结论为接入时才做。
-约束: 没有 `chunks/` 目录时行为保持（exit 0、termFlags 数不变、新列为 `—`）。n 与 m 的口径按 S11。
-任务产出: consistency.mjs 改动；consistency.test.mjs 新用例。
-评估标准:
-  - [ ] TA11-1：现有 workdir() 夹具（consistency.test.mjs:118-129）exit 0、`stats.termFlags.length === 1`、新两列为 `—`
-  - [ ] TA11-2：译文含 `智能体（agent）` 且 glossary 有 agent → 智能体时，① 不报；把括注对改成裸 `agent` 才报
-  - [ ] TA11-3：有 `chunks/` 时 n、m 为整数，且与按 S11 口径手算的结果一致（夹具里放两处出现，其中一处在行内代码）
-  - [ ] （仅当 ⑧ 接入）TA11-4：混用清单只列标定文档认定为真混用的形态
-评估方法: 串行单跑 consistency.test.mjs。
-执行注（2026-12-09）: TC-A-04 的结论是 ⑧ 不接入（被列为混用的 44 条里真混用 1 条，2.3%），本卡只做 ① 的两件事（散文视图改用 stripMechanical、加原文与译文次数两列），TA11-4 不适用。
-依赖: TC-A-01、TC-A-04
-最大轮次: 2
-状态: 待开始
-
----
 
 任务ID: TC-A-12
 描述: 括注重复豁免文件路径与裸域名（S9 修订稿；用户 2026-12-12 裁定，§1.5 的 B）。termbase.mjs 增纯函数 `isPathOrDomain(s)` 并导出，`isExemptAnnotation` 加这一类；跨 chunk（`findDuplicateKeeps`）与同 chunk（`duplicateAnnotations`）两条路径自动跟随，status.mjs 与 final-gate.mjs 不动。
@@ -529,12 +519,13 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | TA3 | termbase.test.mjs | `TA3-1` 至 `TA3-7` |
 | TA4 | termbase.test.mjs | `TA4-1` 至 `TA4-13`（TA4-8 起是语境内包含） |
 | TA5 | final-gate.test.mjs | `TA5-1` 至 `TA5-7`（TA5-2 把"删行改频次"拆成删行、改频次两个变体，共四种篡改；TA5-7 是 chunk 读不到不抛错，超出卡上点名的六条） |
+| TA11 | consistency.test.mjs | `TA11-1`、`TA11-2`、`TA11-3`、`TA11-5`（TA11-5 是术语转义、译名逐字数；TA11-4 因 ⑧ 不接入不适用，没有用例） |
 | TA6 | termbase.test.mjs、verify-mech.test.mjs | `TA6-1`、`TA6-2` 在 termbase；`TA6-3`、`TA6-4` 在 verify-mech（`duplicateAnnotations` 的实现在 termbase、verify-mech 原处再导出）；`TA6-5`、`TA6-6`（文件路径与裸域名豁免）待 TC-A-12 新增，放 termbase.test.mjs |
 | TA7 | status.test.mjs | `TA7-1` 至 `TA7-3` |
 | TA8 | final-gate.test.mjs | `TA8-1`、`TA8-2` |
 | TA9 | verify-mech.test.mjs | `TA9-1` 至 `TA9-5` |
 | TA10 | verify-mech.test.mjs | `TA10 ` |
-| TA11–TA12 | 待 TC-A-08、TC-A-09 新增 | — |
+| TA12 | 待 TC-A-09 新增 | — |
 
 ## 6. 基线影响（既有断言或夹具被改变，而不是新增）
 
@@ -619,6 +610,7 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | 17 | TC-A-11 的实现细节 | ① `resolveCoverage` 选项新增 `contained`（签名与返回不变）；② 停用表 256 → 258（`United Kingdom`、`European Union`）；③ 既有真空档里，`Wren`（State-of-AI，旧频次 3）因一处并入多词跨度降到频次 2 带——一条真缺口出了关卡；`AGI` 并入已登记的 ARC-AGI-2/3；④ TA2-12 的标题微调；⑤ `calibration.mjs` 为多词候选做了扩展；⑥ 裁定 #9（glossary 表头收紧）随本卡实施；⑦ 收尾两次被 API 用量上限打断，最后一次的验收由主会话直接做完 | 规格修订稿全文（含代码全文）在 `calibration-TC-A-11.md` §8；执行计划 §3 的 S3 / S6 只留摘要与指针，初稿折叠保留 | TC-A-11；TC-A-09 登记判据表时按新用例名（TA2-14 至 TA2-21、TA4-8 至 TA4-13、TA1 表头收紧） |
 | 18 | 计划的范围（新增一张卡）；S9 的豁免范围 | 2026-12-12 用户对 §1.5 的 B 裁定"豁免"：括注重复的豁免在 URL 与精选表左值之外加一类——文件路径与裸域名（判据见 S9 修订稿；判据初稿"整串不含大写字母"在真实运行上量出 13 → 6，冻结前改为"小写扩展名 + 主干不混合大小写"，改后 13 → 3）。为此新增卡 TC-A-12（排 TC-A-08 之后、TC-A-09 之前），TC-A-09 的依赖随之加 TC-A-12；§8 的"十一张卡"改为十三张 | 按原规格，真实运行上同 chunk 重复 13 处里 10 处是文件路径与裸域名——它们原样保留、不存在译法漂移，报出来是假 FAIL。这是产品口径，用户裁定之后才开始；本条与 §1.5 的记录先于实施 | TC-A-12 / TA6；TC-A-09（terminology.md 的豁免规则）；判据表 TA6 一行 |
 | 19 | TC-A-05 的细节与规格含糊处的解读 | ① keep-list 解析失败时 2.5 段**整段不下判定**（unresolved 与 warns 都不出）——卡上写"只报既有的 params 一条，不重复报 term-coverage"，登记表未知时拿空表判会报出假的未落位；② 候选件不存在 → 不比对、无提示，所以"删除候选件"没有不一致 WARN（主会话的任务书曾要求三种篡改都有提示，是任务书写错，按 S8 实现）；③ "删行改频次"拆成删行、改频次两个变体，加假候选，共四种；④ 多一条 TA5-7（chunk 文件读不到 → 按空串重推、不抛错），卡上没点名；⑤ TA5-2 的基线用真实 CLI 生成候选件而不是手调 `renderCandidates`，顺带钉住"CLI 与终检口径一致"；⑥ chunk 文件集合的两个来源（manifest 与目录列举）病态下不一致，登记为既有问题（§1.5 #13）。**（观察，供用户知悉）半径文案**：term-coverage 是 global，所以摘要与 pending.md 菜单写"全局阶段作废重走"，与 message 里的"不作废翻译成果"读起来不一致；D4 定了 scope 字面值、S8 定了文案，按既有机制未改——要不要给 term-coverage 单独一句摘要，属产品口径 | ①–⑥ 都是规格没写死处的实现选择，记下来供独立评估对账；⑥ 不改任何判定 | TC-A-05 / TA5；TC-A-09（若用户要改半径文案，SKILL.md 与 README 的对应处随之改） |
+| 20 | TC-A-08 的细节与规格含糊处的解读；一条经裁定的副作用 | ① 文件名"同 S7"：按 termbase `readWorkdir` 锚定行首 `^chunk-(\d{2,3})X?-`、不看扩展名；② "正则同 S3"按现行五步的 `candidateView` 读（S11 写的是初稿的三步），没有另抄正则；③ n 与 `checkTerms` 共用同一条整词正则（大小写不敏感、术语先转义），n 的各形态相加不去重——沿用 `surfaceVariants` 的既有性质（以 s 结尾的术语带一个"去 s 形"，Canvas → Canva），单词术语落在更长条目里的出现也计入，与 `rawCount` 同口径；④ m 是主译名与别名各自逐字、不重叠计数之和，互为子串时不去重；⑤ **规格外新增一行**：无 `chunks/` 且 ① 有条目时，表前出"原文对照不可得（读不到 chunks/ 的 chunk 文件）——后两列记 —，不是 0。"不改退出码、termFlags 数与两列取值；⑥ 多一条 TA11-5（术语转义、译名逐字数不拼正则），TA11-4 因 ⑧ 不接入没有用例。**副作用（主会话裁定：接受，不改视图）**：`stripMechanical` 剥所有括号串与形似裸域名的串，glossary 里形似括注对或裸域名的术语（`Pair(s)`、`Node.js`、`spec.md`）若以纯中文译法登记、译文里留了裸英文，① 不再报——旧视图两条都报 | ①–⑥ 是规格没写死处的实现选择；⑤ 的为什么：决策 subagent 只读这一页，`—` 不写明会被读成 0 次。副作用是 D8（与 en-residue 同一个视图）的直接后果——verify-mech 的 en-residue 检查对这类术语同样看不见，是共享视图的既有性质；让 ① 单独只剥英文括注会让两个视图重新分叉（§9 风险表"两份剥离正则日后漂移"），所以不采用 | TC-A-08 / TA11；TC-A-09 把副作用写进 terminology.md 的已知局限 |
 
 ## 11. 独立评估清单（评估会话用）
 
@@ -652,7 +644,7 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | `tca11-scratch-2026-12-11.tgz` | TC-A-11 各变体的原型模块、笔记与各轮输出（原件在 `/tmp/tca11`，易失）；解包后 `final/` 是终稿原型，`scratch.md` 是实现者笔记 | 要复现非终稿轮次时 |
 | `measure/*.mjs`（其余）、`local-wip-2026-12-08.patch` | 规划阶段的一次性取证脚本与当时本机改动的补丁 | 历史 |
 
-运行时改了哪些文件：`scripts/termbase.mjs`（新）、`scripts/handoff.mjs`、`scripts/final-gate.mjs`、`scripts/consistency.mjs`、`scripts/verify-mech.mjs`、`scripts/status.mjs`；测试 `scripts/test/unit/termbase.test.mjs`（新）、`final-gate.test.mjs`、`status.test.mjs`、`verify-mech.test.mjs`。还没动的：`scripts/import-draft.mjs`、`SKILL.md`、`references/*`、`scripts/test/README.md`、`docs/WORKLOG.md`（都是 TC-A-08 / 09 / 10 的活）。
+运行时改了哪些文件：`scripts/termbase.mjs`（新）、`scripts/handoff.mjs`、`scripts/final-gate.mjs`、`scripts/consistency.mjs`、`scripts/verify-mech.mjs`、`scripts/status.mjs`；测试 `scripts/test/unit/termbase.test.mjs`（新）、`final-gate.test.mjs`、`status.test.mjs`、`verify-mech.test.mjs`、`consistency.test.mjs`。还没动的：`scripts/import-draft.mjs`、`SKILL.md`、`references/*`、`scripts/test/README.md`、`docs/WORKLOG.md`（都是 TC-A-12 / 09 / 10 的活）。
 
 ## 13. 历史与旧版节号对照
 
