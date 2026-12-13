@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 import { verify, parseBrief, parseProjection, numberVariants, extractNumbers, englishRuns, spacingViolations, paragraphUnits, stripMechanical, stripHeadingAnchors, fenceAwareAnnotationMatches, checkKeepList, parseWaivers, extractCode, duplicateAnnotations } from "../../verify-mech.mjs";
-import { findDuplicateKeeps, isExemptAnnotation, parseLedger, parseSpecialPhrases } from "../../termbase.mjs";
+import { findDuplicateKeeps, isExemptAnnotation, parseLedger, parseSpecialPhrases, stripHeadingAnchors as stripHeadingAnchorsFromTermbase } from "../../termbase.mjs";
 
 const require = createRequire(import.meta.url);
 // fork 源只读引用（对照测试用；绝不回写）。路径：scripts/ → 上两级到 skills 根 → 兄弟 skill
@@ -641,6 +641,17 @@ test("TA9-5 INHERITED 对照夹具不触发 xl 独有的 keep-list-body：继承
   // 唯一带 keepList 的对照夹具（O_BASE / T_BASE / KEEP）：继承检查 keep-list 照报，keep-list-body 不报
   const r = assertForkAgrees("TA9-5", O_BASE, T_BASE, { keepList: KEEP });
   assert.deepEqual(checksOf(r), ["keep-list"]);
+});
+
+// ---------- TC-A-13：stripHeadingAnchors 迁入 termbase（括注重复的同 chunk 判定也要剥锚行），verify-mech 原处再导出 ----------
+
+test("TA6-8 stripHeadingAnchors 迁入 termbase 后 verify-mech 原处再导出：同一函数对象；stripMechanical 的第 ① 步仍剥锚行；经 verify-mech 调到的 duplicateAnnotations 同样不计锚行", () => {
+  // 同一个函数对象：没有第二份实现（D2 的做法）
+  assert.equal(stripHeadingAnchors, stripHeadingAnchorsFromTermbase);
+  // stripMechanical 的第 ① 步仍调它：锚行在散文视图里被剥，其余不动
+  assert.equal(stripMechanical("# A\n*B*\nbody"), "# A\n \nbody");
+  // 再导出的 duplicateAnnotations：锚行里英文标题自带的括号不与同 chunk 的真括注凑成重复
+  assert.deepEqual(duplicateAnnotations("## 递归自我改进\n*Recursive Self-Improvement (RSI)*\n\n递归自我改进（RSI）。\n"), []);
 });
 
 // ---------- TA10：stripHeadingAnchors 抽取的字节等价（S10；TC-A-07） ----------

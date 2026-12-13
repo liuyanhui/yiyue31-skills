@@ -518,7 +518,8 @@ export function deriveState(inv) {
 
   // S9 括注重复（TC-A-06；D5）：全文只保留首现那一处，但裁定是逐 chunk 并行做的——
   // ① 跨 chunk：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，违规方 = 其余）；
-  // ② 同 chunk：译文里同一括注出现 ≥2 次（以译文出现次数为准，D14）。
+  // ② 同 chunk：译文里同一括注出现 ≥2 次（以译文出现次数为准，D14；先剥标题双语锚行，TC-A-13——锚行是英文标题
+  //    照录，其中自带的括号不是译文括注）。
   // 这里只提示 + 把违规方的阶段派生回 adjudicate（回 Step 4 删标记），硬判在终检第 6.5 段。
   // 为什么前移：只靠终检，重复要拖到冻结窗之后才暴露，修一次要走 fixer → delta 重审 → 冷读刷新 → pm-review 重生成。
   const exempt = inv.specialPhraseEns ?? new Set();
@@ -573,7 +574,7 @@ export function deriveState(inv) {
       s.stage = "residue"; // S2④：修复环超限停修（事件流事实源派生，非内存态）
       st.warnings.push(`chunk ${c.nn} 修复环超限停修（residue 登记）——项目继续（S2③ 双计数器）`);
     }
-    // S9 ②：同 chunk 重复按译文的括注出现次数判（台账行数不算，D14）
+    // S9 ②：同 chunk 重复按译文的括注出现次数判（台账行数不算，D14；剥掉标题双语锚行后数，TC-A-13）
     const dups = duplicateAnnotations(t.text, { exempt });
     for (const d of dups) {
       within.push({ nn: c.nn, key: d.key, count: d.count });

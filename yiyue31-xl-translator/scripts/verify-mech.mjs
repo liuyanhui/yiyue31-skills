@@ -37,7 +37,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
-import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants } from "./termbase.mjs";
+import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // ---------- 文本抽取（fork 源继承，行为不回归） ----------
@@ -84,11 +84,13 @@ export function extractUrls(text) {
   return urls;
 }
 
-// 括注匹配（fork 源继承）：englishAnnotationMatches / fenceAwareAnnotationMatches 的函数体已迁入
+// 括注匹配与锚行剥离（fork 源继承）：englishAnnotationMatches / fenceAwareAnnotationMatches 的函数体已迁入
 // termbase.mjs（TC-A-06 做法B——括注重复判定要用同一套匹配，status.mjs 也要用该判定，而本模块已 import
-// status.mjs；函数体留在这里则 status 反向 import 即成环）。此处再导出：import 路径不变、这里没有第二份实现。
-// 迁入前后对同一输入输出不变（迁移前实取的输出钉在 termbase.test.mjs）。
-export { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations };
+// status.mjs；函数体留在这里则 status 反向 import 即成环）。duplicateAnnotations 自 TC-A-06 起住在 termbase；
+// stripHeadingAnchors 的函数体自 TC-A-13 迁入 termbase（括注重复的同 chunk 判定也要剥锚行，同一个不成环的理由）。
+// 此处再导出：import 路径不变、这里没有第二份实现。
+// 迁入前后对同一输入输出不变（迁移前实取的输出钉在 termbase.test.mjs；锚行剥离的字节等价钉在 verify-mech.test.mjs TA10）。
+export { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, stripHeadingAnchors };
 
 export function countEnglishAnnotations(text) {
   return englishAnnotationMatches(text).length;
@@ -193,16 +195,8 @@ export function checkKeepList(original, translated, keepList, chunkNn) {
 // 契约性英文——终检硬判其存在，计入散文残留则 ≥6 词的锚行必误报，与锚判互相死锁（删锚违契约，留锚过不了本判）。
 // 独立成函数（S10）：keep-list 正文保留检查只要剥锚行、不剥代码与 URL——keep-list 条目本来就住在那里；
 // stripMechanical 的第 ① 步调用它，散文视图的行为不变（五个夹具的输出钉在 verify-mech.test.mjs TA10）。
-export function stripHeadingAnchors(text) {
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    if (!/^#{1,6}\s/.test(lines[i])) continue;
-    let j = i + 1;
-    while (j < lines.length && lines[j].trim() === "") j++;
-    if (j < lines.length && /^\*[^*\n]+\*$/.test(lines[j].trim())) lines[j] = " ";
-  }
-  return lines.join("\n");
-}
+// 函数体在 termbase.mjs（TC-A-13 迁入，上方再导出）：括注重复的同 chunk 判定也要剥锚行，而本模块已 import status.mjs，
+// 函数体留在这里则 termbase 反向 import 即成环。
 
 // 剥离机械元素后的"纯散文"视图，供漏译/间距/长度检测。
 // 剥离序：标题双语锚行 → ~~~/``` 围栏 → SVG → 行内代码 → URL → markdown 链接定义行 → 括注 → keep-list 条目 → HTML 标签。

@@ -291,9 +291,9 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | TA3 | 覆盖关卡退出码与只读性 | 有未落位却放行；判定时写盘 | unit/termbase.test.mjs "TA3-"（TA3-1 至 TA3-7） |
 | TA4 | 落位匹配：整词、单复数、不做子串包含、ignored 理由非空、四类 WARN | 子串包含造成假落位；空理由绕过关卡 | unit/termbase.test.mjs "TA4-"（TA4-1 至 TA4-13；TA4-8 起是语境内的词级包含） |
 | TA5 | 终检零信任重推导：scope=`global`、check=`term-coverage`、文案钉死；删件与篡改不改结论 | 删候选件灭判；失败半径写成不存在的值 | unit/final-gate.test.mjs "TA5-"（TA5-1 至 TA5-7） |
-| TA6 | 括注重复：跨 chunk 按台账保留集聚合（归属、违规方、单复数归一、URL 与精选表豁免）；同 chunk 按译文出现次数；文件路径与裸域名豁免（两条路径） | 同一术语多处括注 | unit/termbase.test.mjs "TA6-1"、"TA6-2"、"TA6-5"、"TA6-6"；unit/verify-mech.test.mjs "TA6-3"、"TA6-4" |
+| TA6 | 括注重复：跨 chunk 按台账保留集聚合（归属、违规方、单复数归一、URL 与精选表豁免）；同 chunk 按译文出现次数（不计标题双语锚行）；文件路径与裸域名豁免（两条路径） | 同一术语多处括注；英文标题自带的括号被当成第二处括注（假 FAIL） | unit/termbase.test.mjs "TA6-1"、"TA6-2"、"TA6-5"、"TA6-6"、"TA6-7"；unit/verify-mech.test.mjs "TA6-3"、"TA6-4"、"TA6-8" |
 | TA7 | status 派生：违规方阶段回 adjudicate、⚠ 行、`--json` 出 annotationDups；residue 不被覆盖 | 重复拖到终检才暴露 | unit/status.test.mjs "TA7-"（TA7-1 至 TA7-3） |
-| TA8 | 终检括注重复硬判：scope 为违规 chunk、文案含"首现 cNN" | 裁定台账互相矛盾仍交付 | unit/final-gate.test.mjs "TA8-"（TA8-1、TA8-2） |
+| TA8 | 终检括注重复硬判：scope 为违规 chunk、文案含"首现 cNN" | 裁定台账互相矛盾仍交付 | unit/final-gate.test.mjs "TA8-"（TA8-1 至 TA8-3） |
 | TA9 | keep-list 正文保留：只在锚行出现即 FAIL；单复数变体；代码与 URL 内保留不误报；既有 keep-list 判定不变 | 锚行那次"出现"让检查放行 | unit/verify-mech.test.mjs "TA9-"（TA9-1 至 TA9-5） |
 | TA10 | stripHeadingAnchors 抽取的字节等价 | 重构改变散文视图，涟及既有判定 | unit/verify-mech.test.mjs "TA10 " |
 | TA11 | Step 8 清单：括注对不计残留、原文与译文次数两列、无 chunks/ 时降级 | 首现括注被当裸英文残留 | unit/consistency.test.mjs "TA11-"（TA11-1、TA11-2、TA11-3、TA11-5；TA11-4 因 ⑧ 不接入不适用） |

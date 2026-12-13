@@ -513,6 +513,46 @@ test("TA6-6 文件路径与裸域名的豁免两条路径都跟随：同 chunk �
   assert.equal(isExemptAnnotation("Claude.md", new Set(["claude.md"])), false, "左值不做大小写归一");
 });
 
+// ---------- TC-A-13：同 chunk 重复不计标题双语锚行（S9 的 2026-12-13 修订；独立评估发现，用户确认修）----------
+//
+// 为什么：锚行是英文标题照录，其中的括号（*… recursive self-improvement (RSI)*）不是译文括注。不剥锚行时，
+// 同 chunk 里这个术语唯一的一处真括注会与它同键，被报成重复（State-of-AI c01 实有：译标题里一处 + 锚行一处）——
+// status 把阶段打回 adjudicate、终检报 annotation-dup，而照提示"只留首处"是修不掉的。判定改在剥掉锚行的译文上做，
+// 与 keep-list 正文保留（S10）同一条理由：锚行是原文照录，不算译文。跨 chunk 那条路径按台账保留集判，不受影响。
+
+test("TA6-7 同 chunk 重复不计标题双语锚行：锚行里英文标题自带的括号与同 chunk 的真括注同键 → 不报（真括注在正文 / 在译标题里两种形态）；只有锚行一处 → 不报；两处真括注 + 锚行 → 照报且 count 为 2；非标题后的斜体行里的括注照数", () => {
+  // 形态一（最常见）：译标题不带括注，正文里唯一一处真括注；锚行是英文标题，自带 (RSI)
+  const bodyAnno = ["## 递归自我改进", "*Recursive Self-Improvement (RSI)*", "", "RSI 追求的是递归自我改进（RSI）。", ""].join("\n");
+  assert.deepEqual(duplicateAnnotations(bodyAnno), []);
+  // 形态二（State-of-AI c01 的实形）：真括注在译标题里，锚行自带同键括号
+  const headingAnno = [
+    "### 卡帕的热潮：递归自我改进（RSI）",
+    "*Kappa's autoresearch popularized the rush to recursive self-improvement (RSI)*",
+    "",
+    "RSI 追求的是让 AI 自主打造更好的 AI。",
+    "",
+  ].join("\n");
+  assert.deepEqual(duplicateAnnotations(headingAnno), []);
+  // 只有锚行一处（没有任何真括注）→ 不报
+  assert.deepEqual(duplicateAnnotations("## 一节\n*Recursive Self-Improvement (RSI)*\n\n正文。\n"), []);
+  // 标题与锚行之间夹空行：锚行照样剥（取标题后首个非空行）；锚行用全角括号同理
+  assert.deepEqual(duplicateAnnotations("## 一节\n\n\n*Recursive Self-Improvement (RSI)*\n\n递归自我改进（RSI）。\n"), []);
+  assert.deepEqual(duplicateAnnotations("## 一节\n*递归（RSI）*\n\n递归自我改进（RSI）。\n"), []);
+  // 对照：两处真括注 + 锚行 → 照报，count 是 2（锚行那一处不计）
+  assert.deepEqual(
+    duplicateAnnotations("## 一节\n*Recursive Self-Improvement (RSI)*\n\n递归自我改进（RSI）启动，RSI 再现（RSI）。\n"),
+    [{ key: "rsi", count: 2 }],
+  );
+  // 对照：不是标题后的斜体行不算锚行，其中的括注照数；7 个 # 不是标题，其后一行不剥
+  assert.deepEqual(duplicateAnnotations("前文。\n\n*强调（agent）*\n\n智能体（agent）再次出现。\n"), [{ key: "agent", count: 2 }]);
+  assert.deepEqual(duplicateAnnotations("####### 七个井号\n*（agent）*\n\n智能体（agent）。\n"), [{ key: "agent", count: 2 }]);
+  // 三类豁免不受影响：锚行剥掉之后，正文里的重复照旧按豁免判
+  assert.deepEqual(duplicateAnnotations("## 一节\n*Kappa (plan.md)*\n\n计划（plan.md）与计划（plan.md）。\n"), []);
+  // 判定用的剥离与 keep-list 正文保留是同一个函数（迁入 termbase，verify-mech 原处再导出——verify-mech.test TA6-8）
+  assert.equal(verifyMech.stripHeadingAnchors, termbase.stripHeadingAnchors);
+  assert.equal(termbase.stripHeadingAnchors("## 一节\n*Anchor (RSI)*\n正文"), "## 一节\n \n正文");
+});
+
 // ---------- TC-A-06 做法B：括注匹配迁入 termbase（迁移前后输出相同 + 原处再导出） ----------
 //
 // 为什么迁：duplicateAnnotations 要用同一套围栏感知匹配，status.mjs 的状态推导也要用 duplicateAnnotations，

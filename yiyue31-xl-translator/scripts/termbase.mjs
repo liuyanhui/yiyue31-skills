@@ -7,7 +7,8 @@
 //
 // 单一事实源（D2）：parseGlossary / enVariants 自 handoff.mjs 迁入，parseLedger / parseSpecialPhrases
 // 自 final-gate.mjs 迁入，括注匹配 englishAnnotationMatches / fenceAwareAnnotationMatches 自 verify-mech.mjs
-// 迁入（TC-A-06）；原处改为再导出，调用方与测试的 import 路径不动。迁入函数对同一输入输出
+// 迁入（TC-A-06），标题双语锚行剥离 stripHeadingAnchors 自 verify-mech.mjs 迁入（TC-A-13——括注重复的同 chunk
+// 判定要剥锚行，而本模块不能反向 import）；原处改为再导出，调用方与测试的 import 路径不动。迁入函数对同一输入输出
 // 不变；parseGlossary 只在表头识别上变（字面比对 → 结构化识别，S2；无分隔行分支的表头判定收紧为整格，执行计划 §1.4 #9）。
 //
 // 确定性：产物无时间戳（sha 锚是内容派生），同输入重跑字节相同（M5 同款纪律）。
@@ -172,6 +173,23 @@ export function fenceAwareAnnotationMatches(text) {
   return englishAnnotationMatches(stripped);
 }
 
+// 标题双语锚行剥离（S10）：每个标题行（^#{1,6}\s 起）之后的首个非空行（中间的空行跳过）若为独占一行的 *…*，该行置为空格。
+// 锚 = 标题行之后的第一个非空行且整行 *English Heading* 形态（M3 首跑实测死锁缺陷，2026-09-02）。锚是 brief 默认开的
+// 契约性英文——终检硬判其存在，计入散文残留则 ≥6 词的锚行必误报，与锚判互相死锁（删锚违契约，留锚过不了本判）。
+// 函数体自 verify-mech.mjs 迁入（TC-A-13）：括注重复的同 chunk 判定也要剥锚行，而本模块不能反向 import verify-mech；
+// verify-mech.mjs 原处再导出，stripMechanical 的第 ① 步与 keep-list 正文保留调的仍是同一个函数。
+// 已知局限：不识别围栏——围栏内 `# 注释` 后跟斜体行会被当锚行剥掉（迁入前后语义不变，没动）。
+export function stripHeadingAnchors(text) {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^#{1,6}\s/.test(lines[i])) continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j].trim() === "") j++;
+    if (j < lines.length && /^\*[^*\n]+\*$/.test(lines[j].trim())) lines[j] = " ";
+  }
+  return lines.join("\n");
+}
+
 // ---------- 括注重复（S9；TC-A-06） ----------
 //
 // 为什么：首现括注全文只该保留一处（adjudicate-prompt.md），但裁定是逐 chunk 并行做的——同一术语会在
@@ -214,11 +232,14 @@ export function isExemptAnnotation(s, exempt) {
 
 // 同 chunk 括注重复（S9）：译文 text 里同一括注出现 ≥2 次的逐键报 { key, count }——同一括注 = 按 annoKey
 // 归一后同键（«agent» 与 «Agents» 同判，D6）；只留 count ≥2 的，按键在译文里的首现顺序。
-// 判据是译文的出现次数，不看台账行数（D14）。围栏内的括注不计（块内英文括注是代码本体）。
+// 判据是译文的出现次数，不看台账行数（D14）。围栏内的括注不计（块内英文括注是代码本体）；标题双语锚行里的括注
+// 也不计（TC-A-13）——锚行是英文标题照录，其中的括号不是译文括注。不剥则同 chunk 里这个术语唯一的一处真括注会与它
+// 同键、被报成重复（State-of-AI c01 实有），而照提示"只留首处"修不掉：首处是真括注，第二处按契约不能改。
+// 与 keep-list 正文保留（S10）同一条理由：锚行是原文照录，不算译文。
 // 纯函数：status 推导与终检（final-gate 第 6.5 段）两个消费方共用，判定只有这一处；verify-mech.mjs 再导出。
 export function duplicateAnnotations(text, { exempt } = {}) {
   const counts = new Map();
-  for (const raw of fenceAwareAnnotationMatches(text)) {
+  for (const raw of fenceAwareAnnotationMatches(stripHeadingAnchors(String(text ?? "")))) {
     const s = raw.trim(); // 与 final-gate G3 对账的 actual 集合同样 trim
     if (isExemptAnnotation(s, exempt)) continue;
     const key = annoKey(s);

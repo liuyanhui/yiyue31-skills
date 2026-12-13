@@ -820,6 +820,41 @@ test("TA8-2 终检同 chunk 括注重复：c05 译文里 «agent» 出现两次�
   }
 });
 
+// TC-A-13：标题双语锚行是英文标题照录，其中自带的括号不是译文括注——同 chunk 重复不计它（S9 的 2026-12-13 修订）。
+// 夹具：c05 的英文标题自带 (RSI)，译文有一处真括注，台账登记 «RSI»。
+const anchorChunk = (n, { headingCn, anchorEn, body }) => ({
+  name: `chunk-${nn2(n)}-part.md`,
+  orig: `## ${anchorEn}\n\nPlain paragraph number ${n} with nothing special inside.\n`,
+  trans: `## ${headingCn}\n*${anchorEn}*\n\n${body}\n`,
+  ledger: `# 台账 ${nn2(n)}\n- «RSI» → 保留\n`,
+});
+
+test("TA8-3 终检同 chunk 括注重复不计标题双语锚行：英文标题自带的 (RSI) 与同 chunk 唯一一处真括注同键 → 不报 annotation-dup、整检 PASS；两处真括注 + 锚行 → 照报且 count 为 2", () => {
+  const run = (c5) => {
+    const g = greenDirWith(spec7({ c5 }));
+    try {
+      return runGate(g.dir, { probeTruth: g.truthFile });
+    } finally {
+      rmGreen(g);
+    }
+  };
+  const anchorEn = "Kappa 5 and Recursive Self-Improvement (RSI)";
+  // 形态一：真括注在正文（最常见——英文标题带括号缩写，首现括注落在同一 chunk 的首段）
+  const a = run(anchorChunk(5, { headingCn: "卡帕 5 与递归自我改进", anchorEn, body: "普通段落，编号 5，无特殊内容。递归自我改进（RSI）只括注这一次。" }));
+  assert.deepEqual(a.fails, [], failLines(a));
+  assert.equal(a.exitCode, 0);
+  // 形态二：真括注在译标题里（State-of-AI c01 的实形）
+  const b = run(
+    anchorChunk(5, { headingCn: "卡帕的热潮：递归自我改进（RSI）", anchorEn: "Kappa's Rush to Recursive Self-Improvement (RSI)", body: "普通段落，编号 5，无特殊内容。" })
+  );
+  assert.deepEqual(b.fails, [], failLines(b));
+  assert.equal(b.exitCode, 0);
+  // 对照：正文两处真括注 + 锚行 → 照报，count 是 2（锚行那一处不计）
+  const c = run(anchorChunk(5, { headingCn: "卡帕 5 与递归自我改进", anchorEn, body: "普通段落，编号 5，无特殊内容。递归自我改进（RSI）启动，随后 RSI 再现（RSI）。" }));
+  assert.deepEqual(c.fails, [{ scope: 5, check: "annotation-dup", message: "括注重复：「rsi」在本 chunk 译文出现 2 次——只保留首处" }], failLines(c));
+  assert.equal(c.exitCode, 3);
+});
+
 // ---------- TA5：术语候选覆盖（S8；TC-A-05）——终检第 2.5 段 ----------
 //
 // 夹具：默认 3 chunk 规格，chunk 03 正文追加一句——Wombat 在句中出现 3 次（medial 形状、不在行首）→ 频次 3 的候选；
