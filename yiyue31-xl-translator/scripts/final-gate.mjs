@@ -786,6 +786,8 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
   - 机械校验全项重跑（verify-mech 同源）+ 拼接 sha 复核 + merged 重导出 diff（merge 纯函数）
   - 术语候选覆盖（global）：chunks/ 原文重推候选，频次 ≥3 的须落位（glossary 行 / keep-list 条目 / 带理由的
     ignored）；候选与落位都重推导、不拿 termbase/candidates 下结论——防删件 / 改件灭判（不一致仅 WARN）
+  - 括注重复（scoped）：同一括注在多个 chunk 的台账里各保留一次，或同 chunk 译文里出现 ≥2 次（不计标题双语
+    锚行）→ 违规 chunk 报 annotation-dup；豁免 URL、精选表左值、文件路径与裸域名
   - 完备性矩阵（裁定 + 4 维 × 逐节 fresh——节级锚，未变节豁免）；准确性维度缺失 = 无条件 FAIL
   - G3 括注对账双向相等（台账保留 ∪ R23 必兑现）；R23 精选表兑现硬判
   - 标题双语锚（fence 感知分母；brief 关闭时披露跳过）；G4 冷读覆盖矩阵 + pm-review 选样；

@@ -1,14 +1,14 @@
 # HANDOFF — xl-translator 术语一致性改进（批 A 执行交接）
 
-> **这是唯一的交接文档。** 只读本文就能冷启动接着做；细节记录（标定报告、评审、历史工作稿）在 §12 的索引里，按需再读。
-> 写于 2026-12-08（规划阶段），2026-12-12 重写为单一交接文档：把原 §0.1 的现状、未提交的执行计划（§1–§11）与两份标定报告的结论并进来。旧版（规划阶段的交接文档）在 git 历史里：`git show 9ca91e5:yiyue31-xl-translator/docs/term-consistency/HANDOFF.md`；`review-handoff.md`、`plan-v1.md` 里提到的"HANDOFF §N"指的是它，节号对照见 §13。
+> **这是唯一的交接文档。** 只读本文就能冷启动接着做；细节记录（标定报告）在 §12 的索引里，按需再读。规划阶段的评审记录与历史工作稿已在 2026-12-13 的清理中删除，在 git 历史里（§12 末）。
+> 写于 2026-12-08（规划阶段），2026-12-12 重写为单一交接文档：把原 §0.1 的现状、未提交的执行计划（§1–§11）与两份标定报告的结论并进来。旧版（规划阶段的交接文档）在 git 历史里：`git show 9ca91e5:yiyue31-xl-translator/docs/term-consistency/HANDOFF.md`；`plan-v1.md` 里提到的"HANDOFF §N"指的是它，节号对照见 §13。
 > **冷启动读法**：先读 §0（现状、怎么接着做、环境、坑）；开工某张卡时读 §4 里那张卡与它引用的规格节（§3）；要背景再读 §1、§2；对账用 §10。
 
 ## 0. 现状与读法
 
 这项工作给 `yiyue31-xl-translator` 补"长文章里专有名词 + 文档专有义项"的全文一致性保证。批 A 四项：候选集做分母（含终检零信任重推导）、首现括注唯一性、keep-list 正文保留修正、Step 8 清单的计量修正；外加地基模块 `scripts/termbase.mjs` 与文档登记。不做批 B（义项下发、译者回传落盘、定义句观测）。
 
-### 0.1 最新状态（2026-12-13）——与其余各节冲突时以本节为准
+### 0.1 最新状态（2026-12-14）——与其余各节冲突时以本节为准
 
 **已提交**（都在 master，按卡分开）：
 
@@ -29,9 +29,10 @@
 | TC-A-10 | b78789b | 收尾：完整测试 343/343、基线对账零删除零改名、WORKLOG 条目 |
 | TC-A-13 | 782d4e7 | 括注重复不计标题双语锚行：`stripHeadingAnchors` 迁入 termbase 并原处再导出，同 chunk 计数先剥锚行（评估发现，用户确认修） |
 | 发布 | a0a93b0 | 版本号 0.4.0 → 0.5.0；tag `yiyue31-xl-translator/v0.5.0`（本仓库第一个 tag，用户 2026-12-13 选定） |
-| 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67、8f66de4、1a8a407、c5c0d66、本条目所在提交 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；本条目所在提交是评估通过后的收官，tag 打在它上面；d608960 是本文的重写，a8a3f67 是三项裁定的记录，8f66de4、1a8a407、c5c0d66 是 TC-A-05、08、12 的收尾 |
+| 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67、8f66de4、1a8a407、c5c0d66、ab19366 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；ab19366 是评估通过后的收官，tag 打在它上面；d608960 是本文的重写，a8a3f67 是三项裁定的记录，8f66de4、1a8a407、c5c0d66 是 TC-A-05、08、12 的收尾 |
+| 清理 | 本条目所在提交 | 批 A 收官后的清理（用户 2026-12-13 要求）：删除规划阶段的中间产物（12 个跟踪文件 + 历史工作稿），订正五处过期内容；清单见 §10 #25、§12 |
 
-**测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-13 在推送前实跑完整套件，代码树 = `782d4e7`；其后的版本号与文档提交不动代码）：
+**测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-13 在推送前实跑完整套件，代码树 = `782d4e7`；清理提交只多出 final-gate.mjs 帮助文本的一行，清理后又跑了一遍，结果相同）：
 
 | 文件 | TC-A-00 | 现在 | 文件 | TC-A-00 | 现在 |
 |---|---|---|---|---|---|
@@ -49,21 +50,22 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 
 **工作区与远端**：
 
-- 工作区干净，只有两类未跟踪文件：`docs/term-consistency/execution-plan-TC-A.md`（历史工作稿，用户指示不提交，内容已并入本文 §1–§11）和 `probe/truth/*.json` 四个残留（不提交、不删除）。
-- **2026-12-13 按用户要求全部提交并 push**：TC-A-13 `782d4e7`（代码、测试、terminology.md、test/README）、版本号 0.5.0 `a0a93b0`、交接入口（本文所在提交：评估报告 `evaluation-TC-A.md`、WORKLOG 的 TC-A 条目、本文）；批 A 的 21 笔提交随同 push。本仓库此前没有任何 tag，也没有命名惯例——这次定的是附注 tag、名字 `<技能目录>/v<版本>`，打在收官的那笔提交上。
-- **已与 origin/master 同步**（2026-12-13 push 之后 `git status -sb` 应是 `ahead 0`），tag 也已推到远端；换机前不必再处理。
+- 工作区干净，只有 `probe/truth/*.json` 四个未跟踪的残留（不提交、不删除，去向由用户定）。
+- **2026-12-13 按用户要求全部提交并 push**：TC-A-13 `782d4e7`（代码、测试、terminology.md、test/README）、版本号 0.5.0 `a0a93b0`、交接入口 `ab19366`（评估报告 `evaluation-TC-A.md`、WORKLOG 的 TC-A 条目、本文）；批 A 的 21 笔提交随同 push。本仓库此前没有任何 tag，也没有命名惯例——这次定的是附注 tag、名字 `<技能目录>/v<版本>`，打在收官的那笔提交上。
+- **2026-12-13 ~ 14 收官后的清理**（用户要求"清理过期和无用的文档和内容。保证工程简洁，干净"）：删除规划阶段的 13 个中间文件（12 个跟踪文件 + 未跟踪的历史工作稿 `execution-plan-TC-A.md`），订正五处过期内容，一笔提交；清单、理由与取回方法见 §10 #25、§12。
+- **已与 origin/master 同步**（2026-12-14 清理提交 push 之后 `git status -sb` 应是 `ahead 0`），tag 也已推到远端；换机前不必再处理。
 - `refined-stock` 仓库（`/home/claude/project/refined-stock`）的 `git status --porcelain` 为空，全程只读。
 
-**下一步与阻塞点**（2026-12-13 更新）：
+**下一步与阻塞点**（2026-12-14 更新）：
 
 1. **批 A 的实现、文档与收尾全部完成**（TC-A-10 是批 A 的最后一笔，评估后追加了 TC-A-13）。批 A 的十三张卡加 TC-A-13 都有结论；裁定见 §1.5、§1.6。TC-A-04 按 D11 停下、由 TC-A-11 接替，状态保持"停下待裁定"（§10 #23）。
 2. **独立评估已做，结论是通过**（2026-12-13，新会话；报告 `docs/term-consistency/evaluation-TC-A.md`）——§11 十条逐条成立，§8 完成的定义第 7 条满足。评估带出的处置见报告 §1：括注重复不剥标题双语锚行 1 条（报告 §3.1——State-of-AI 同 chunk 重复剩下的 3 处里有 1 处是锚行造成的，重跑会报出假的 `annotation-dup`）——**已由 TC-A-13 修掉**（`782d4e7`；同 chunk 重复 3 → 2）；范围问题 1 条（`US` / `UK` / `EU` 入停用表翻转了 plan-v1 §9 的取舍，报告 §3.2）——**用户 2026-12-13 裁定接受现状**（§1.6 #10）；登记缺口与观察 10 条（报告 §3.3–§3.6）。
-3. **下一步**：评估带出的两件都已处置并提交，没有待裁定的项，没有阻塞点。下一步是批 B 的规划（plan-v1.md §3 的批 B：T2′ 义项下发 + T5′ 回传落盘 + T3 观测）；规划前读 §11（清单）、§10（偏离登记）、§2（新增决定）与两份标定文档的结论节，并把评估报告 §3.3–§3.6 的登记缺口与观察带进去。
-4. 供用户知悉、尚未裁定的（都不阻塞）：§10 #19 的半径文案；§10 #20 的副作用（① 与 en-residue 共用视图后，形似括注对或裸域名的 glossary 术语两个检查都看不到）；报告 §3.6 的三条文档问题（SKILL.md 里并发表述互相不一致是既有的）。
+3. **下一步**：评估带出的两件都已处置并提交，收官后的清理也已做完并提交，没有待裁定的项，没有阻塞点。下一步是批 B 的规划（plan-v1.md §3 的批 B：T2′ 义项下发 + T5′ 回传落盘 + T3 观测）；规划前读 §11（清单）、§10（偏离登记）、§2（新增决定）与两份标定文档的结论节，并把评估报告 §3.3–§3.6 的登记缺口与观察带进去。
+4. 供用户知悉、尚未裁定的（都不阻塞）：§10 #19 的半径文案；§10 #20 的副作用（① 与 en-residue 共用视图后，形似括注对或裸域名的 glossary 术语两个检查都看不到）；报告 §3.6 的三条文档问题里还剩两条没动——SKILL.md 的 Step 3 / 4 / 6 标题写"串行"，与并发纪律的"2-3 个并行"表述不一致（既有的；清理只订正了 env-playbook.md，并给纪律二加了指针），以及 SKILL.md 两处措辞省略（离硬门只剩 28B，要加字得先腾位）；第 2 条（`final-gate.mjs --help` 缺 6.5 一行）已在清理里补上。
 
 ### 0.2 怎么接着做（冷启动步骤）
 
-1. **对表**：`git log --oneline -3` 的 HEAD 应是交接入口的收官提交（本文所在提交，tag `yiyue31-xl-translator/v0.5.0` 打在它上面），`git describe --tags` 应就是这个 tag；`git status --short` 应只有 §0.1"工作区与远端"列的那几项。对不上先查清再动手。
+1. **对表**：`git log --oneline -3` 的 HEAD 应是 2026-12-14 的清理提交（本文所在提交），它之前一笔 `ab19366` 是批 A 的收官，tag `yiyue31-xl-translator/v0.5.0` 打在那里；`git describe --tags` 应以这个 tag 开头；`git status --short` 应只有 §0.1"工作区与远端"列的那几项。对不上先查清再动手。
 2. **下一步**：批 B 的规划（plan-v1.md §3 的批 B：T2′ 义项下发 + T5′ 回传落盘 + T3 观测）。规划前读 §11（清单）、§10（偏离登记）、§2（新增决定）与两份标定文档的结论节，评估报告 `evaluation-TC-A.md` §3.3–§3.6 的登记缺口与观察一并带进去。批 B 的卡怎么做见第 4 条；版本号与 tag 照 §1.6 #11——要打 tag 时先问用户。
 3. **有阻塞点先问用户**：涉及产品口径或范围的事要明确的答复，用户只说"继续"不当作同意（先例：小写佐证，2026-12-12 用户明确答复"采用"，记在 §1.5）。
 4. **批 A 的卡是怎么做的**（留给以后的批次）：一张卡一张卡做——读 §4 里那张卡与它引用的规格节 → 派**一个**实现 subagent（任务书只给当前卡与它引用的规格节、硬约束、报告格式；不要让它读全文）→ 主会话按卡上的"评估方法"实跑验收 → 通过后按文件路径提交，message 以任务 ID 开头，末尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
@@ -79,12 +81,12 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 - **subagent**：编程任务一次只派一个实现 subagent。**本机 API 有 5 小时用量上限**（429 / 1308，报文里带重置时间），长任务已被打断四次——任务书里要求它分批落盘（磁盘上的状态就是检查点）；被打断后先看检查点，剩下的若只是验收与机械步骤，主会话自己做完更省，恢复一个上下文很大的 subagent 要整体重读、容易再撞限额。
 - **内存**：本机约 1.9GB；排查先看 `free -m`。
 - **`refined-stock` 只读**：`/home/claude/project/refined-stock/xl-translator/<run>/` 是已交付的真实运行。取证只 import 纯函数或读文件，**不在里面跑任何 CLI**（verify-mech、final-gate 等会往运行目录写校验记录和事件）。
-- **提交**：只按文件路径 `git add`，不用 `git add -A` / `git add .`，不整目录 add；执行计划与 `probe/truth/*.json` 不提交；不 push，除非用户要求。
+- **提交**：只按文件路径 `git add`，不用 `git add -A` / `git add .`，不整目录 add；`probe/truth/*.json` 的残留不提交；提交与 push 都等用户开口。
 - **真实路径调用**：经 symlink 调用脚本会被 `cli-guard` 拒绝（exit 4）。
 
 ### 0.4 必须知道的不变量与坑
 
-- **字节门**：`SKILL.md` ≤20,000B 硬门（16,000B 软目标），现在 19,945B（TC-A-09 之后，离硬门 55B）；references 单件 ≤6,000B（`translate-prompt.md` 已 5,515B）。压缩只动措辞，按三层规则保留 goal-why。
+- **字节门**：`SKILL.md` ≤20,000B 硬门（16,000B 软目标），现在 19,972B（2026-12-13 清理后——纪律二加了并行例外的指针；离硬门 28B）；references 单件 ≤6,000B（`translate-prompt.md` 已 5,515B）。压缩只动措辞，按三层规则保留 goal-why。
 - **封闭集**：`SKILL.md` 的 Directory 行逐件枚举 scripts 与 references。scripts 13 件（含 `termbase.mjs`）、references 16 件（含 `terminology.md`），SKILL.md 已在 TC-A-09 同步；没有测试校验，人工对账。
 - **终检失败的写法**：`final-gate.mjs` 的 `push(scope, check, message)`，scope 只有 `"global"` 和 chunk 号，没有"参数类"——参数类失败写成 `push("global", "<独立 check 名>", …)`。任何终检 FAIL 都计入"连续 FAIL ≥3 → PENDING-USER"，参数类不豁免。
 - **依赖图（2026-12-09 订正）**：termbase ← status、verify-mech、handoff、consistency、final-gate；verify-mech → status（既有边）；**status 不得 import verify-mech**（会成环）——status 要用的函数放 termbase。括注匹配函数与 `duplicateAnnotations` 的实现因此住在 termbase，verify-mech 原处再导出。
@@ -188,7 +190,7 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 | # | 事项 | 裁定 | 落在哪 |
 |---|---|---|---|
 | 10 | `US` / `UK` / `EU` 入停用表。第一轮标定把它们分类为噪声后收进"通用缩写与记号"一组（§10 #8），这改掉了 plan-v1 §9"两字母词照样入候选……只有 EU 是真混用"的取舍与 V1 的"两字母全大写词入候选"，当时没有上报 | **接受现状**：留在停用表，不入候选（用户 2026-12-13 确认）。依据：它们是通用地区缩写；State-of-AI 译文里 `美国` 61 处、`欧盟` 12 处，留下英文的只在专名（`EU-27`、`EU AI Act`、`US Government`）与照录的英文标题里，没有 EU / 欧盟混用；改成要检查，每篇提到美英欧的文章都会多出 1–3 条要人工忽略的提示。代价：这三个词单独使用时的译法一致性没有机器兜底 | 无改动；§10 #8 据此追认。两字母全大写词作为一类仍是候选（termbase.mjs 的 `CAPS_SRC`，两个字母起） |
-| 11 | 提交、push 与 tag：批 A 收官时打哪个 tag、版本号要不要升（仓库此前没有任何 tag、没有命名惯例；D12 把版本号留给用户定） | **提交并 push**；附注 tag `yiyue31-xl-translator/v0.5.0`，SKILL.md 的版本号 0.4.0 → 0.5.0（用户 2026-12-13 从三个选项里选定，另两个是沿用 0.4.0、日期式不带版本号）。命名从此定为「<技能目录>/v<版本>」的附注 tag，打在该批收官的那笔提交上 | TC-A-13 `782d4e7`、版本号 `a0a93b0`、交接入口（本文所在提交，tag 打在这里）；D12 |
+| 11 | 提交、push 与 tag：批 A 收官时打哪个 tag、版本号要不要升（仓库此前没有任何 tag、没有命名惯例；D12 把版本号留给用户定） | **提交并 push**；附注 tag `yiyue31-xl-translator/v0.5.0`，SKILL.md 的版本号 0.4.0 → 0.5.0（用户 2026-12-13 从三个选项里选定，另两个是沿用 0.4.0、日期式不带版本号）。命名从此定为「<技能目录>/v<版本>」的附注 tag，打在该批收官的那笔提交上 | TC-A-13 `782d4e7`、版本号 `a0a93b0`、交接入口 `ab19366`（tag 打在这里）；D12 |
 
 ## 2. 相对 plan-v1 的新增决定
 
@@ -402,9 +404,9 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 
 字段说明：**任务ID** 唯一；**描述** 要做什么；**约束** 不许做什么；**任务产出** 落盘物；**评估标准** 可机械核对的勾选项；**评估方法** 谁怎么核；**依赖** 前置任务ID；**最大轮次** 不通过时的重做上限；**状态** 待开始 / 进行中 / 已完成。字段与 `yiyue31-orchestrator` 读的 task-list 同构——要交给它执行，把本节拆成 `task-list.md` 即可。
 
-全局约束（每张卡都适用）：编程任务，单个实现 subagent 串行；测试一次只跑一个文件；不在 `/home/claude/project/refined-stock` 下跑任何 CLI；每张实现卡（01–09）完成并通过自身评估标准后提交一笔，message 以任务ID 开头；执行中偏离计划就写进 §10。**`execution-plan-TC-A.md` 按用户指示不提交（内容已并入本文）**——提交时按文件路径 add，不要整目录 add `docs/term-consistency/`。
+全局约束（每张卡都适用）：编程任务，单个实现 subagent 串行；测试一次只跑一个文件；不在 `/home/claude/project/refined-stock` 下跑任何 CLI；每张实现卡（01–09）完成并通过自身评估标准后提交一笔，message 以任务ID 开头；执行中偏离计划就写进 §10。提交时按文件路径 add，不要整目录 add `docs/term-consistency/`（曾有未跟踪的历史工作稿 `execution-plan-TC-A.md`，用户指示不提交；2026-12-13 清理时已删除，内容在本文 §1–§11）。
 
-### 4.1 已完成的卡（执行记录摘录；全文在历史工作稿 `execution-plan-TC-A.md`，未提交）
+### 4.1 已完成的卡（卡面与执行记录）
 
 - 任务ID: TC-A-00
 - 描述: 前置落定。①master 快进合入交接分支；②提交本机未提交改动，三笔分开：(a) translator v3.0.6 的 5 个文件；(b) xl-translator SKILL.md 并发条目，提交前压缩到 ≤19,900B；(c) xl-translator docs/WORKLOG.md 的 P1 观测条目。
@@ -611,6 +613,7 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | 22 | §0.2 的"派一个实现 subagent"；S13 的"含六项内容"；README 的改动范围 | ① **TC-A-09 由主会话自己实现**：实现 subagent 返回乱码、磁盘零改动（记录里只有两次工具入参校验失败，没有 429 / 1308），没有重派。② terminology.md 写了八项内容（卡面评估标准写"六项"；S13 的那一行在裁定后已加到八项：小写佐证的已知局限、括注豁免、Step 8 两列）——以 S13 现行为准。③ README 除了卡上三件事，在"终检判据契约"的引言补了一句指针（`term-coverage`、`annotation-dup` 登记在 TC-A 判据的 TA5、TA8）。④ SKILL.md 为付清新增压掉七处复述或动机史（清单见提交 4175f63 的 message），规则本体都留在别处。⑤ analysis.md 那一节里举的漏登实例写成"一份报告漏了人名 Zuckerberg"，没有点名 State-of-AI（运行时文档不绑定某份语料） | ① 为什么不重派：磁盘上没有可接续的检查点，重派等于让新 subagent 把主会话上下文里已有的规格（S3–S13、裁定、标定结论）整体重读；这是最后一张实现卡，验收方法不因谁实现而变，且之后有独立评估——但写的人和验收的人是同一个，独立评估要重点抽核这张卡的产物（§11 第 10 条）。② 是计划文字没跟上裁定。③ 的为什么：引言写着"判据清单的权威登记在此"，不补就是留着一句错话。④ 的为什么：字节门 20,000B，新增 363B 而余量只有 101B | ① 是对流程的偏离；②–⑤ 不改任何判定 | TC-A-09；§11 第 10 条 |
 | 23 | §8 完成的定义第 1 条"十三张卡的状态都是已完成" | TC-A-04 的状态保持"停下待裁定（标定做完，未过门）"，没有改写成"已完成" | 它按 D11 停下是对的，去向是用户裁定 #7——改走 TC-A-11 并过门；改写状态等于把"未过门"从记录里抹掉。完成的定义第 1 条按"都有结论、且有裁定的去向"理解 | 无（只影响措辞，不影响任何判定）；TC-A-10 |
 | 24 | S9 的同 chunk 判据（"译文里同一括注出现 ≥2 次"）；§0.2 的"派一个实现 subagent"；§7 的"十三张卡" | ① **S9 修订**：同 chunk 的计数先剥标题双语锚行。独立评估查出 State-of-AI c01 的 `rsi ×2` 有一处在锚行里（英文标题照录，不是译文括注），照原规格重跑会报出假的 `annotation-dup`；新增卡 TC-A-13 实施（用户 2026-12-13 确认修）。`stripHeadingAnchors` 迁入 termbase、verify-mech 原处再导出；调用点、文案、跨 chunk 路径不动。② TC-A-13 由主会话自己实现，没有派实现 subagent。③ 新卡是评估之后追加的，卡数十三 → 十四（§8 完成的定义写于评估之前，没改） | ① 规格缺口：S9 没考虑锚行，而 S10 对 keep-list 正文保留写过同一条理由（"锚行是原文照录，不算译文保留"）；实现照原规格做了，要改的是规格。② 问题是主会话查出来的，规格、代码位置、夹具都在上下文里；同一天三个评估 subagent 并行已被 API 用量上限全部打断，重派等于整体重读。验收不因谁实现而省：红用例先行、完整 run.sh、真实运行只读复算都照做。③ 与 #22 同类偏离（写的人和验收的人是同一个） | ① TC-A-13 / TA6-7、TA6-8、TA8-3；terminology.md §3；README 与 §5 的 TA6 / TA8 行。②③ 只影响措辞 |
+| 25 | 计划里没有收官后的清理这一项 | **2026-12-13 ~ 14 按用户要求清理**（"清理过期和无用的文档和内容。保证工程简洁，干净"）。① 删除 12 个跟踪文件：计划初稿 `plan-v0.md`、三角色评审记录 `review-G3.md`、对旧版交接文档的评审 `review-handoff.md`、WIP 补丁 `local-wip-2026-12-08.patch`、TC-A-11 的原型存档 `tca11-scratch-2026-12-11.tgz`、`measure/` 下 7 个一次性取证脚本（`qa-cands.mjs`、`qa-t4fp.mjs`、`rv-probe.mjs`、`rv-probe2.mjs`、`rv-probe3.mjs`、`rv-probe-glossary.mjs`、`verify-review.mjs`）；另删未跟踪的历史工作稿 `execution-plan-TC-A.md`。② 订正五处过期内容：`references/env-playbook.md` 的并发纪律（"≤5 两波制"→ 与 SKILL.md 一致的"2-3 个并行"，SKILL.md 纪律二加一处指针）；`scripts/final-gate.mjs` 的 `--help` 补 6.5 括注重复一行（评估报告 §3.6 第 2 条）；`docs/WORKLOG.md` 的 S3b 条目（原写"待独立评估"，实际 2026-10-17 已评估合格）；`plan-v1.md` 的旧节号指针（§7.1 → 本文 §0.1）与顶部清理注；两份标定报告及其模板里指向已删文件的两处（任务卡、原型存档） | ① 都是规划阶段与原型期的中间产物，只被本文、plan-v1.md、两份标定报告及其模板引用，或彼此引用，结论已在别处；git 历史里都在（`ab19366` 及之前），工作区只留结论性的报告、可重跑的脚本与数据、批 B 要用的计划。历史工作稿按用户指示一直不入库，各卡派发时的全文只留在仓库外的备份里（§12）。② 每处都是与现状不符的陈述；不修的话下一个读者会照着错的做（并发人数、`--help` 的规则清单）或找不到文件 | 只动文档、帮助文本与 `docs/term-consistency/`；不改任何判定，测试基线不变（346/346）；SKILL.md 19,945 → 19,972B；tag `v0.5.0` 所指的 `ab19366` 不受影响 |
 
 ## 11. 独立评估清单（评估会话用）
 
@@ -634,22 +637,19 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 |---|---|---|
 | `HANDOFF.md` | 本文，唯一的交接文档 | 总是 |
 | `evaluation-TC-A.md` | 批 A 的独立评估报告（2026-12-13，新会话）：§11 十条的逐条结论与证据；发现——应修 1 条（括注重复不剥标题双语锚行；已由 TC-A-13 修掉，782d4e7）、范围问题 1 条（`US` / `UK` / `EU` 入停用表；用户已裁定接受现状，§1.6 #10）、登记缺口与观察 10 条 | 接手时先读它的 §1；要立修复卡时读 §3.1 |
-| `execution-plan-TC-A.md` | **历史工作稿，未提交**（用户指示）。§1–§11 与本文同源，另含已完成各卡的全文与 §12（2026-12-08 的可执行性检查记录） | 要看已完成卡的原文时；可留可删 |
 | `plan-v1.md` | 经 G3 三角色评审的计划定稿（7 项、两批；验收判据 V1–V8、基线影响） | 要批 B 的背景时 |
-| `plan-v0.md`、`review-G3.md` | 计划初稿与三角色评审记录 | 历史 |
-| `review-handoff.md` | 对规划阶段旧版交接文档的两份评审与逐条处置 | 历史；其中"HANDOFF §N"指旧版 |
 | `calibration-TC-A.md` | 单词候选规则的标定报告（未过门）：噪声主因、多词专名碎片、三种后续做法 | 要理解为什么要改造候选单元时 |
 | `calibration-TC-A-11.md` | 终稿规则的标定报告（过门）：三个机制、各轮数字、既有真空档去向、小写佐证边际效果、S3 / S6 修订稿与代码全文（§8） | TC-A-05、TC-A-09 之前必读 §8 与 §6 |
 | `measure/calibration.mjs` | 标定脚本，只读、确定性、可重跑；用法见文件头。`--termbase <file>` 可换一份模块来量 | 复核标定时 |
 | `measure/calibration-TC-A.labels.json`、`measure/calibration-TC-A-11.labels.json` | 两轮标定的人工分类数据（逐轮清单 + 分类 + 理由） | 复核分类时 |
 | `measure/calibration-TC-A.template.md`、`measure/calibration-TC-A-11.template.md` | 两份标定报告的模板（`{{gen:…}}` 占位符由脚本填） | 重新生成报告时 |
-| `tca11-scratch-2026-12-11.tgz` | TC-A-11 各变体的原型模块、笔记与各轮输出（原件在 `/tmp/tca11`，易失）；解包后 `final/` 是终稿原型，`scratch.md` 是实现者笔记 | 要复现非终稿轮次时 |
-| `measure/*.mjs`（其余）、`local-wip-2026-12-08.patch` | 规划阶段的一次性取证脚本与当时本机改动的补丁 | 历史 |
 
-运行时改了哪些文件：`scripts/termbase.mjs`（新）、`scripts/handoff.mjs`、`scripts/final-gate.mjs`、`scripts/consistency.mjs`、`scripts/verify-mech.mjs`、`scripts/status.mjs`、`scripts/import-draft.mjs`；文档 `SKILL.md`、`references/terminology.md`（新）、`references/analysis.md`、`references/adjudicate-prompt.md`、`scripts/test/README.md`；测试 `scripts/test/unit/termbase.test.mjs`（新）、`final-gate.test.mjs`、`status.test.mjs`、`verify-mech.test.mjs`、`consistency.test.mjs`、`import-draft.test.mjs`。只剩 `docs/WORKLOG.md`（TC-A-10 的活）。
+**已删除的文件**（2026-12-13 清理，§10 #25）：计划初稿 `plan-v0.md` 与三角色评审记录 `review-G3.md`（取舍已并入 `plan-v1.md`）、对规划阶段旧版交接文档的评审 `review-handoff.md`、WIP 补丁 `local-wip-2026-12-08.patch`、`measure/` 下 7 个一次性取证脚本（`qa-cands.mjs`、`qa-t4fp.mjs`、`rv-probe.mjs`、`rv-probe2.mjs`、`rv-probe3.mjs`、`rv-probe-glossary.mjs`、`verify-review.mjs`）、TC-A-11 的原型存档 `tca11-scratch-2026-12-11.tgz`（复现非终稿轮次时才用得到）。这 12 个都是跟踪文件，在 git 历史里：`git show ab19366:yiyue31-xl-translator/docs/term-consistency/<文件名>`。历史工作稿 `execution-plan-TC-A.md` 从未入库（用户指示不提交）：§1–§11 已并入本文，各卡派发时的全文与 2026-12-08 的可执行性检查记录只留在本机仓库外的备份 `/home/claude/yiyue31-xl-translator-cleanup-backup-2026-12-13.tgz`（13 个文件，相对技能目录的路径；换机后没有）。
+
+运行时改了哪些文件：`scripts/termbase.mjs`（新）、`scripts/handoff.mjs`、`scripts/final-gate.mjs`、`scripts/consistency.mjs`、`scripts/verify-mech.mjs`、`scripts/status.mjs`、`scripts/import-draft.mjs`；文档 `SKILL.md`、`references/terminology.md`（新）、`references/analysis.md`、`references/adjudicate-prompt.md`、`scripts/test/README.md`；测试 `scripts/test/unit/termbase.test.mjs`（新）、`final-gate.test.mjs`、`status.test.mjs`、`verify-mech.test.mjs`、`consistency.test.mjs`、`import-draft.test.mjs`。`docs/WORKLOG.md` 的 TC-A 条目写于 TC-A-10（b78789b）。
 
 ## 13. 历史与旧版节号对照
 
 - **规划阶段（2026-12-07/08）**：能力评估 → plan-v0 → G3 三角色评审 → plan-v1 → 交接文档与评审（提交 afe6415、6245fcd）。
 - **批 A 执行**：TC-A-00（908803d / 8b43bf5 / eb38632）→ 01–03 → 04 未过门，停下上报 → 用户 2026-12-09 裁定 #7、#8 → 06、07 → 增补 11，2026-12-11 按用户指示停在检查点，12-12 恢复并完成。2026-12-12 新会话冷启动：三项待裁定落定（a8a3f67），TC-A-05、08、12、09 依次完成，TC-A-12 是为落实"括注重复豁免"新增的卡。经过见 §10 与各提交的 message。
-- **旧版交接文档的节号**（`review-handoff.md`、`plan-v1.md` 引用的）：旧 §0.1 最新状态 → 本文 §0.1；旧 §1 用户原话与解读 → 本文开头与 §1.4；旧 §3 六项裁定 → 本文 §1.1；旧 §5 改哪里 → 本文 §3、§4；旧 §6 必须知道的坑 → 本文 §0.3、§0.4；旧 §7 换机 → 本文 §0.1"工作区与远端"（旧内容已过时）；旧 §8 决策记录 → 本文 §2；旧 §9 核对声明 → 本文 §0.1 的测试基线；旧 §10 交接文档评审 → `review-handoff.md`。
+- **旧版交接文档的节号**（`review-handoff.md`、`plan-v1.md` 引用的）：旧 §0.1 最新状态 → 本文 §0.1；旧 §1 用户原话与解读 → 本文开头与 §1.4；旧 §3 六项裁定 → 本文 §1.1；旧 §5 改哪里 → 本文 §3、§4；旧 §6 必须知道的坑 → 本文 §0.3、§0.4；旧 §7 换机 → 本文 §0.1"工作区与远端"（旧内容已过时）；旧 §8 决策记录 → 本文 §2；旧 §9 核对声明 → 本文 §0.1 的测试基线；旧 §10 交接文档评审 → `review-handoff.md`（2026-12-13 已删除，在 git 历史的 `ab19366` 里）。

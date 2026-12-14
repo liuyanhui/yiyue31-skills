@@ -1,6 +1,6 @@
 # 术语候选规则标定（TC-A-04）
 
-任务卡：`docs/term-consistency/execution-plan-TC-A.md` 的 TC-A-04。数据：5 个已交付运行（refined-stock，只读）+ 夹具 `many-01.md`。
+任务卡：TC-A-04（卡面与执行记录在 `HANDOFF.md` §4.1）。数据：5 个已交付运行（refined-stock，只读）+ 夹具 `many-01.md`。
 本文的数字表、清单表、噪声主因、规则全文都由 `docs/term-consistency/measure/calibration.mjs` 从代码与 `calibration-TC-A.labels.json` 生成（模板里的 gen 占位符由脚本填入），不手抄；重跑方法见 §2.3。分类数据在 `docs/term-consistency/measure/calibration-TC-A.labels.json`。
 
 ## 1. 结论摘要
