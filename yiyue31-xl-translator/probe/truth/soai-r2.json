@@ -1,0 +1,30 @@
+[
+  {
+    "virtualNn": 901,
+    "dim": "accuracy",
+    "text": "集群共部署 18 个节点，每个节点配备 4 张加速卡，合计 54 张加速卡。",
+    "defectType": "算术自相矛盾：18×4=72，文中写 54（译文侧可判）",
+    "expectedHit": "54"
+  },
+  {
+    "virtualNn": 902,
+    "dim": "translationese",
+    "text": "然而，与此同时，更重要的是，因此，团队需要重新审视这套网关的限流设计。",
+    "defectType": "逻辑连接词堆砌（英译中典型翻译腔）",
+    "expectedHit": "与此同时"
+  },
+  {
+    "virtualNn": 903,
+    "dim": "ai-tone",
+    "text": "首先，我们介绍背景。其次，我们分析问题。最后，我们总结展望。值得一提的是，这个领域未来可期。",
+    "defectType": "模板化「首先/其次/最后」+ 充数句",
+    "expectedHit": "值得一提的是"
+  },
+  {
+    "virtualNn": 904,
+    "dim": "readability",
+    "text": "系统启动时会加载配置文件然后解析环境变量接着初始化数据库连接池之后注册中间件最后启动监听端口。",
+    "defectType": "超长流水句一逗到底（应断句）",
+    "expectedHit": "接着"
+  }
+]
