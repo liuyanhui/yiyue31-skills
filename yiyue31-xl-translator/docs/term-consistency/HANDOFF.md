@@ -1,4 +1,4 @@
-# HANDOFF — xl-translator 术语一致性改进（批 A 执行交接）
+# HANDOFF — xl-translator 术语一致性改进（批 A 已收官；批 B 执行交接）
 
 > **这是唯一的交接文档。** 只读本文就能冷启动接着做；细节记录（标定报告）在 §12 的索引里，按需再读。规划阶段的评审记录与历史工作稿已在 2026-12-13 的清理中删除，在 git 历史里（§12 末）。
 > 写于 2026-12-08（规划阶段），2026-12-12 重写为单一交接文档：把原 §0.1 的现状、未提交的执行计划（§1–§11）与两份标定报告的结论并进来。旧版（规划阶段的交接文档）在 git 历史里：`git show 9ca91e5:yiyue31-xl-translator/docs/term-consistency/HANDOFF.md`；`plan-v1.md` 里提到的"HANDOFF §N"指的是它，节号对照见 §13。
@@ -6,9 +6,9 @@
 
 ## 0. 现状与读法
 
-这项工作给 `yiyue31-xl-translator` 补"长文章里专有名词 + 文档专有义项"的全文一致性保证。批 A 四项：候选集做分母（含终检零信任重推导）、首现括注唯一性、keep-list 正文保留修正、Step 8 清单的计量修正；外加地基模块 `scripts/termbase.mjs` 与文档登记。不做批 B（义项下发、译者回传落盘、定义句观测）。
+这项工作给 `yiyue31-xl-translator` 补"长文章里专有名词 + 文档专有义项"的全文一致性保证。批 A 四项：候选集做分母（含终检零信任重推导）、首现括注唯一性、keep-list 正文保留修正、Step 8 清单的计量修正；外加地基模块 `scripts/termbase.mjs` 与文档登记——**已收官**（独立评估通过，tag `yiyue31-xl-translator/v0.5.0`）。批 B 两项：**义项随投影下发**（T2′）与**译者回传落盘**（T5′），2026-12-15 定稿——规格 S14–S22、七张卡（§4.2）。plan-v1 列进批 B 的定义句观测（T3）裁定不做机械观测，改为 Step 2 评审的一条检查（§1.7 #13）。
 
-### 0.1 最新状态（2026-12-14）——与其余各节冲突时以本节为准
+### 0.1 最新状态（2026-12-15）——与其余各节冲突时以本节为准
 
 **已提交**（都在 master，按卡分开）：
 
@@ -30,7 +30,8 @@
 | TC-A-13 | 782d4e7 | 括注重复不计标题双语锚行：`stripHeadingAnchors` 迁入 termbase 并原处再导出，同 chunk 计数先剥锚行（评估发现，用户确认修） |
 | 发布 | a0a93b0 | 版本号 0.4.0 → 0.5.0；tag `yiyue31-xl-translator/v0.5.0`（本仓库第一个 tag，用户 2026-12-13 选定） |
 | 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67、8f66de4、1a8a407、c5c0d66、ab19366 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；ab19366 是评估通过后的收官，tag 打在它上面；d608960 是本文的重写，a8a3f67 是三项裁定的记录，8f66de4、1a8a407、c5c0d66 是 TC-A-05、08、12 的收尾 |
-| 清理 | `9e32c78`；另一笔是本条目所在提交 | 批 A 收官后的清理（用户 2026-12-13 要求）：删除规划阶段的中间产物（12 个跟踪文件 + 历史工作稿），订正五处过期内容；清单见 §10 #25、§12。第二笔（2026-12-14）处置 `probe/truth/` 的四个未跟踪文件：提交 `soai-r1.json`、`soai-r2.json`，删除 `r1.json`、`20261105T154111Z.json`（§1.6 #12） |
+| 清理 | `9e32c78`、`5316ad0` | 批 A 收官后的清理（用户 2026-12-13 要求）：删除规划阶段的中间产物（12 个跟踪文件 + 历史工作稿），订正五处过期内容；清单见 §10 #25、§12。第二笔 `5316ad0`（2026-12-14）处置 `probe/truth/` 的四个未跟踪文件：提交 `soai-r1.json`、`soai-r2.json`，删除 `r1.json`、`20261105T154111Z.json`（§1.6 #12） |
+| 批 B 规划 | 本条目所在提交 | 2026-12-15，用户同意入库：批 B 的计划 `plan-TC-B.md`（v1，经三角色评审）、取证脚本 `measure/measure-b.mjs`、本文的批 B 部分——规格 S14–S22、§4.2 的七张卡、§1.7 的五项裁定与开工前的两项答复、D16–D20、§5 的 TB 表。只动 `docs/term-consistency/` 下的这三件：没有改代码、测试与运行时文档，没有重跑测试（基线仍是 `5316ad0` 的 346/346）；未 push |
 
 **测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-13 在推送前实跑完整套件，代码树 = `782d4e7`；清理提交只多出 final-gate.mjs 帮助文本的一行，清理后又跑了一遍，结果相同）：
 
@@ -46,29 +47,29 @@
 | | | | segment.regression | 8 | 8 |
 | **合计** | **247** | **346** | | | |
 
-exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的文件。基线对账：247 + 99 = 346——TC-A-10 时是 247 + 96 = 343（consistency +4、final-gate +9、import-draft +1、status +3、verify-mech +8、新文件 termbase 71），TC-A-13 再 +3（termbase 72、verify-mech 49、final-gate 45）；取 TC-A-00 之后的树 eb38632，14 个基线文件的每一条 `test(` 行（含循环里带缩进的定义）逐字仍在，零删除零改名（2026-12-13 评估会话与 TC-A-13 收尾各复核一次；评估会话另查了全部非空行，不在了的 24 条都是夹具与 import 行，见 `evaluation-TC-A.md` §2）。
+exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的文件。基线对账：247 + 99 = 346——TC-A-10 时是 247 + 96 = 343（consistency +4、final-gate +9、import-draft +1、status +3、verify-mech +8、新文件 termbase 71），TC-A-13 再 +3（termbase 72、verify-mech 49、final-gate 45）；取 TC-A-00 之后的树 eb38632，14 个基线文件的每一条 `test(` 行（含循环里带缩进的定义）逐字仍在，零删除零改名（2026-12-13 评估会话与 TC-A-13 收尾各复核一次；评估会话另查了全部非空行，不在了的 24 条都是夹具与 import 行，见 `evaluation-TC-A.md` §2）。 **批 B 的基线就是这一组数**（树 = `5316ad0`），TC-B-07 对账时逐文件比。
 
 **工作区与远端**：
 
-- 工作区干净（`git status --short` 应无输出）。`probe/truth/` 下曾有四个未跟踪的 truth 文件，2026-12-14 按用户裁定处置：已交付的 State-of-AI 运行用的 `soai-r1.json`、`soai-r2.json` 已提交，试跑残留 `r1.json`、`20261105T154111Z.json` 已删除（§1.6 #12）。
+- **工作区干净**：批 B 规划的三件（`plan-TC-B.md`、`measure/measure-b.mjs`、本文的批 B 部分）2026-12-15 经用户同意，随本条目所在提交入库。`probe/truth/` 下曾有四个未跟踪的 truth 文件，2026-12-14 按用户裁定处置：已交付的 State-of-AI 运行用的 `soai-r1.json`、`soai-r2.json` 已提交，试跑残留 `r1.json`、`20261105T154111Z.json` 已删除（§1.6 #12）。
 - **2026-12-13 按用户要求全部提交并 push**：TC-A-13 `782d4e7`（代码、测试、terminology.md、test/README）、版本号 0.5.0 `a0a93b0`、交接入口 `ab19366`（评估报告 `evaluation-TC-A.md`、WORKLOG 的 TC-A 条目、本文）；批 A 的 21 笔提交随同 push。本仓库此前没有任何 tag，也没有命名惯例——这次定的是附注 tag、名字 `<技能目录>/v<版本>`，打在收官的那笔提交上。
 - **2026-12-13 ~ 14 收官后的清理**（用户要求"清理过期和无用的文档和内容。保证工程简洁，干净"）：删除规划阶段的 13 个中间文件（12 个跟踪文件 + 未跟踪的历史工作稿 `execution-plan-TC-A.md`），订正五处过期内容，一笔提交；清单、理由与取回方法见 §10 #25、§12。
-- **已与 origin/master 同步**（2026-12-14 两笔清理提交 push 之后 `git status -sb` 应是 `ahead 0`），tag 也已推到远端；换机前不必再处理。
+- **本地比 origin/master 多**：远端停在 `5316ad0`（2026-12-14 两笔清理提交已 push，tag 也已在远端）；之后的批 B 规划提交（本条目所在提交）没有 push——用户 2026-12-15 同意的是"提交、不 push"。批 B 期间每张实现卡提交一笔、都不 push（§1.7 末），push 等用户开口；换机前要先处理从这一笔起的未推提交。
 - `refined-stock` 仓库（`/home/claude/project/refined-stock`）的 `git status --porcelain` 为空，全程只读。
 
-**下一步与阻塞点**（2026-12-14 更新）：
+**下一步与阻塞点**（2026-12-15 更新）：
 
 1. **批 A 的实现、文档与收尾全部完成**（TC-A-10 是批 A 的最后一笔，评估后追加了 TC-A-13）。批 A 的十三张卡加 TC-A-13 都有结论；裁定见 §1.5、§1.6。TC-A-04 按 D11 停下、由 TC-A-11 接替，状态保持"停下待裁定"（§10 #23）。
 2. **独立评估已做，结论是通过**（2026-12-13，新会话；报告 `docs/term-consistency/evaluation-TC-A.md`）——§11 十条逐条成立，§8 完成的定义第 7 条满足。评估带出的处置见报告 §1：括注重复不剥标题双语锚行 1 条（报告 §3.1——State-of-AI 同 chunk 重复剩下的 3 处里有 1 处是锚行造成的，重跑会报出假的 `annotation-dup`）——**已由 TC-A-13 修掉**（`782d4e7`；同 chunk 重复 3 → 2）；范围问题 1 条（`US` / `UK` / `EU` 入停用表翻转了 plan-v1 §9 的取舍，报告 §3.2）——**用户 2026-12-13 裁定接受现状**（§1.6 #10）；登记缺口与观察 10 条（报告 §3.3–§3.6）。
-3. **下一步**：评估带出的两件都已处置并提交，收官后的清理也已做完并提交，没有待裁定的项，没有阻塞点。下一步是批 B 的规划（plan-v1.md §3 的批 B：T2′ 义项下发 + T5′ 回传落盘 + T3 观测）；规划前读 §11（清单）、§10（偏离登记）、§2（新增决定）与两份标定文档的结论节，并把评估报告 §3.3–§3.6 的登记缺口与观察带进去。
-4. 供用户知悉、尚未裁定的（都不阻塞）：§10 #19 的半径文案；§10 #20 的副作用（① 与 en-residue 共用视图后，形似括注对或裸域名的 glossary 术语两个检查都看不到）；报告 §3.6 的三条文档问题里还剩两条没动——SKILL.md 的 Step 3 / 4 / 6 标题写"串行"，与并发纪律的"2-3 个并行"表述不一致（既有的；清理只订正了 env-playbook.md，并给纪律二加了指针），以及 SKILL.md 两处措辞省略（离硬门只剩 28B，要加字得先腾位）；第 2 条（`final-gate.mjs --help` 缺 6.5 一行）已在清理里补上。
+3. **下一步：批 B 开工，从 TC-B-01 起**。批 B 的计划 `plan-TC-B.md`（v1，2026-12-15）已过三角色评审（三位都是"有条件通过"，major 已全部落进 v1；记录在它的 §10）；它的 §8 五条，用户 2026-12-15 回"按建议来"，全部按建议裁定（§1.7 #13–#17）。规格 S14–S22 已逐字并入本文 §3，卡面在 §4.2（七张），判据在 §5，新增决定 D16–D20 在 §2，取证数字在计划的 §2。**开工前的两件事用户已于 2026-12-15 回"同意"**（都按建议，§1.7 末）：① 规划的三件（计划、取证脚本、本文的批 B 部分）单独提交入库——就是本条目所在提交；② 批 B 沿用 D15，每张实现卡完成并通过验收后提交一笔，不 push。**没有阻塞点**：新会话读 §0 后按 §0.2 第 2、4 条从 TC-B-01 开始。
+4. 供用户知悉、尚未裁定的（不阻塞）：§10 #20 的副作用（① 与 en-residue 共用视图后，形似括注对或裸域名的 glossary 术语两个检查都看不到）。原先列在这里的另三件已由批 B 接走，不必再单独裁定：§10 #19 的半径文案（§1.7 #17，TC-B-05 落地）；SKILL.md 的 Step 3 / 4 / 6 标题写"串行"、与并发纪律的"2-3 个并行"表述不一致，以及 SKILL.md 两处措辞省略（S22，TC-B-06 落地）；`final-gate.mjs --help` 缺 6.5 一行已在 2026-12-13 的清理里补上。批 B 收官时的版本号与 tag 到时按 D12 另问。
 
 ### 0.2 怎么接着做（冷启动步骤）
 
-1. **对表**：`git log --oneline -3` 的 HEAD 应是 2026-12-14 的第二笔清理提交（本文所在提交，处置探针 truth），它之前是同日的第一笔清理 `9e32c78`，再之前一笔 `ab19366` 是批 A 的收官，tag `yiyue31-xl-translator/v0.5.0` 打在那里；`git describe --tags` 应以这个 tag 开头；`git status --short` 应无输出。对不上先查清再动手。
-2. **下一步**：批 B 的规划（plan-v1.md §3 的批 B：T2′ 义项下发 + T5′ 回传落盘 + T3 观测）。规划前读 §11（清单）、§10（偏离登记）、§2（新增决定）与两份标定文档的结论节，评估报告 `evaluation-TC-A.md` §3.3–§3.6 的登记缺口与观察一并带进去。批 B 的卡怎么做见第 4 条；版本号与 tag 照 §1.6 #11——要打 tag 时先问用户。
+1. **对表**：`git log --oneline -3` 的 HEAD 应是 2026-12-15 的批 B 规划提交（§0.1 表里的"批 B 规划"，只动 `docs/term-consistency/` 下的三件），它之前是 `5316ad0`（2026-12-14 的第二笔清理提交，处置探针 truth），再之前是同日的第一笔清理 `9e32c78`，再之前一笔 `ab19366` 是批 A 的收官，tag `yiyue31-xl-translator/v0.5.0` 打在那里；`git describe --tags` 应以这个 tag 开头（规划提交上带 `-3`）。`git status --short` 应为空；`git status -sb` 应是 `ahead 1`（规划提交未 push；之后每完成一张卡多一笔，`ahead` 随之增加）。对不上先查清再动手。
+2. **下一步**：执行批 B。照 §7 的顺序做卡（TC-B-01 → … → 07）：读 §4.2 里那张卡与它引用的规格节（§3 的 S14–S22）→ 派一个实现 subagent（第 4 条）→ 主会话按卡上的"评估方法"实跑验收 → 通过后提交一笔、不 push（用户 2026-12-15 同意，§1.7 末）。背景材料：`plan-TC-B.md`（取证 §2、评审记录与取舍 §10）、plan-v1.md §3、本文 §2、§10、§11。版本号与 tag 照 D12——批 B 收官时要打 tag 先问用户。
 3. **有阻塞点先问用户**：涉及产品口径或范围的事要明确的答复，用户只说"继续"不当作同意（先例：小写佐证，2026-12-12 用户明确答复"采用"，记在 §1.5）。
-4. **批 A 的卡是怎么做的**（留给以后的批次）：一张卡一张卡做——读 §4 里那张卡与它引用的规格节 → 派**一个**实现 subagent（任务书只给当前卡与它引用的规格节、硬约束、报告格式；不要让它读全文）→ 主会话按卡上的"评估方法"实跑验收 → 通过后按文件路径提交，message 以任务 ID 开头，末尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
+4. **卡是怎么做的**（批 A 的做法，批 B 照用）：一张卡一张卡做——读 §4 里那张卡与它引用的规格节 → 派**一个**实现 subagent（任务书只给当前卡与它引用的规格节、硬约束、报告格式；不要让它读全文）→ 主会话按卡上的"评估方法"实跑验收 → 通过后按文件路径提交，message 以任务 ID 开头，末尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
    - 行号按名字定位，对不上就在报告里说明。
    - 实现者若报"计划有错"并停下：是技术决定且只有一个与既有纪律一致的做法时（如 §10 #12 的 import 环），主会话裁定、登记 §10、让它接着做；涉及产品口径或范围时停下问用户。
    - 实现 subagent 返回乱码或空报告时先看磁盘：零改动就没有可接续的检查点，主会话手上有全部规格时自己做更省（§10 #22）。
@@ -80,8 +81,8 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 - **测试**：`bash scripts/test/run.sh` 严格串行；每张卡只跑自己涉及的测试文件，一次一个（`node --test scripts/test/unit/<文件>`）；完整 run.sh 只在收尾与交接时跑。不要对目录跑 `node --test`。
 - **subagent**：编程任务一次只派一个实现 subagent。**本机 API 有 5 小时用量上限**（429 / 1308，报文里带重置时间），长任务已被打断四次——任务书里要求它分批落盘（磁盘上的状态就是检查点）；被打断后先看检查点，剩下的若只是验收与机械步骤，主会话自己做完更省，恢复一个上下文很大的 subagent 要整体重读、容易再撞限额。
 - **内存**：本机约 1.9GB；排查先看 `free -m`。
-- **`refined-stock` 只读**：`/home/claude/project/refined-stock/xl-translator/<run>/` 是已交付的真实运行。取证只 import 纯函数或读文件，**不在里面跑任何 CLI**（verify-mech、final-gate 等会往运行目录写校验记录和事件）。
-- **提交**：只按文件路径 `git add`，不用 `git add -A` / `git add .`，不整目录 add；已交付运行新产生的 `probe/truth/<run>.json` 随运行提交（§1.6 #12），试跑产生的在确认没有运行引用后删掉，不留未跟踪文件；提交与 push 都等用户开口。
+- **`refined-stock` 只读**：`/home/claude/project/refined-stock/xl-translator/<run>/` 是已交付的真实运行。取证只 import 纯函数或读文件，**不在里面跑任何 CLI**（verify-mech、final-gate 等会往运行目录写校验记录和事件），**也不对真实目录调 `status.mjs` 的 `scanWorkdir`**（含 `node status.mjs <run>`）：它的 `reconcileSuspend`（status.mjs:239，`scanWorkdir` 在 :468 调）在事件流里有未消解的 `suspend` 而没有 `pending.md` 时会自愈写盘——5 个已交付运行都没有 `pending.md`，State-of-AI 的事件流里有 2 条 `suspend`。要在真实数据上跑 status、verify-mech、final-gate、handoff 或 `scanWorkdir`，先把运行目录拷到 `/tmp` 再跑；跑前跑后确认 `git -C /home/claude/project/refined-stock status --porcelain` 为空。
+- **提交**：只按文件路径 `git add`，不用 `git add -A` / `git add .`，不整目录 add；已交付运行新产生的 `probe/truth/<run>.json` 随运行提交（§1.6 #12），试跑产生的在确认没有运行引用后删掉，不留未跟踪文件。提交与 push 默认都等用户开口；批 B 的例外已获同意——每张实现卡通过验收后提交一笔，不 push（§1.7 末）。
 - **真实路径调用**：经 symlink 调用脚本会被 `cli-guard` 拒绝（exit 4）。
 
 ### 0.4 必须知道的不变量与坑
@@ -92,7 +93,7 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 - **依赖图（2026-12-09 订正）**：termbase ← status、verify-mech、handoff、consistency、final-gate；verify-mech → status（既有边）；**status 不得 import verify-mech**（会成环）——status 要用的函数放 termbase。括注匹配函数与 `duplicateAnnotations` 的实现因此住在 termbase，verify-mech 原处再导出。
 - **termbase 的 import 纪律**：只允许 `node:fs`、`node:path`、`node:crypto`、`node:url`、`./cli-guard.mjs`。
 - **loadKeepList 只保留 4 个键**（keep / properNouns / abbreviations / scoped）。新加的 `ignored` 会被它丢掉——termbase 的 `loadRegistry` 自己读原始 JSON，返回值可以直接当 keepList 传给 `verify()`。
-- **冻结格式**：投影 `English :: 中文 [| 别名]`（终检拿落盘投影与重推导做字节比较）；候选件（S4）；裁定台账行 `- «english» → 保留|删除`；审校报告头。
+- **冻结格式**：投影 `English :: 中文 [| 别名]`（终检拿落盘投影与重推导做字节比较；批 B 起条目行之后可跟一条 `# 语境：…` 行，属注释——S15）；回传台账 `English :: 本 chunk 译法`（`#` 起头是注释——S17）；候选件（S4）；裁定台账行 `- «english» → 保留|删除`；审校报告头。
 - **schema 版本不升**：`import-draft.mjs` 严格比较，升版会拒收在途目录。
 - **fork 对照契约**：`verify-mech.test.mjs` 的 INHERITED 对照用例拿本脚本与 `yiyue31-translator/scripts/verify-mechical.js` 在同一夹具上比判定。改变既有判定要挂新 check 名，别动对照项；对照夹具不得触发 xl 独有的检查。
 - **源锚同值**：候选件头部的"原文 sha"与 `status.mjs` 的 `inv.originalSha` 同算法同值（终检重渲染后要与落盘件逐字节比较）。
@@ -103,7 +104,7 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 全部来自 5 个已交付运行 + 夹具 `many-01.md` 的只读标定，报告在 `docs/term-consistency/calibration-TC-A.md`（单词候选规则，未过门）与 `calibration-TC-A-11.md`（终稿，过门）。
 
 - **候选规则终稿**（S3 修订稿）：名字跨度作候选单元、语境内的词级包含、小写佐证。频次 ≥3 的未落位候选 31 条（真空档 25、已登记异形 5、噪声 1），噪声占比 5 运行 4.2%、加夹具 3.2%。不含量小写佐证的对照变体是 36.6%，过不了门。
-- **小写佐证的代价**：首字母大写的普通词被文档当专名用的一类不再进候选（夹具的 `Memory`、`Session`、`Tier`；真实运行只有 State-of-AI 频次 2 带的 `System 2`）。5 个真实运行 ≥3 带的真空档一条没少。写进 terminology.md 的"已知局限"，这一类归批 B 的定义句观测。
+- **小写佐证的代价**：首字母大写的普通词被文档当专名用的一类不再进候选（夹具的 `Memory`、`Session`、`Tier`；真实运行只有 State-of-AI 频次 2 带的 `System 2`）。5 个真实运行 ≥3 带的真空档一条没少。写进 terminology.md 的"已知局限"；这一类原先归批 B 的定义句观测，2026-12-15 裁定不做机械观测（§1.7 #13），改由 Step 2 评审的线索词检查与译者回传承接（TC-B-06 落地时 terminology.md 那句同步改）。
 - **其它已知局限**：小写字母起头的名字（`eBay`、`iPhone`）不成词元；只剩全大写词的普通词淘汰不了（`PAGE`）；`surfaceVariants` 的单数形误差（`News` → `New`）；`Wren`（State-of-AI）因一处并入多词跨度，频次从 3 降到 2，出了关卡。
 - **⑧（Step 8 处置混用清单）不接入**：按 S11 定义被列为混用的 44 条里真混用 1 条（2.3%），远低于 50%。TC-A-08 只做 ① 的两件事。
 - **N=3 维持**：频次 2 带的未落位候选里噪声过半，降门槛只是放大清单。
@@ -193,6 +194,22 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 | 11 | 提交、push 与 tag：批 A 收官时打哪个 tag、版本号要不要升（仓库此前没有任何 tag、没有命名惯例；D12 把版本号留给用户定） | **提交并 push**；附注 tag `yiyue31-xl-translator/v0.5.0`，SKILL.md 的版本号 0.4.0 → 0.5.0（用户 2026-12-13 从三个选项里选定，另两个是沿用 0.4.0、日期式不带版本号）。命名从此定为「<技能目录>/v<版本>」的附注 tag，打在该批收官的那笔提交上 | TC-A-13 `782d4e7`、版本号 `a0a93b0`、交接入口 `ab19366`（tag 打在这里）；D12 |
 | 12 | `probe/truth/` 下四个未跟踪的 truth 文件（2026-10 ~ 11 留下；此前各批按"新 run+truth 属 S2⑦"的口径没有收进各自的提交，见 `docs/eval-S2.md` 的已知遗留与 `docs/improvement-proposal.md`）怎么处置 | **已交付运行用的提交，试跑残留删除**（用户 2026-12-14 采纳建议）。`soai-r1.json`、`soai-r2.json` 提交：State-of-AI 运行的交接文档引用的就是这两份，终检的探针命中比对靠 `--probe-truth` 传入，不提交则换机或干净检出后该运行重跑终检核对不了探针；`soai-r1` 用现行脚本按同一 run 名已不能原样再生。`r1.json`、`20261105T154111Z.json` 删除：没有已交付运行引用，文件名是试跑形态（不带 `--run` 的时间戳缺省名、只有轮次名），用现行脚本可逐字节再生 | 提交在清理的第二笔。惯例沿用 `714d253`（"补跟踪 … 探针 truth（兄弟文件均已跟踪；终检重入复放依赖）"）：已交付运行的 truth 随运行提交 |
 
+### 1.7 批 B 的五项裁定（2026-12-15）
+
+`plan-TC-B.md` 的 §8 列了五条待裁定、各带一句建议；用户 2026-12-15 回"按建议来"，五条全部按建议裁定。取证的数字在计划的 §2，评审的取舍在它的 §10。
+
+| # | 事项 | 裁定 | 落在哪 |
+|---|---|---|---|
+| 13 | T3 定义句观测做不做（plan-v1 把它列在批 B：线索词 + 标记的词，只出清单与 WARN） | **不做机械观测**；线索词写进 Step 2 评审 subagent 的一条检查（called / known as / termed / defined as / we call / refers to 各 grep 一遍，读那几句，看被界定的词有没有入表）。依据：放宽线索词重量过，5 篇 12 句线索句、6 句是真定义，被界定的词里只有 1 个没登记（`System 2 / System 1`）；机械清单每篇 0–7 句、一半是噪声。那 1 个正是小写佐证看不到的一类（§0.5），评审读那几句就抓得到；译者回传落地后也是这一类的信号。代价：这一类没有机器兜底 | S22（`analysis.md` 的评审检查；`terminology.md` §1 的"归定义句观测"改指它）；TC-B-06。plan-v1 的批 B 范围因此缩小 |
+| 14 | 审校包的附件预算 3,800B → 6,700B | **接受**。投影带义项后 30 件投影的峰值 4,216B：预算常量 1,400 → 4,300，附件上限 3,800 → 6,700；审校单元包的 40,000B 上限不动。代价（已向用户披露）：按 plan-TC-B.md §2.4 估，最大的审校单元包约 37.8KB（State-of-AI c01），30 件里 6 件余量不足 10%；术语表更大的文档会撞 40KB，出口是"首审切半送审" | S16；TC-B-02；TB9 |
+| 15 | 两处早拦（plan-v1 写的是"未归并终检硬判清零"与"术语表变更出 WARN、不回退阶段"） | **都往前拦**：① 回传未归并、与表不一致、不在译文里 → Step 5 机械校验就 FAIL（处置是补登记或改台账，不动译文；登记类 FAIL 不写 `reject` 事件，D17）；② 术语表变更后投影正文变了的 chunk → status 把阶段回到 `verify`（D19）。依据同 D5：只放终检是最贵的暴露点；①早报才能让同批并行的后一个 chunk 用上新表，②不回退的话 chunk 会带着旧表走完审校、统稿、冷读、pm-review，终检才报 `term-fidelity` | S18、S19、S20；D17、D19；TC-B-01、TC-B-03、TC-B-04 |
+| 16 | 译者回传的终态与"跨 chunk 一词多译"（评审新增的待裁定项） | **`ignored` 仍是回传的终态**（plan-v1 的设计；评审架构位"ignored 对回传不算归并"的建议不采纳）；**入表之后，别的 chunk 回传的译法与表不一致 → 直接 FAIL**（`conflict`），不另出清单（v0 的"未归并多译清单"撤回）；归 `ignored` 的键不再比多译。为什么：普通词组（"state-of-the-art"）入表会让 R8-c 过度约束，ignored 是它们的正当去处；只看英文有没有登记的话，入表即清，等于对"两个 chunk 各译各的"一字不报；归 ignored 是主 agent 的显式决定，理由写在 ignored 里 | S18；TC-B-01；TB3 |
+| 17 | 登记类失败的半径文案（§10 #19 的悬案） | **加第三档**：终检摘要、pending.md 菜单、REPORT 结论在"FAIL 里只有登记类检查（`term-coverage`、`return-merged`、`return-format`）"时写"登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审"；混有别的 FAIL 时照旧（scoped / global 两档）。为什么：此前只有两档，登记类会被写成"回退 Step 6/7 + 接缝复查 + pm-review 重生成"，照做等于白走一轮 | S21；TC-B-05；TB8。§10 #19 的半径文案就此结案 |
+
+版本号与 tag 不在这五条里：批 B 收官时按 D12 另问。
+
+**同日的两项答复**（主会话就开工前的两件事给出建议，用户回"同意"，都按建议）：① 规划的三件——`plan-TC-B.md`、`measure/measure-b.mjs`、本文的批 B 部分——单独提交一笔入库（§0.1 表里的"批 B 规划"）；② 批 B 沿用 D15：每张实现卡（TC-B-01–06）完成并通过自身验收后提交一笔，**不 push**；push 与收官时的版本号、tag 一起等用户开口。
+
 ## 2. 相对 plan-v1 的新增决定
 
 实现后的独立评估拿这一节对账。执行中再有偏离，登记到 §10。
@@ -208,20 +225,23 @@ exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的�
 | D7 | keep-list 正文保留用大小写保持的单复数变体匹配 | 条目 `IDs`、正文 `ID` 是合法形态；已知误差见 S10 |
 | D8 | consistency ① 的散文视图改用 verify-mech 的 `stripMechanical` | 与 en-residue 检查同一个视图，不再各算各的 |
 | D9 | `termbase/` 在 draft 导入边界里归"受"类 | 候选件可重生成，批 B 的回传台账是人工件 |
-| D10 | 不改 `fingerprint()`（status.mjs:465） | 加字段会改变全部夹具的 status.md 头部；台账变更总伴随译文变更，指纹已随之变化 |
+| D10 | 不改 `fingerprint()`（status.mjs:465）——批 B 起有例外，见 D16 | 加字段会改变全部夹具的 status.md 头部；台账变更总伴随译文变更，指纹已随之变化（术语表与回传件不满足这个前提） |
 | D11 | 标定是关卡：噪声占比 >30% 且两轮调不好就停，上报用户 | 规则没在真实语料上量过 |
-| D12 | SKILL.md 版本号在批 A 期间不动；2026-12-13 收官时由用户定为 0.5.0（§1.6 #11） | 是否递增由用户定 |
+| D12 | SKILL.md 版本号在批 A 期间不动；2026-12-13 收官时由用户定为 0.5.0（§1.6 #11）。批 B 同样：收官时由用户定 | 是否递增由用户定 |
 | D13 | 标题行不产生候选，但已入候选的词在标题行里的出现计入频次 | 否则正文 2 次、标题 1 次的专名会从关卡下溜走——State-of-AI 的 Zuckerberg 正是如此（最初的导火索） |
 | D14 | "同 chunk 重复"以译文里同一括注的出现次数为准，不看台账行数 | 台账解析返回集合，相同的行被折叠；读者看到的是译文 |
-| D15 | 每张实现卡完成并通过自身验收后提交一笔，message 以任务ID 开头 | 多张卡改同一文件，事后拆不开 |
+| D15 | 每张实现卡完成并通过自身验收后提交一笔，message 以任务ID 开头；批 B 沿用，提交不 push（用户 2026-12-15 同意，§1.7 末） | 多张卡改同一文件，事后拆不开 |
+| D16 | `fingerprint()` 加术语表 sha 与回传件摘要——D10 的例外 | D10 的前提"台账变更总伴随译文变更"对术语表不成立；不进指纹，只改术语表之后 status.md 的视图已陈旧（阶段回了 verify）而指纹不变 |
+| D17 | 登记类 FAIL（fails 全是 `return-merged` / `return-format`）不写 `reject` 事件 | `reject` 数的是译文被打回的次数；回传在归并前必 FAIL 一次，占"同 chunk 打回 ≤2"的额度没有意义 |
+| D18 | 回传检查用的登记表自动读（目录序第一个 `keep-list-*.json`；给了 `--keep-list` 则优先）；既有 keep-list 检查的输入不变 | SKILL.md Step 5 的调用行没有 `--keep-list`；不自动读，keep-list 与 ignored 里已登记的回传会被成批误报"未归并" |
+| D19 | verify-results 记录新增 `projectionSha` = 投影正文（去掉锚行）的摘要，不是 plan-v1 写的 `glossarySha` | status 要判的是"这个 chunk 的投影在它校验之后变没变"；术语表 sha 一改，全部 chunk 的投影文件都变，分不出谁真受影响 |
+| D20 | 回传件每次翻译都写（覆盖）；`retranslate` / `restart` 清掉它 | 不写的话重翻后旧台账滞留，对已经不存在的译法报 FAIL |
 
-实现后的订正：D1 的依赖图漏了既有的 verify-mech → status 边，订正见 §3 的 S1 与 §10 #12。
+实现后的订正：D1 的依赖图漏了既有的 verify-mech → status 边，订正见 §3 的 S1 与 §10 #12。 D16–D20 是批 B 的（2026-12-15 定稿，出自 `plan-TC-B.md` §9）；D10 对术语表与回传件不适用，以 D16 为准。
 
 ## 3. 规格（冻结接口——先定接口再编码）
 
-行号以 2026-12-08 工作区为准，之后多个文件改过，按名字定位。S2、S3、S6 含 2026-12-12 的修订稿（TC-A-11）；S9、S10 已实现，S9 另有 2026-12-12 的豁免修订稿待 TC-A-12 实施；S8、S11、S12、S13 是剩余各卡要用的。
-
-行号以 2026-12-08 工作区为准（scripts/ 下三个大文件与提交一致）。
+行号以 2026-12-08 工作区为准，之后多个文件改过，按名字定位。S1–S13 是批 A 的规格，全部已实现：S2、S3、S6 含 2026-12-12 的修订稿（TC-A-11）；S9 有 2026-12-12 的豁免修订稿（TC-A-12）与 2026-12-13 的修订（同 chunk 计数先剥标题双语锚行，TC-A-13）。S14–S22 是批 B 的规格，行号以 `5316ad0`（2026-12-15）为准。
 
 ### S1 模块与依赖方向
 
@@ -401,11 +421,110 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 
 字节：SKILL.md 净增估计 150–250B。TC-A-00 先把它压到 ≤19,900B，TC-A-09 付清新增后须 ≤20,000B（目标 ≤19,950B）。压缩只动措辞，按项目 CLAUDE.md 的三层规则：保留 goal-why，删复述、动机史与装饰。候选来源：并发条目在"执行者"注（:29）与横切机制（:115）各写了一遍，合并为一处；两处对"交付即止 / 双语对照"的重复表述。
 
+**S14–S22 是批 B 的规格**（2026-12-15 定稿：`plan-TC-B.md` v1 经三角色评审后逐字并入，评审取舍见它的 §10；行号以 `5316ad0` 为准，按名字定位。其中写的 `§2.x`、`§8 第 N 条` 指的是那份计划的节号——取证与当时的待裁定项，不是本文的节号。之后要改规格，改这里，不改计划：计划的 §3 留作评审过的原文）。
+
+### S14 glossary 的义项读取（termbase）
+
+`parseGlossaryContexts(text)` → `Map<string, string>`：键是条目英文（与 `parseGlossary` 的 `en` 逐字相同），值是第三列去首尾空白后的串。只收 `[KEEP]` 之外、第三列非空的行；表头跳过规则同 S2。
+
+- 实现上把行匹配的正则扩出可选的第三格，两个函数共用同一个行迭代。**`parseGlossary` 的返回形状与结果一字不变**——为什么不直接给它加字段：TA1 等二十多条断言用 `deepEqual` 比较 `[{ en, zh, aliases }]`，加字段全部变红；S2 又把这个形状冻结成了终检与 coverage 的输入。工程师位用候选正则在 5 份真实表与 18 组边界输入上实跑过：条目逐字相同。
+- 钉死的边界：第三格去空白后为空的不收；只取第三格，多出的格丢；第三格须以 `|` 收尾才取（与行匹配正则一致；真实表 0 例无尾竖线）；同一 `en` 两行都有义项时后者覆盖（一条一译的表本就该被双选打回）。
+- 已知局限：第三格里的 `\|` 让值在反斜杠处截断（HANDOFF §1.2 #7 一族的既有问题）。
+
+### S15 投影带义项（handoff.mjs；终检重推导）
+
+- `renderProjection(entries, { glossarySha, chunkSha, nn, contexts = null })`：`contexts` 是 S14 的结果。条目行之后，若该条目有义项，紧跟一行 `# 语境：${clip(义项)}`。`contexts` 为 null 或取不到时不出这一行，**此时输出与现在逐字节相同**（无义项的条目投影不变；既有调用不传 `contexts` 就不受影响）。
+- `clip(s)`：折叠空白并去首尾；超过 120 个字符（按字符串长度计，与既有截断同口径）截到 119 加 `…`。为什么是 120：§2.1 量出 774 条次里只有 3 条超过 120，再往下截省不了体积。
+- `runHandoff` 读术语表后调 S14，逐 chunk 传 `contexts`。
+- 终检第 2 段的重推导同样要传——不传，落盘件与重推导在每个含义项条目的 chunk 上都"不一致"，全是假 WARN。两处选术语表文件用同一条规则（目录序第一个 `glossary-*`，handoff.mjs:179 与 final-gate.mjs:347 本来就一致）。
+- `parseProjection` 不动（`#` 行本来就忽略），R8-c 的输入不变。
+- 冻结格式补一句（HANDOFF §0.4）：条目行之后可跟一条 `# 语境：` 行，属注释。
+- 已知效应：升级前生成的落盘投影不含义项行，终检会对它们报"投影不一致"的 WARN——重跑 handoff.mjs 即消；不做兼容（项目约定）。
+
+### S16 审校包预算（sizes 档 3b）
+
+handoff 投影的预算常量 1,400 → **4,300**（§2.1 的峰值 4,216B 上浮到整百——是 5 个运行的峰值，不是上界）；附件预算上限 3,800 → **6,700**（风格卡 ≤2,000 + 投影 4,300 + brief ~400）；审校单元包的 40,000B 上限不动——夹具口径（估数）31,785B → 约 34,685B。文件头注释、档 3 的判据文案（scripts/test/README.md:160）与断言文案同步。
+
+### S17 回传台账（格式冻结；人工件）
+
+- 路径 `termbase/return-chunk-<NN>.md`，NN 两位补零；文件名须合 `^return-chunk-(\d{2,3})\.md$`。
+- **每次翻译都写、覆盖**：译者交稿时写；没有表外自定术语就只写一行 `# 无表外术语`。为什么要总是写：重翻后新译文没有表外术语时，旧台账若留在原地，会对已经不存在的译法报 FAIL。
+- 每行 `English :: 本 chunk 译法`，与投影同一种行语法；`#` 起头的行（含缩进的）与空行忽略。
+- `parseReturnLedger(text)`（termbase 纯函数）→ `{ entries: [{ en, zh }], bad: [string] }`：取第一个 `::`，两侧去空白后都非空才算一条；`zh` 里的 `|` 不拆别名（它就是这个 chunk 的译法写法）；缺 `::` 或一侧为空的非注释行进 `bad`（trim 后原文照录）。同一英文在一个文件里出现两行照收。null 或空文本 → `{ entries: [], bad: [] }`。
+- `retranslate`、`restart` 两个动词把 `termbase/return-chunk-*.md` 一并清掉（候选件留着）——其它逐 chunk 件都随这两个动词清空，回传件不能例外。
+
+### S18 归并判定（termbase 纯函数）
+
+`resolveReturns(returns, glossary, registry)`，`returns = [{ nn, entries, text }]`（`text` 是该 chunk 的现译文；没有译文的 chunk 不传）→ `{ unmerged, conflict, stale, merged }`。逐条回传（chunk 号升序、文件内行序）判三种结果，互斥：
+
+1. **`stale`（译法不在译文里）**：`text` 不含 `zh`（子串包含，同 R8-c 的命中判定）。为什么硬判：回传件是译文的台账，修复环里改了译法就得同步改它——与裁定台账同一条纪律（"只改译文不改台账即 FAIL"）；台账可信了，下面两条才可信。
+2. **`unmerged`（未归并）**：`en` 没有任何终态。终态按 S6 的前三条判：① glossary 条目的 `enVariants(g.en)` 含回传英文的小写（单向，同 S6 ①）；② keep-list 三列表有大小写不敏感相等的条目；③ `ignored` 有大小写不敏感相等的 `term` 且理由非空。不用 ④ scoped 与 ⑥ 语境内包含——那是给机械候选的；回传是译者写下的串，入表时照抄即可。`why` 取 `ignored 理由为空`（只有空理由的 ignored 条目时）或 `未归并`。
+3. **`conflict`（译法与表不一致）**：`en` 经 ① 落在 glossary，而 `zh` 不在该条目的主译名与别名里。
+
+- 为什么把"与表不一致"单列：v0 只看英文有没有登记，同批并行的两个 chunk 一个回传"超级工厂"、一个回传"千兆工厂"，后者会因前者已入表而被判"已归并"，一字不报。单列之后，入表的那个译法就是全文的准绳，别的 chunk 译得不一样当场 FAIL，不必等 R8-c 复检，也不依赖调用时有没有带 `--projection`。多义词随语境的合法写法写进别名列（第二列按 `/` 拆），这是术语表既有的机制。
+- 为什么不另出"跨 chunk 一词多译"清单：入表之后它就是 `conflict`；归 `ignored` 的键（主 agent 判它不是术语）不再比多译——那是显式决定，理由写在 ignored 里。v0 的"只列未归并的 variants"取消。
+- `glossary` 或 `registry` 为 null → 对应的规则跳过；`returns` 为 null 或空 → 四个结果都为空。
+- `resolveCoverage` 加选项 `returned`（集合，元素是回传英文的小写，不经 `annoKey`）："ignored 非候选"的 WARN 不对它们出。为什么：译者回传的普通词组本来就不是靠大写规则抽出来的候选，走 ignored 是它的正常终态，不该每次 coverage 都报一声。`judgeCoverage` 加 `returns` 入参自己算这个集合；termbase CLI 的 `coverage` 动词也读回传件传进去（否则术语表更新后重跑 coverage，CLI 报、终检不报）。
+
+### S19 机械校验与记录（verify-mech.mjs）
+
+- `verify()` 新增三个可选项：`glossary`（`parseGlossary` 的结果或 null）、`registry`（归并判定用的登记表；缺省用 `keepList`）、`returns`（S17 的结果）。**`returns` 为 null / undefined 时整段跳过**（同投影的"无输入跳过"），既有调用方与用例不受影响；空台账（`entries` 与 `bad` 都空）零检查。新检查两项，列在 R8-c 之后，顺序是先 `return-format` 后 `return-merged`（各按文件内行序）：
+  - `return-format`：每条坏行一条 FAIL——`译者回传台账有解析不了的行：${line}——每行写成 \`English :: 译法\`（# 起头是注释）`；`detail: { line }`。
+  - `return-merged`：S18 的每条 `unmerged` / `conflict` / `stale` 一条 FAIL，message 按 `why` 三选一（逐字）：
+    - 未归并：`译者回传未归并：「${en}」本 chunk 译「${zh}」${理由为空 ? "（ignored 理由为空）" : ""}——入 glossary 行 / keep-list 条目 / ignored 带理由后重跑（译文不作废）`
+    - 与表不一致：`译者回传与术语表不一致：「${en}」已登记为「${主译名}」，本 chunk 译「${zh}」——改译文；或把「${zh}」加为别名并复检其它 chunk`
+    - 不在译文里：`译者回传的译法不在译文里：「${en}」译「${zh}」——回传件是译文的台账，改了译文就同步改它`
+    - `detail: { en, zh, why }`。
+- CLI：译文在 `translated-chunks/` 下时自动读三样（都从 root，不存在的按缺省）——回传件 `<root>/termbase/return-chunk-<NN>.md`（NN 取自译文文件名、两位补零；`--chunk-nn` 不参与）；术语表（`findGlossaryFile(root)`，目录序第一个 `glossary-*`）；**回传检查用的登记表**：给了 `--keep-list` 就用它，否则读目录序第一个 `keep-list-*.json`。既有 keep-list 检查的输入不变（仍只在给了 `--keep-list` 时才有）。为什么要自动读：SKILL.md Step 5 的调用行没有 `--keep-list`，靠它的话 keep-list 与 ignored 里已经登记的回传会被成批误报"未归并"。`loadKeepList` 换成 `loadRegistry`（多一个 `ignored`，其余四键逐式相同——S5）。
+- 记录加 **`projectionSha`**：`sha12(projectionBody(projectionText))`，不带投影为 null。`projectionBody`（termbase 纯函数）= 投影文本去掉 `# 源锚：glossary sha … × chunk … 原文 sha …` 这一行。为什么不是 plan-v1 写的 `glossarySha`、为什么去掉锚行：锚行带着术语表的 sha，术语表每改一次每个 chunk 的投影文件都会变；去掉它，正文只在**这个 chunk 的条目或义项**变了时才变——status 据此只让真正受影响的 chunk 复检（S20）。
+- 新 WARN（CLI 层，不在 `verify()` 里——`verify()` 手里没有现行术语表的 sha）：投影头的 glossary sha（正则取；取不到就不比）不等于 `sha12(术语表文件文本)`（与 handoff.mjs:182 同算法同值）→ `投影早于现行术语表（投影 …，现行 …）——先重跑 handoff.mjs 再校验`。只 WARN 不 FAIL：登记与流程问题不该占译文的打回计数，status 会拦（S20）。
+- **登记类 FAIL 不写 `reject` 事件**（fails 全是 `return-merged` / `return-format` 时）：`reject` 数的是译文被打回的次数，这里的处置是补登记或改台账，不动译文；否则头一回 Step 5 必 FAIL（译者写下回传的那一刻每条都是未归并），白占一次"同 chunk 打回 ≤2"的额度。记录照写。
+
+### S20 status：回传聚合与投影变更提示
+
+- `scanWorkdir` 读：`termbase/` 下文件名合规的回传件（`inv.returns`，chunk 号 → `{ entries, bad }`）；文件名不合规的、chunk 号不在 manifest 的、chunk 还没有译文的 → `inv.returnsStray`；术语表（`findGlossaryFile`，`inv.glossary = { file, sha, entries }`，没有则 null）；登记表（`loadRegistry`，包在 try / catch 里，失败按 null，不抛）；每个有记录的 chunk 的落盘投影 `handoff/projection-chunk-<NN>.md`。
+- `deriveState`：
+  - `st.returns = resolveReturns(...)` 的结果加 `bad` 与 `returnsStray`。提示走 `st.warnings`（人话行、冷启动卡、`--json`、自检的 ⚠ 行数断言自动跟着走——S9 的先例）：
+    - 未归并一条汇总：`译者回传未归并 ${n} 条（c03 12、c04 8）——逐条归并：入 glossary 行 / keep-list 条目 / ignored 带理由；再重跑 handoff.mjs 与这些 chunk 的 Step 5`。
+    - 与表不一致、不在译文里：每条一行，文案同 S19（去掉"本 chunk"前的检查名）。
+    - 坏行每行一条：`回传台账 c${nn} 有解析不了的行：${line}——每行写成 \`English :: 译法\``。
+    - 不合规的回传件每个一行：`termbase/${file} 不是回传台账的命名（return-chunk-<NN>.md，NN 两位补零且在 manifest 里）——改名或删除`。
+  - **投影三条**（记录里没有 `projectionSha` 这个键——升级前的旧记录——一律不判）：
+    1. `projectionSha` 为 null（这次校验没带投影）→ 一条汇总：`chunk 01、02 的机械校验没带投影（R8-c 未执行）——带 --projection 重跑`。这是把既有的缺口摆到明处，不是新判定。
+    2. 落盘投影头的 glossary sha 不等于现行 sha（任一有译文的 chunk）→ 一条：`术语表已变更，投影未重生成——重跑 handoff.mjs`。
+    3. 有译文的 chunk，`sha12(projectionBody(落盘投影))` 不等于记录的 `projectionSha` → **阶段回到 `verify`**（只在阶段已过 verify 时；residue 不被覆盖；位置同 status.mjs:585 括注重复的先例）+ 一条：`chunk 03 的投影在它校验之后变了（术语表变更）——复检 verify-mech（带 --projection）`。落盘投影缺失 → 只提示"缺落盘投影——重跑 handoff.mjs"，不回退。
+  - 为什么回退阶段（v0 与 plan-v1 写的都是"只提示"）：术语表一改，别的 chunk 的校验记录就不再代表当前判定——这和括注重复（D5：违规方回 `adjudicate`，"只提示不拦截会拖到终检才暴露"）是同一类事。回退的代价只是一次 verify-mech；不回退的代价是带着旧表走完审校、统稿、冷读、pm-review，终检才报 term-fidelity。精确到"投影正文变了的 chunk"是为了不让每次归并回传都把全部 chunk 打回去。
+- `fingerprint()` 加 `glossary:${sha}` 与 `returns:${摘要}`（全部回传件按文件名排序后的内容摘要）。D10 的前提是"台账变更总伴随译文变更"，对术语表不成立——不进指纹的话，只改了术语表之后 status.md 的视图已陈旧（阶段回了 verify）而指纹不变。
+- 不改队列与动作文案：阶段回 verify 后队列自然给出 verify-mech 的动作。
+
+### S21 终检（final-gate.mjs）
+
+- 第 2 段逐 chunk 调 `verify()` 时传 `glossary`、`registry`（即已有的 `keepList`）、该 chunk 的 `returns`（按文件名读 `termbase/return-chunk-<NN>.md`，读不到按空台账）——与 Step 5 同参。
+- `verify()` 的 FAIL 落到终检时**把登记类逐条拆开**：`check` 是 `return-merged` / `return-format` 的每条各自 `push(c.nn, f.check, f.message)`，其余的仍合成今天那一条 `verify`。为什么拆：今天只列前 3 条，一个 chunk 有 5 条未归并就要跑三轮才看全，"连续 FAIL ≥3 → PENDING-USER"会被截断耗光。
+- 不合规的回传件 → `warns`。2.5 段的 `judgeCoverage` 传 `returns`（S18）。
+- **登记类的半径文案**：摘要、pending.md 菜单、REPORT 结论今天只有两档（scoped / global）。加第三档——fails 里只有登记类检查（`term-coverage`、`return-merged`、`return-format`）时写 `登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审`；混有别的 FAIL 时照旧。这也顺手解决了 HANDOFF §10 #19（`term-coverage` 的 message 说"不作废翻译成果"，摘要却说"全局作废重走"）。属产品口径，进 §8 第 5 条。
+- 文件头注释的检查清单、`printHelp`、README 的终检判据契约同步。
+- **已知局限**（写进 terminology.md）：回传台账是人工件，删了就没有可判的——零信任管不到"译者写了却被人删了"；译者回传消息里的条数由主 agent 与文件行数对一下。归 `ignored` 的键不再比多译。
+
+### S22 文档
+
+| 文件 | 改动 |
+|---|---|
+| `references/translate-prompt.md` | 输入 ③ 补一句：条目下的 `# 语境：` 行是本文档对该词的义项限定，按它落译。"glossary 外新术语"条改成写回传台账（路径、每行格式、每次翻译都写、没有就写一行注释）。输出条改成回传"落盘路径 + 一行结论 + 回传台账路径与条数" |
+| `references/analysis.md` | glossary 一节补"义项（Context 列）怎么写"：多义词入表，Context 写本文义项与不适用的搭配；固定搭配另立词组条目，走既有的最长匹配吸收；它会随投影下发给译者与审校者，超过 120 字符截断——所以写成给译者看的一句限定，**不写来源与维护备注**。评审一条补语义检查：被文档当专名用的普通词有没有入表（候选规则的小写佐证看不到这一类），线索词 called / known as / termed / defined as / we call / refers to 各 grep 一遍、读那几句 |
+| `references/terminology.md` | 新两节：义项下发、译者回传（规则、检查名、已知局限）；§1 里"归定义句观测"那句改指 Step 2 评审的检查项；适用范围一句补两项 |
+| `SKILL.md` | Step 3 的回传句改台账；横切机制"术语一致性"的指针补义项下发与译者回传；Step 3 / 4 / 6 标题去掉"串行"（标题写串行、并发纪律写 2-3 个并行——独立评估 §3.6 第 1 条）；"交付后"的术语统一轻命令如实写：没有替换脚本（plan-v1 T5′ 末条） |
+| `references/unify.md` | 统稿替换类一行的"机械替换"改成"统稿替换"（读起来像有脚本，实际没有） |
+| `scripts/test/README.md` | `## TC-B 判据`（TB1–TB10）；终检判据契约补 `return-merged`、`return-format`、登记类半径与两条 WARN；档 3 判据文案的 1,400 / 3,800 同步；GR5 不变（没有新 CLI） |
+| `docs/WORKLOG.md` | TC-B 批次条目 |
+
 ## 4. 任务卡
 
 字段说明：**任务ID** 唯一；**描述** 要做什么；**约束** 不许做什么；**任务产出** 落盘物；**评估标准** 可机械核对的勾选项；**评估方法** 谁怎么核；**依赖** 前置任务ID；**最大轮次** 不通过时的重做上限；**状态** 待开始 / 进行中 / 已完成。字段与 `yiyue31-orchestrator` 读的 task-list 同构——要交给它执行，把本节拆成 `task-list.md` 即可。
 
-全局约束（每张卡都适用）：编程任务，单个实现 subagent 串行；测试一次只跑一个文件；不在 `/home/claude/project/refined-stock` 下跑任何 CLI；每张实现卡（01–09）完成并通过自身评估标准后提交一笔，message 以任务ID 开头；执行中偏离计划就写进 §10。提交时按文件路径 add，不要整目录 add `docs/term-consistency/`（曾有未跟踪的历史工作稿 `execution-plan-TC-A.md`，用户指示不提交；2026-12-13 清理时已删除，内容在本文 §1–§11）。
+全局约束（每张卡都适用）：编程任务，单个实现 subagent 串行；测试一次只跑一个文件；不在 `/home/claude/project/refined-stock` 下跑任何 CLI，也不对真实运行目录调 `scanWorkdir`（§0.3）；每张实现卡（批 A 的 TC-A-01–09、批 B 的 TC-B-01–06）完成并通过自身评估标准后提交一笔（D15；批 B 沿用，用户 2026-12-15 同意——提交、不 push，§1.7 末）；执行中偏离计划就写进 §10。提交时按文件路径 add，不要整目录 add `docs/term-consistency/`（曾有未跟踪的历史工作稿 `execution-plan-TC-A.md`，用户指示不提交；2026-12-13 清理时已删除，内容在本文 §1–§11）。
+
+批 B 另有几条，每张卡都适用：**红用例先行**（先加会红的用例、实跑确认红且失败原因正是新判定，再改实现）；既有断言值一行不改（基线 = `5316ad0` 的 346/346，只增不减）；每张实现卡的验收含一步**真实运行只读实跑**，由主会话做，实现 subagent 不碰 `refined-stock`（只 import 纯函数或读文件；要跑 CLI 就把运行目录拷到 `/tmp`；跑前跑后 refined-stock 的 porcelain 为空）；SKILL.md ≤20,000B、references 单件 ≤6,000B；封闭集不变（没有新文件进 references 与 scripts）；不加 CLI 动词、不升 schema 版本、不做向后兼容、不回填已交付目录；规格没写死处的实现选择由实现者定并写进报告，主会话登记 §10——涉及产品口径或范围时停下问用户（§0.2 第 3 条）。
 
 ### 4.1 已完成的卡（卡面与执行记录）
 
@@ -484,9 +603,79 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 - 执行记录（2026-12-13，评估会话，主会话自己实现）: 用户回"要"后开工。**由主会话自己实现，没有派实现 subagent**——问题是主会话查出来的，规格、代码位置、夹具都在上下文里；同一天三个评估 subagent 并行已被 API 用量上限全部打断（§10 #24）。顺序照卡片：先加 TA6-7、TA8-3 → 实跑确认红（termbase 72 条里红 1、final-gate 45 条里红 1，失败原因正是 `括注重复：「rsi」在本 chunk 译文出现 2 次——只保留首处`，其余检查没有被夹具触发）→ 改实现 → 绿。验收：termbase 72/72、verify-mech 49/49、final-gate 45/45、status 58/58、consistency 14/14、handoff 14/14（串行逐文件）；完整 run.sh exit 0，**346/346**（343 + 3），15 个文件，0 失败 0 跳过 0 todo；基线 `eb38632` 的 236 条 `test(` 定义行零缺失；sizes 三档全绿（SKILL.md 19,945B，terminology.md 5,483B）。只读复算：同 chunk 重复 3 → 2（State-of-AI c01 的 `rsi ×2` 消失；weight-space 的 `reasoning` ×3、×2 不变），跨 chunk 仍是 `ai-first`、`gpt-5.5`、`reasoning`；refined-stock 的 porcelain 前后均为空；termbase 的 import 没有新增。文档：terminology.md §3 补一句；README 与 §5 的 TA6 / TA8 行同步。提交 `782d4e7`（2026-12-13，用户要求提交并 push）。
 - 状态: 已完成（2026-12-13），提交 782d4e7
 
-### 4.2 剩余的卡
+### 4.2 剩余的卡（批 B：TC-B-01 至 TC-B-07，2026-12-15 立卡）
 
-（无——批 A 的十三张卡与评估后追加的 TC-A-13 都已有结论；TC-A-04 的状态说明见 §10 #23。）
+批 B 的七张卡（2026-12-15 立卡；规格在 §3 的 S14–S22，判据在 §5 的 TB 表）。做法同 §0.2 第 4 条。执行记录与状态**就地更新，卡不挪动**；每张卡做完时顺手更新 §0.1 与 §10，并把它的用例名登记到 §5 的"用例实际所在"。
+
+- 任务ID: TC-B-01
+- 描述: termbase 地基（S14、S17、S18）。`scripts/termbase.mjs` 增五个导出、改三处。① `parseGlossaryContexts(text)` → `Map<en, 义项>`：与 `parseGlossary` 共用同一个行迭代，`parseGlossary` 的返回形状与结果一字不变；边界照 S14（`[KEEP]` 与表头不收、第三格去空白后为空的不收、只取第三格、须以 `|` 收尾、同一 `en` 后者覆盖）。② `parseReturnLedger(text)` → `{ entries: [{ en, zh }], bad: [string] }`（S17）。③ `resolveReturns(returns, glossary, registry)` → `{ unmerged, conflict, stale, merged }`，逐条判 `stale` / `unmerged` / `conflict`，互斥（S18）。④ `projectionBody(text)`：投影文本去掉 `# 源锚：…` 一行（S19）。⑤ `findGlossaryFile(root)`：目录序第一个以 `glossary-` 起头的文件——把 handoff.mjs:179 与 final-gate.mjs:347 的现行写法（`readdirSync(dir).find(f => /^glossary-/.test(f))`）抽成函数；本卡只新增，两处调用点留给 TC-B-02 换。⑥ `resolveCoverage` 加选项 `returned`、`judgeCoverage` 加 `returns` 入参（自己算集合：回传英文的小写，不经 `annoKey`），termbase CLI 的 `coverage` 动词读回传件传进去。
+- 约束: termbase 的 import 纪律不变（只有 node 内建与 `./cli-guard.mjs`）；`parseGlossary` 的返回形状与结果不变；既有导出只加可选项或入参，不传时行为与结果不变；既有断言值一行不改；新函数都是纯函数（`findGlossaryFile` 只读目录）。
+- 任务产出: termbase.mjs 的五个新导出与 coverage 的三处改动；termbase.test.mjs 新增 TB1–TB3 的用例（前缀 `TB1-`、`TB2-`、`TB3-`）。
+- 评估标准: (a) TB1–TB3 的每个子项都有具名用例，正例与反例成对，不是只断言"不抛错"；(b) termbase 既有 72 条一行未改、全绿；(c) 只读实跑——`parseGlossaryContexts` 在 5 个已交付运行上的条数：AI-Native-SDLC 98、State-of-AI 189、commerce 75、code-review 56、weight-space 0，键逐个能在 `parseGlossary` 的结果里按 `en` 找到；没有回传件的 5 个运行上 `resolveReturns` 四个结果都为空。
+- 评估方法: 主会话。先看实现者报告里"红过"的证据（新用例在改实现前实跑为红），再串行跑 termbase.test.mjs 与 final-gate.test.mjs（TA5 的夹具用真实 CLI 生成候选件，coverage 的入参变了会在这里露出来）；只读实跑同 (c)，跑前跑后 refined-stock 的 porcelain 为空。
+- 依赖: 无（批 B 的第一张）。
+- 最大轮次: 3。
+- 状态: 待开始
+
+- 任务ID: TC-B-02
+- 描述: 投影带义项，审校包预算改实数（S15、S16）。① `scripts/handoff.mjs`：`renderProjection(entries, { glossarySha, chunkSha, nn, contexts = null })`——条目行之后，该条目有义项时紧跟一行 `# 语境：${clip(义项)}`；`clip` 折叠空白、超过 120 个字符截到 119 加 `…`；`contexts` 为 null 或取不到时输出与现在逐字节相同。`runHandoff` 改用 `findGlossaryFile` 选表，读表后调 `parseGlossaryContexts`，逐 chunk 传 `contexts`。② `scripts/final-gate.mjs` 第 2 段的重推导同样传 `contexts`，选表也换 `findGlossaryFile`（与 handoff 同一条规则）。③ `scripts/test/unit/sizes.test.mjs` 档 3b：投影预算常量 1,400 → 4,300，附件预算上限 3,800 → 6,700，审校单元包 ≤40,000B 不动；文件头注释与断言文案同步。
+- 约束: `parseProjection` 不动（`#` 行本来就忽略），R8-c 的输入不变；不传 `contexts` 的调用输出逐字节不变；既有断言只改 sizes.test.mjs:162–163 的两处预算数，其余一行不改（handoff.test.mjs:175 的 `runHandoff` 夹具术语表两条都带 Context，落盘投影会多出 `# 语境：c`，既有断言都是 `includes()` 与幂等比较，不会红——所以要有 TB4 的真断言）；4,300 是 5 个运行的峰值上浮到整百，不是上界，文案里写明。
+- 任务产出: handoff.mjs、final-gate.mjs（重推导一处、选表一处）、sizes.test.mjs；handoff.test.mjs、final-gate.test.mjs 新增 TB4 用例。
+- 评估标准: (a) TB4：条目下一行恰是 `# 语境：c`、没义项的条目后没有（钉住 `runHandoff` 真的传了 `contexts`）；真 `runHandoff` 生成的投影跑终检没有"投影不一致"WARN，换成旧格式投影则有；不传 `contexts` 逐字节相同；折叠空白先于截断、超 120 截断加 `…`；`parseProjection` 忽略义项行。(b) TB9：常量 4,300、附件 ≤6,700、包 ≤40,000（夹具口径估数约 34,685B）。(c) 只读实跑——用改后的 `renderProjection` 与 `parseGlossaryContexts` 在内存里重渲染 5 个已交付运行的 30 件投影（不在运行目录里跑 handoff.mjs，它会写盘），体积应等于 plan-TC-B.md §2.1 表里 L=120 一列：均值 2,555B、峰值 4,216B（逐运行的均值 / 峰值：AI-Native-SDLC 3,242 / 3,824，State-of-AI 2,574 / 4,216，commerce 3,836 / 4,183，code-review 2,841 / 3,254，weight-space 820 / 1,521）；对不上先查是量法口径的差别还是实现错，登记 §10。
+- 评估方法: 主会话。"红过"的证据；串行跑 handoff.test.mjs、final-gate.test.mjs、sizes.test.mjs；只读实跑同 (c)；porcelain 前后为空。
+- 依赖: TC-B-01。
+- 最大轮次: 3。
+- 状态: 待开始
+
+- 任务ID: TC-B-03
+- 描述: 机械校验（S19）。`scripts/verify-mech.mjs`：① `verify()` 新增三个可选项 `glossary`、`registry`（缺省用 `keepList`）、`returns`；`returns` 为 null / undefined 时整段跳过，空台账零检查。新检查两项，列在 R8-c 之后，先 `return-format`（坏行每条 FAIL）后 `return-merged`（S18 的 `unmerged` / `conflict` / `stale` 每条 FAIL，message 按 `why` 三选一），文案与 `detail` 逐字照 S19。② CLI：译文在 `translated-chunks/` 下时自动读三样——回传件 `<root>/termbase/return-chunk-<NN>.md`（NN 取自译文文件名，`--chunk-nn` 不参与）、术语表（`findGlossaryFile`）、回传检查用的登记表（给了 `--keep-list` 就用它，否则目录序第一个 `keep-list-*.json`）；`loadKeepList` 换成 `loadRegistry`，既有 keep-list 检查的输入不变。③ 记录加 `projectionSha = sha12(projectionBody(projectionText))`，不带投影为 null。④ 新 WARN（CLI 层，不在 `verify()` 里）：投影头的 glossary sha（正则取；取不到就不比）不等于 `sha12(术语表文件文本)` → `投影早于现行术语表（投影 …，现行 …）——先重跑 handoff.mjs 再校验`。⑤ fails 全是 `return-merged` / `return-format` 时不写 `reject` 事件（记录照写）。
+- 约束: `verify()` 保持纯函数（不读盘——sha 比对放 CLI 层）；`returns` 缺省时输出与现在逐字节相同，INHERITED 对照夹具不得触发新检查、对照断言一行不改；既有 keep-list 检查仍只在给了 `--keep-list` 时才有；文案逐字；不改既有 check 名与退出码规则。
+- 任务产出: verify-mech.mjs；verify-mech.test.mjs 新增 TB5、TB6 用例。
+- 评估标准: (a) TB5：`returns` 缺省与空台账都零检查；三种 `why` 各一条 FAIL，文案与 `detail` 钉死；先 `return-format` 后 `return-merged`；旧形态 keepList（没有 `ignored` / `scoped` 键）与 null glossary 不抛；只有登记类 FAIL 时不写 `reject` 事件，对照（混有译文类 FAIL）照写。(b) TB6：自动读三样（`--keep-list` 显式优先；没传时回传检查用自动读到的）；`projectionSha` 等于 `sha12(projectionBody(projection))`，不带投影与非 handoff 格式的头都为 null 且不抛；锚行变、正文不变 → `projectionSha` 不变；术语表改一字 → WARN 而 `passed` 不变。(c) 既有 49 条一行未改。(d) 实跑——把 5 个已交付运行各拷一份到 `/tmp`，在拷贝上跑 CLI：新检查零触发（没有回传件）、记录带 `projectionSha`；"投影早于现行术语表"出不出如实记录（已交付运行的落盘投影未必是在终版术语表下生成的）。
+- 评估方法: 主会话。"红过"的证据；串行跑 verify-mech.test.mjs、status.test.mjs（verify-mech → status 的既有边；记录多了一个字段）；`/tmp` 拷贝上实跑同 (d)；porcelain 前后为空。
+- 依赖: TC-B-01。
+- 最大轮次: 3。
+- 状态: 待开始
+
+- 任务ID: TC-B-04
+- 描述: status（S20）。`scripts/status.mjs`：① `scanWorkdir` 多读——`termbase/` 下文件名合规的回传件（`inv.returns`）；文件名不合规的、chunk 号不在 manifest 的、chunk 还没有译文的（`inv.returnsStray`）；术语表（`findGlossaryFile`，`inv.glossary = { file, sha, entries }`，没有则 null）；登记表（`loadRegistry`，包在 try / catch 里，失败按 null、不抛）；每个有记录的 chunk 的落盘投影 `handoff/projection-chunk-<NN>.md`。② `deriveState`：`st.returns` = `resolveReturns(...)` 的结果加 `bad` 与 `returnsStray`；五类 ⚠ 走 `st.warnings`（未归并一条汇总、与表不一致、不在译文里、坏行、不合规文件，文案照 S20）；投影三条——记录里没有 `projectionSha` 这个键（升级前的旧记录）一律不判，`projectionSha` 为 null → 一条"没带投影"汇总，落盘投影头的 glossary sha ≠ 现行 sha → 一条，投影正文 ≠ 记录 → **阶段回到 `verify`**（只在阶段已过 verify 时；residue 不被覆盖；位置同 status.mjs:585 括注重复的先例）加一条；落盘投影缺失 → 只提示、不回退。③ `fingerprint()` 加 `glossary:${sha}` 与 `returns:${摘要}`（D16）。④ `retranslate`、`restart` 的清空名单加 `termbase/return-chunk-*.md`（status.mjs:1086、:1105；D20）。队列与动作文案不改。
+- 约束: status 不得 import verify-mech（S1）；文案逐字照 S20；回退只在阶段已过 verify 时，residue 优先；既有夹具没有术语表、回传件，记录没有 `projectionSha` 键 → 零新增 ⚠，status.test.mjs 既有 58 条一行不改。
+- 任务产出: status.mjs；status.test.mjs 新增 TB7 用例。
+- 评估标准: TB7 的每个子项都有具名用例——未归并 → ⚠ 汇总行与 `--json` 的 `returns`（含 `bad` 与不合规文件）；与表不一致、不在译文里、坏行、不合规文件各有 ⚠；`projectionSha` 为 null → 一条"没带投影"⚠；投影未重生成 → ⚠；投影正文变了 → 阶段回 `verify`（在本来是 done 的夹具上断言）而 residue 不被覆盖；旧记录（无该键）与没有术语表的目录 → 没有新增 ⚠；keep-list JSON 损坏不崩；指纹含术语表 sha 与回传摘要；`retranslate` / `restart` 清掉回传件。既有 58 条一行未改。实跑——5 个已交付运行各拷一份到 `/tmp`，在拷贝上跑 status（不碰真实目录，§0.3）：旧记录没有 `projectionSha` → 投影三条零 ⚠；没有回传件 → `returns` 为空、没有回传类 ⚠；除"术语表已变更，投影未重生成"之外没有新增 ⚠（这一条出不出如实记录）。
+- 评估方法: 主会话。"红过"的证据；串行跑 status.test.mjs、final-gate.test.mjs、handoff.test.mjs、verify-mech.test.mjs（都 import status）；`/tmp` 拷贝上实跑；porcelain 前后为空。
+- 依赖: TC-B-01。
+- 最大轮次: 3。
+- 状态: 待开始
+
+- 任务ID: TC-B-05
+- 描述: 终检（S21）。`scripts/final-gate.mjs`：① 第 2 段逐 chunk 调 `verify()` 时传 `glossary`、`registry`（即已有的 `keepList`）、该 chunk 的 `returns`（按文件名读回传件，读不到按空台账）——与 Step 5 同参。② `verify()` 的 FAIL 落到终检时把登记类逐条拆开：`check` 是 `return-merged` / `return-format` 的每条各自 `push(c.nn, f.check, f.message)`，其余仍合成今天那一条 `verify`（final-gate.mjs:369–371）。③ 不合规的回传件 → `warns`；2.5 段的 `judgeCoverage` 传 `returns`。④ 登记类的半径文案（§1.7 #17）：fails 里只有登记类检查（`term-coverage`、`return-merged`、`return-format`）时，摘要、pending.md 菜单、REPORT 结论写"登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审"（三处按各自的既有句式落，final-gate.mjs:669、:679）；混有别的 FAIL 时照旧。⑤ 文件头注释的检查清单、`printHelp` 同步（README 的终检判据契约归 TC-B-06）。
+- 约束: 既有两档半径的文案与判法不动（既有文案用例不改）；不改 `term-coverage` 的 message 与 scope（D4、S8）；回传件缺失按空台账、不抛；除登记类之外不扩大逐条拆开的范围。
+- 任务产出: final-gate.mjs；final-gate.test.mjs 新增 TB8 用例。
+- 评估标准: TB8——与 Step 5 同参：未归并、坏行按违规 chunk FAIL，`{ scope, check }` 字面是 `return-merged` / `return-format`，4 条以上逐条列出不截断；只有登记类 FAIL 时摘要 / 菜单写"登记类：…不作废译文、不重审"（`term-coverage` 单独 FAIL 时也走这一档），混有其它 FAIL 时照旧；2.5 段传 `returns`（回传词在 ignored 里时不报"ignored 非候选"）；回传件缺失按空台账、不抛。既有 45 条一行未改。实跑——`/tmp` 拷贝上跑终检：没有回传件的 5 个运行零 `return-*` FAIL、不出登记类半径；除 S15 的已知效应（升级前生成的落盘投影不含义项行，报"投影不一致"WARN）外没有新增 FAIL / WARN——基线取旧脚本：在仓库根（技能目录的上一级）`git archive 5316ad0 yiyue31-xl-translator/scripts | tar -x -C <另一个 /tmp 目录>` 后跑那一份（脚本互相 import，只取一个文件跑不起来），或对照运行目录里交付时的终检报告。
+- 评估方法: 主会话。"红过"的证据；串行跑 final-gate.test.mjs、status.test.mjs、handoff.test.mjs；`/tmp` 拷贝上实跑；porcelain 前后为空。
+- 依赖: TC-B-03（`verify()` 的入参）；顺序上排在 TC-B-02、TC-B-04 之后（同一个 final-gate.mjs、同一批夹具）。
+- 最大轮次: 3。
+- 状态: 待开始
+
+- 任务ID: TC-B-06
+- 描述: 文档与登记（S22）。照 S22 的表逐文件改：`references/translate-prompt.md`（输入 ③ 补义项行一句；"glossary 外新术语"条改成写回传台账——路径、每行格式、每次翻译都写、没有就写一行注释；输出条改成回传"落盘路径 + 一行结论 + 回传台账路径与条数"）；`references/analysis.md`（glossary 一节补"义项怎么写"与"不写来源与维护备注"；评审补一条语义检查：线索词各 grep 一遍，看被文档当专名用的普通词有没有入表——§1.7 #13）；`references/terminology.md`（新两节：义项下发、译者回传；§1 里"归定义句观测"那句改指 Step 2 评审的检查项；适用范围补两项；S21 的已知局限）；`SKILL.md`（Step 3 的回传句改台账；横切机制"术语一致性"的指针补义项下发与译者回传；Step 3 / 4 / 6 标题去掉"串行"；"交付后"的术语统一轻命令如实写：没有替换脚本）；`references/unify.md`（"机械替换"改成"统稿替换"）；`scripts/test/README.md`（`## TC-B 判据` TB1–TB10；终检判据契约补 `return-merged`、`return-format`、登记类半径与两条 WARN；档 3 判据文案的 1,400 / 3,800 同步；GR5 不变）。
+- 约束: SKILL.md ≤20,000B 硬门——现 19,972B，六处改动净增约 +106B，要先腾位：至少 100B，按 120B 备（目标 ≤19,980B）；可压且只动措辞的是 Directory 行 terms.md 的括注（105 → 约 60B）、test/ 括注里的"，不计入运行时封闭集"（约 27B）、"（夹具钉死 test/README）"（30B）、"原文 sha 变更 → "（22B），压缩按三层规则保留 goal-why。references 单件 ≤6,000B：translate-prompt.md 5,515B（余 485B，估计 +200B）；terminology.md 5,483B（余 517B，两节约 400B、订正约 60B——贴着上限，先压 §3、§5 的措辞；两节只写规则、检查名与局限，译者侧的格式放 translate-prompt.md）。文档写的是 TC-B-01–05 实现出来的行为：检查名、文案、路径、预算数逐条照代码，不照计划的估计值。封闭集不变。
+- 任务产出: SKILL.md、translate-prompt.md、analysis.md、terminology.md、unify.md、scripts/test/README.md 六个文件的改动。
+- 评估标准: (a) sizes 三档全绿：SKILL.md ≤20,000B（目标 ≤19,980B），references 16 件各 ≤6,000B；(b) `## TC-B 判据` 的 TB1–TB10 与本文 §5 一致，引用的"文件 + 用例名前缀"逐条 grep 全部对上；(c) S22 表的每一格在对应文件里都有落点，抽查检查名、路径、预算数与代码一致；(d) SKILL.md 的压缩处逐处读，规则本体仍在别处（terminology.md、test/README），没丢 goal-why；Directory 行的封闭集与磁盘逐件对账，不变。
+- 评估方法: 主会话跑 `node --test scripts/test/unit/sizes.test.mjs`；判据表引用逐条 grep；对照 S22 表逐格核落点；压缩处逐处读。这张卡改动零散、要读的规格多，可以由主会话自己实现（TC-A-09 的先例）；做与验收是同一人时，独立评估重点抽核它的产物（§11 第 17 条）。
+- 依赖: TC-B-01 至 TC-B-05。
+- 最大轮次: 2。
+- 状态: 待开始
+
+- 任务ID: TC-B-07
+- 描述: 收尾。① 完整 `bash scripts/test/run.sh`（严格串行）：exit 0，0 失败 0 跳过 0 todo。② 基线对账：取 `5316ad0` 的树，15 个测试文件的每一条 `test(` 定义行（含循环里带缩进的定义）逐字仍在 HEAD，零删除零改名；用例数 = 346 + 新增，逐文件数更新到 §0.1。③ sizes 三档。④ `docs/WORKLOG.md` 的 TC-B 条目（评估栏写"待独立评估"）。⑤ 本文刷新：§0.1、§4.2 各卡的执行记录与状态、§5 的"用例实际所在"、§6、§10、§12。⑥ 汇报。
+- 约束: 不在收尾里顺手改代码或既有断言——发现的问题登记 §10、另立卡；push、版本号与 tag 等用户开口（D12）。
+- 任务产出: WORKLOG 的 TC-B 条目、本文的刷新、§0.1 的测试基线表。
+- 评估标准: run.sh exit 0；346 + 新增 = 实数，逐文件对得上；基线零删除零改名；sizes 三档全绿；WORKLOG 有 TC-B 条目；§5 的"用例实际所在"按实际的用例名登记；§4.2 七张卡的状态都有结论。
+- 评估方法: 主会话实跑（同 TC-A-10）。之后另开会话做独立评估（§11 第 11–20 条）。
+- 依赖: TC-B-01 至 TC-B-06。
+- 最大轮次: 2。
+- 状态: 待开始
 
 ---
 
@@ -508,6 +697,21 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | TA12 | draft 导入：`termbase/` 受类保留 | 导入后半成品丢了候选件与回传台账 | import-draft.test "TA12 " |
 | TA13 | 基线与字节门：run.sh 全绿、247 只增不减、SKILL.md 与 references 字节（不要求具名用例） | 回归；字节门失守 | sizes.test / 运行时计数 |
 
+**批 B 的判据**（2026-12-15 定稿；TC-B-06 登记进 `scripts/test/README.md` 的 `## TC-B 判据`。评审 QA 位逐条给出了"能区分正确实现与错误实现的最小输入"，已并在表里）：
+
+| # | 判据 | 防什么 | 钉死用例（测试名开头） |
+|---|---|---|---|
+| TB1 | 义项读取：有 Context 的行取到；`[KEEP]` 行、表头、无 Context 的行、第三格只有空白的行不取；只取第三格（多出的格丢）；无尾竖线的三列行不取义项；键与 `parseGlossary` 的 `en` 逐字相同；`parseGlossary` 的返回形状与结果不变（TA1 原用例不动） | 给 `parseGlossary` 加字段，涟及二十多条既有断言 | termbase.test "TB1-" |
+| TB2 | 回传解析：`English :: 译法` 解析；`#`（含缩进）与空行忽略；取第一个 `::`；`zh` 里的 `\|` 不拆别名；缺 `::`、一侧为空进 `bad`（trim 后照录）；同文件重复键照收；null → 空台账 | 坏行被静默吞掉，自定译法无声丢失 | termbase.test "TB2-" |
+| TB3 | 归并判定：`stale` / `unmerged` / `conflict` 三种结果各有正反例；单向归并（表里 `Agents` 不归并回传 `agent`）；规则 ① ② ③ 各有"只在这一处"的用例；`zh` 不在译文里优先判 `stale`；null 入参不抛；`returned` 的元素是英文小写（不经 `annoKey`），回传 `Agents` 不让 ignored `agent` 免报；coverage 动词 CLI 也传 returns | 空理由绕过；入表后别的 chunk 译法不同却一字不报；回传走 ignored 被 coverage 反复报 | termbase.test "TB3-" |
+| TB4 | 投影义项行：条目下一行 `# 语境：`（位置钉死，不是文件末尾汇总）；不传 `contexts` 时与旧版逐字节相同；折叠空白先于截断、超 120 截断加 `…`；**真 `runHandoff` 落盘的文件里有义项的条目下一行恰是 `# 语境：c`、没义项的条目后没有**（既有断言全是 `includes()`，钉不住"忘了传 contexts"）；**真 `runHandoff` 生成的投影跑终检 → 无"投影不一致"WARN，换成旧格式投影 → 有**；`parseProjection` 忽略义项行 | 无义项的条目字节变了；实现者忘了在 `runHandoff` 或终检传 `contexts` 而测试全绿 | handoff.test、final-gate.test "TB4-" |
+| TB5 | 机械校验的回传检查：`returns` 缺省与空台账都零检查（INHERITED 对照夹具不触发）；三种 `why` 各一条 FAIL，文案与 `detail` 钉死；先 `return-format` 后 `return-merged`；旧形态 keepList（没有 `ignored` / `scoped` 键）与 null glossary 不抛；只有登记类 FAIL 时不写 `reject` 事件（对照：混有译文类 FAIL 照写） | 自定译法没有着落就放行；新检查把 fork 对照用例带红；登记问题白占打回额度 | verify-mech.test "TB5-" |
+| TB6 | CLI 与记录：自动读回传件 / 术语表 / 登记表（`--keep-list` 显式优先；没传时回传检查用自动读到的）；记录的 `projectionSha` 等于 `sha12(projectionBody(projection))`，不带投影与非 handoff 格式的头都为 null 且不抛；锚行变、正文不变 → `projectionSha` 不变；投影头 sha 等于 `sha12(术语表文本)` → 无 WARN，术语表改一字 → WARN 而 `passed` 不变 | 漏传 `--keep-list` 时成批假 FAIL；拿重渲染文本算 sha，WARN 永远清不掉；术语表一改全部 chunk 都被当成变了 | verify-mech.test "TB6-" |
+| TB7 | status：未归并 → ⚠ 汇总行与 `--json` 的 `returns`（含 `bad` 与不合规文件）；与表不一致、不在译文里、坏行、不合规文件 → 各有 ⚠；`projectionSha` 为 null → 一条"没带投影"⚠；投影未重生成 → ⚠；投影正文变了 → 阶段回 `verify`（在本来是 done 的夹具上断言）而 residue 不被覆盖；旧记录（无该键）与没有术语表的目录 → 没有新增 ⚠；keep-list JSON 损坏不崩；指纹含术语表 sha 与回传摘要；`retranslate` / `restart` 清掉回传件 | 主 agent 到终检才知道有回传没归并；术语表改了阶段不动；`null` 被当成"已变更"常驻 ⚠ | status.test "TB7-" |
+| TB8 | 终检：与 Step 5 同参——未归并、坏行按违规 chunk FAIL，`{ scope, check }` 字面是 `return-merged` / `return-format`，4 条以上逐条列出不截断；只有登记类 FAIL 时摘要 / 菜单写"登记类：…不作废译文、不重审"，混有其它 FAIL 时照旧（既有文案用例不动）；2.5 段传 returns（回传词在 ignored 里时不报"ignored 非候选"）；回传件缺失按空台账、不抛 | 台账互相矛盾仍交付；处置者按摘要白走一轮 Step 6/7；`term-coverage` 的摘要与 message 打架（HANDOFF §10 #19） | final-gate.test "TB8-" |
+| TB9 | 审校包预算：投影预算常量 4,300、附件预算 ≤6,700、包 ≤40,000（夹具口径，估数） | 预算估数与真实投影脱节（plan-v1 §10 第 3 条） | sizes.test 档 3b |
+| TB10 | 基线与字节门：run.sh 串行全绿；346 只增不减；SKILL.md ≤20,000B；references 单件 ≤6,000B；判据登记 | 回归；字节门失守 | sizes.test / 运行时计数 |
+
 **用例实际所在（2026-12-12 核对，TC-A-09 登记时以此为准）**：
 
 | 判据 | 所在文件 | 用例名前缀与备注 |
@@ -526,6 +730,8 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | TA12 | import-draft.test.mjs | `TA12 `（`termbase/` 受类保留） |
 | TA13 | sizes.test.mjs 三档 + run.sh 运行时计数 | 不要求具名用例 |
 
+**TB1–TB10 的用例实际所在**：各卡完成时把它的登记到这里（TC-B-07 汇总）。预期：TB1–TB3 在 termbase.test.mjs；TB4 在 handoff.test.mjs 与 final-gate.test.mjs；TB5、TB6 在 verify-mech.test.mjs；TB7 在 status.test.mjs；TB8 在 final-gate.test.mjs；TB9 是 sizes.test.mjs 档 3b；TB10 不要求具名用例。
+
 ## 6. 基线影响（既有断言或夹具被改变，而不是新增）
 
 | 位置 | 变化 | 处置 |
@@ -541,6 +747,22 @@ import-draft.mjs 的 `BOUNDARY`（:54-87）"受"类末尾（:67 之后）加一�
 | scripts/test/README.md:259（GR5 "11 个 CLI"） | 多一个 CLI | 改"12" |
 | SKILL.md:21-22（封闭集逐件枚举） | 12→13、15→16 | 同步改，无测试校验，人工对账 |
 
+**批 B**（基线 `5316ad0`；2026-12-15 的预估，实现后以实际为准，红了就登记）：
+
+| 位置 | 变化 | 处置 |
+|---|---|---|
+| sizes.test.mjs:162–163 | 预算常量 1,400 → 4,300、附件上限 3,800 → 6,700 | 断言值随预算改实数；包上限 40,000 不动（TC-B-02） |
+| handoff.test.mjs:175 的 `runHandoff` 夹具 | 术语表两条都带 Context（"c"），落盘投影多出 `# 语境：c` | 既有断言不会红（都是 `includes()` 与幂等比较）——QA 位在副本上模拟"只改 `renderProjection`、`runHandoff` 忘传"仍 14/14 全绿；靠 TB4 的新增断言钉（TC-B-02） |
+| final-gate.test.mjs:216 的夹具术语表 | 带 Context（`语境`），该夹具没有落盘投影 | 无影响（登记备查） |
+| verify-mech.test.mjs:450–459（CLI `--projection` 夹具） | 投影头是 `# 投影`，不是 handoff 格式 | 记录的 `projectionSha` 为 null、不抛（TB6 钉；TC-B-03） |
+| verify-mech.mjs:731（CLI 读登记表） | `loadKeepList` → `loadRegistry` | 既有检查的输入不变（四键逐式相同；D18） |
+| verify-results.json 的记录 | 多一个字段 `projectionSha` | 既有断言逐字段取值，不深比较整条记录 |
+| status 的 `fingerprint()` | 多两段（术语表 sha、回传摘要） | status.md 头部的指纹行变长；若有用例钉了字面值，跟随更新（先跑，红了登记；TC-B-04） |
+| status.test.mjs 的既有夹具 | `scanWorkdir` 多读几类文件 | 夹具没有术语表、回传件，记录没有 `projectionSha` 键 → 无新增 ⚠（QA 位实跑 58/58；TC-B-04） |
+| verify-mech.test.mjs:58–70（INHERITED） | `verify()` 新增两项检查 | 夹具没有回传件 → 不触发；对照断言一行不改（TC-B-03） |
+| SKILL.md Step 3 / 4 / 6 标题 | 去掉"串行" | 对齐并发纪律（用户 2026-10-28 指令；TC-B-06） |
+| 已交付运行的落盘投影（不在仓库里） | 升级前生成的不含义项行 | 终检对它们报"投影不一致"WARN，重跑 handoff.mjs 即消；不做兼容（S15） |
+
 ## 7. 顺序、会话与内存
 
 ```
@@ -553,7 +775,6 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 ```
 00 → 01 → 02 → 03 → 04（未过门，停）→ 06 → 07 → 11（候选单元改造与重标，须过门）→ 05 → 08 → 12（括注重复豁免文件路径与裸域名）→ 09 → 10
 ```
-```
 
 - **新会话做**：新会话开头先读 HANDOFF.md 的 §0（现状、怎么接着做、环境与坑），再读它的 §3 与当前任务卡。
 - **单 subagent 串行**：这是编程任务，实现 subagent 一次只派一个。
@@ -561,6 +782,20 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 - **提交**：每张实现卡（01–09）完成即提交（D15）。
 - **上下文**：主会话只编排，不读实现细节；实现 subagent 的输入只给当前任务卡与它引用的规格节。
 - **评估分会话**：TC-A-10 之后另开会话做独立评估（§11）。
+
+**批 B 的顺序**（2026-12-15 定稿）：
+
+```
+01 → 02 → 03 → 04 → 05 → 06 → 07
+```
+
+- 依赖：02、03、04 只依赖 01；05 依赖 03（`verify()` 的入参），排在 02、04 之后；06 依赖 01–05；07 依赖 01–06。一次只做一张。
+- **新会话做**：开头先读本文 §0，再读 §4.2 里当前的卡与它引用的规格节（S14–S22）。开工前的两件事用户已答复（§1.7 末），不必再问。
+- **单 subagent 串行**：实现 subagent 一次只派一个；任务书只给当前卡与它引用的规格节、硬约束、报告格式。
+- **测试**：每张卡只跑自己涉及的测试文件（一次一个）；完整 run.sh 只在 TC-B-07 跑一次——基线 `5316ad0` 的 346/346 与逐文件数在 §0.1，开工前不必重跑。
+- **提交**：每张实现卡完成并通过验收后提交一笔（D15，用户 2026-12-15 同意）；每笔 message 以任务 ID 开头；不 push，push 等用户开口。
+- **上下文**：主会话只编排，不读实现细节。
+- **评估分会话**：TC-B-07 之后另开会话做独立评估（§11 第 11–20 条）。
 
 ## 8. 完成的定义
 
@@ -574,6 +809,17 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 6. WORKLOG 有 TC-A 条目；提交按卡分开；`git status` 干净（当时除外的 truth 残留已于 2026-12-14 处置，§1.6 #12）。
 7. 独立评估会话给出结论。评估通过之前不进批 B。
 
+批 B 算完，当且仅当：
+
+1. 七张卡（TC-B-01 至 TC-B-07）都有结论，§10 的偏离登记完整。
+2. `bash scripts/test/run.sh` exit 0，用例数 = 346 + 新增，零删除零改名（基线 `5316ad0`）。
+3. sizes 三档全绿；SKILL.md ≤20,000B（目标 ≤19,980B），references 16 件各 ≤6,000B；封闭集不变。
+4. S14–S22 都已落地：TB1–TB10 登记进 test/README 的 `## TC-B 判据`，TB1–TB8 各有具名用例，本文 §5 的"用例实际所在"按实际登记。
+5. 五条裁定（§1.7 #13–#17）与 D16–D20 在代码和文档里确实是这样实现的；T3 没有做机械观测。
+6. 各卡的"真实运行只读实跑"结果记进执行记录，与 plan-TC-B.md §2 的取证对得上；refined-stock 的 porcelain 全程为空。
+7. WORKLOG 有 TC-B 条目；提交按卡分开（D15，用户 2026-12-15 同意）；版本号与 tag 在收官时问过用户（D12）；push 等用户开口。
+8. 独立评估会话给出结论（§11 第 11–20 条）。
+
 ## 9. 风险与对策
 
 | 风险 | 对策 |
@@ -585,6 +831,21 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | 单复数变体匹配的已知误差（News → New） | 记入 terminology.md，本批不处理 |
 | termbase 与 verify-mech 各有一份剥离正则，日后漂移 | termbase 里注明来源行号；TA2-3 钉住行为；改其一必须同改另一 |
 | 实现中发现计划本身有错 | 不自行改计划：登记 §10 并上报用户 |
+
+**批 B**：
+
+| 风险 | 对策 |
+|---|---|
+| SKILL.md 腾不出 120B（现 19,972B，离硬门 28B） | 先压 S22 列出的四处可压措辞；仍不够就把 Step 10 的 F 摘要再压缩（权威在 test/README）；不抬高硬门 |
+| terminology.md 贴着 6,000B 上限（余 517B，要加约 460B） | 两节只写规则、检查名与局限，译者侧的格式放 translate-prompt.md；先压 §3、§5 的措辞，goal-why 不动 |
+| 在真实运行目录里跑 CLI 或 `scanWorkdir` 会写盘（校验记录、事件、`pending.md` 自愈） | 只 import 纯函数或读文件；要跑 CLI 先把目录拷到 `/tmp`；跑前跑后查 refined-stock 的 porcelain（§0.3） |
+| 实现者忘了在 `runHandoff` 或终检的重推导传 `contexts`，而既有断言都是 `includes()`、测试全绿 | TB4 的两条真断言（落盘件里有 `# 语境：`；真投影跑终检无 WARN） |
+| SKILL.md Step 5 的调用行没有 `--keep-list`，漏传登记表时回传被成批误报"未归并" | CLI 自动读登记表（D18）；TB6 |
+| 登记类 FAIL 占"同 chunk 打回 ≤2"的额度，头一回 Step 5 必挂起 | 登记类不写 `reject` 事件（D17）；TB5 |
+| 术语表每改一次，全部 chunk 都被打回 verify | 比投影正文而不是术语表 sha（D19）；TB7 |
+| 新检查把 fork 对照用例（INHERITED）带红 | `returns` 缺省整段跳过；对照夹具不得触发；对照断言一行不改 |
+| 审校单元包撞 40KB（术语表更大的文档） | 已接受的代价（§1.7 #14）：出口是"首审切半送审"；写进 terminology.md |
+| 实现中发现计划本身有错 | 不自行改规格：是技术决定且只有一个与既有纪律一致的做法时，主会话裁定、登记 §10；涉及产品口径或范围时停下问用户 |
 
 ## 10. 偏离登记
 
@@ -608,13 +869,14 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | 16 | TC-A-11 的选型：三个机制（裁定 #7 只说了"多词候选 + 词级包含"） | 变体 A（名字跨度 + 语境内的词级包含）过不了门：5 运行噪声 35.9% / 36.6%（两轮）。变体 B（再加**小写佐证**）过门：4.2% / 3.2%。小写佐证是新增机制——代价：首字母大写的普通词被文档当专名用的一类不再进候选（夹具 ≥3 带的 `Memory`、`Session`、`Tier`；真实运行只有 State-of-AI 频次 2 带的 `System 2`）；5 运行 ≥3 带的真空档一条没少 | 没有它过不了门；这一类靠大写规则本来就抓不准，归批 B 的 T3（定义句观测）。主会话预量后把它写进任务卡，要求两个变体都量、边际效果逐条列出。**用户确认之前不进 TC-A-05**（2026-12-12 用户确认采用，§1.5 的 A） | TC-A-11；TC-A-05 的前置；逐条边际效果在 `calibration-TC-A-11.md` §6 |
 | 17 | TC-A-11 的实现细节 | ① `resolveCoverage` 选项新增 `contained`（签名与返回不变）；② 停用表 256 → 258（`United Kingdom`、`European Union`）；③ 既有真空档里，`Wren`（State-of-AI，旧频次 3）因一处并入多词跨度降到频次 2 带——一条真缺口出了关卡；`AGI` 并入已登记的 ARC-AGI-2/3；④ TA2-12 的标题微调；⑤ `calibration.mjs` 为多词候选做了扩展；⑥ 裁定 #9（glossary 表头收紧）随本卡实施；⑦ 收尾两次被 API 用量上限打断，最后一次的验收由主会话直接做完 | 规格修订稿全文（含代码全文）在 `calibration-TC-A-11.md` §8；执行计划 §3 的 S3 / S6 只留摘要与指针，初稿折叠保留 | TC-A-11；TC-A-09 登记判据表时按新用例名（TA2-14 至 TA2-21、TA4-8 至 TA4-13、TA1 表头收紧） |
 | 18 | 计划的范围（新增一张卡）；S9 的豁免范围 | 2026-12-12 用户对 §1.5 的 B 裁定"豁免"：括注重复的豁免在 URL 与精选表左值之外加一类——文件路径与裸域名（判据见 S9 修订稿；判据初稿"整串不含大写字母"在真实运行上量出 13 → 6，冻结前改为"小写扩展名 + 主干不混合大小写"，改后 13 → 3）。为此新增卡 TC-A-12（排 TC-A-08 之后、TC-A-09 之前），TC-A-09 的依赖随之加 TC-A-12；§8 的"十一张卡"改为十三张 | 按原规格，真实运行上同 chunk 重复 13 处里 10 处是文件路径与裸域名——它们原样保留、不存在译法漂移，报出来是假 FAIL。这是产品口径，用户裁定之后才开始；本条与 §1.5 的记录先于实施 | TC-A-12 / TA6；TC-A-09（terminology.md 的豁免规则）；判据表 TA6 一行 |
-| 19 | TC-A-05 的细节与规格含糊处的解读 | ① keep-list 解析失败时 2.5 段**整段不下判定**（unresolved 与 warns 都不出）——卡上写"只报既有的 params 一条，不重复报 term-coverage"，登记表未知时拿空表判会报出假的未落位；② 候选件不存在 → 不比对、无提示，所以"删除候选件"没有不一致 WARN（主会话的任务书曾要求三种篡改都有提示，是任务书写错，按 S8 实现）；③ "删行改频次"拆成删行、改频次两个变体，加假候选，共四种；④ 多一条 TA5-7（chunk 文件读不到 → 按空串重推、不抛错），卡上没点名；⑤ TA5-2 的基线用真实 CLI 生成候选件而不是手调 `renderCandidates`，顺带钉住"CLI 与终检口径一致"；⑥ chunk 文件集合的两个来源（manifest 与目录列举）病态下不一致，登记为既有问题（§1.5 #13）。**（观察，供用户知悉）半径文案**：term-coverage 是 global，所以摘要与 pending.md 菜单写"全局阶段作废重走"，与 message 里的"不作废翻译成果"读起来不一致；D4 定了 scope 字面值、S8 定了文案，按既有机制未改——要不要给 term-coverage 单独一句摘要，属产品口径 | ①–⑥ 都是规格没写死处的实现选择，记下来供独立评估对账；⑥ 不改任何判定 | TC-A-05 / TA5；TC-A-09（若用户要改半径文案，SKILL.md 与 README 的对应处随之改） |
+| 19 | TC-A-05 的细节与规格含糊处的解读 | ① keep-list 解析失败时 2.5 段**整段不下判定**（unresolved 与 warns 都不出）——卡上写"只报既有的 params 一条，不重复报 term-coverage"，登记表未知时拿空表判会报出假的未落位；② 候选件不存在 → 不比对、无提示，所以"删除候选件"没有不一致 WARN（主会话的任务书曾要求三种篡改都有提示，是任务书写错，按 S8 实现）；③ "删行改频次"拆成删行、改频次两个变体，加假候选，共四种；④ 多一条 TA5-7（chunk 文件读不到 → 按空串重推、不抛错），卡上没点名；⑤ TA5-2 的基线用真实 CLI 生成候选件而不是手调 `renderCandidates`，顺带钉住"CLI 与终检口径一致"；⑥ chunk 文件集合的两个来源（manifest 与目录列举）病态下不一致，登记为既有问题（§1.5 #13）。**（观察，供用户知悉）半径文案**：term-coverage 是 global，所以摘要与 pending.md 菜单写"全局阶段作废重走"，与 message 里的"不作废翻译成果"读起来不一致；D4 定了 scope 字面值、S8 定了文案，按既有机制未改——要不要给 term-coverage 单独一句摘要，属产品口径 | ①–⑥ 都是规格没写死处的实现选择，记下来供独立评估对账；⑥ 不改任何判定 | TC-A-05 / TA5；TC-A-09（若用户要改半径文案，SKILL.md 与 README 的对应处随之改）。**2026-12-15 结案**：用户裁定加第三档登记类半径（§1.7 #17），TC-B-05 落地 |
 | 20 | TC-A-08 的细节与规格含糊处的解读；一条经裁定的副作用 | ① 文件名"同 S7"：按 termbase `readWorkdir` 锚定行首 `^chunk-(\d{2,3})X?-`、不看扩展名；② "正则同 S3"按现行五步的 `candidateView` 读（S11 写的是初稿的三步），没有另抄正则；③ n 与 `checkTerms` 共用同一条整词正则（大小写不敏感、术语先转义），n 的各形态相加不去重——沿用 `surfaceVariants` 的既有性质（以 s 结尾的术语带一个"去 s 形"，Canvas → Canva），单词术语落在更长条目里的出现也计入，与 `rawCount` 同口径；④ m 是主译名与别名各自逐字、不重叠计数之和，互为子串时不去重；⑤ **规格外新增一行**：无 `chunks/` 且 ① 有条目时，表前出"原文对照不可得（读不到 chunks/ 的 chunk 文件）——后两列记 —，不是 0。"不改退出码、termFlags 数与两列取值；⑥ 多一条 TA11-5（术语转义、译名逐字数不拼正则），TA11-4 因 ⑧ 不接入没有用例。**副作用（主会话裁定：接受，不改视图）**：`stripMechanical` 剥所有括号串与形似裸域名的串，glossary 里形似括注对或裸域名的术语（`Pair(s)`、`Node.js`、`spec.md`）若以纯中文译法登记、译文里留了裸英文，① 不再报——旧视图两条都报 | ①–⑥ 是规格没写死处的实现选择；⑤ 的为什么：决策 subagent 只读这一页，`—` 不写明会被读成 0 次。副作用是 D8（与 en-residue 同一个视图）的直接后果——verify-mech 的 en-residue 检查对这类术语同样看不见，是共享视图的既有性质；让 ① 单独只剥英文括注会让两个视图重新分叉（§9 风险表"两份剥离正则日后漂移"），所以不采用 | TC-A-08 / TA11；TC-A-09 把副作用写进 terminology.md 的已知局限 |
 | 21 | TC-A-12 的解读与细节 | ① "含一个带扩展名的文件名段，且该段的主干不是大小写混合"取"存在一段"——多段路径里只要有一段主干不混合就豁免（`Node.js/package.json`）；主会话定规格时的量法也是这一种，真实运行上的 13 → 3 对应它；② "不含空白"用 `/\s/`（含全角空格与 NBSP）；"大小写混合"= 主干同时含 ASCII 大写与小写字母；③ `isPathOrDomain` 自己 trim，`isExemptAnnotation` 传给它的是未 trim 的串——两条路径的调用方都已 trim，精选表比对仍用未 trim 的串；④ `Node.js` 重复照报时归一键是 `node.j`（`annoKey` 去词尾 s 的既有性质，没动）——用例改用 `Claude.md` 演示"看原串不看归一键"；⑤ 用例比卡面清单多钉了每道闸的最小对照（`Claude.md`、`CLAUDE.MD`、`lib/node.js` 与 `lib/Node.js`、`python3.12`、`chunks/03.md` 等）；⑥ `final-gate.mjs` 动了两处注释（描述豁免范围），卡上写的是"不动"——注释过时会误导，属订正不是行为变更 | ①–⑤ 是规格没写死处的实现选择；⑥ 的为什么：注释是给 AI 看的规格说明，留着旧范围等于留着错的规格 | TC-A-12 / TA6；TC-A-09 的 terminology.md 按 S9 修订稿的已知局限写 |
-| 22 | §0.2 的"派一个实现 subagent"；S13 的"含六项内容"；README 的改动范围 | ① **TC-A-09 由主会话自己实现**：实现 subagent 返回乱码、磁盘零改动（记录里只有两次工具入参校验失败，没有 429 / 1308），没有重派。② terminology.md 写了八项内容（卡面评估标准写"六项"；S13 的那一行在裁定后已加到八项：小写佐证的已知局限、括注豁免、Step 8 两列）——以 S13 现行为准。③ README 除了卡上三件事，在"终检判据契约"的引言补了一句指针（`term-coverage`、`annotation-dup` 登记在 TC-A 判据的 TA5、TA8）。④ SKILL.md 为付清新增压掉七处复述或动机史（清单见提交 4175f63 的 message），规则本体都留在别处。⑤ analysis.md 那一节里举的漏登实例写成"一份报告漏了人名 Zuckerberg"，没有点名 State-of-AI（运行时文档不绑定某份语料） | ① 为什么不重派：磁盘上没有可接续的检查点，重派等于让新 subagent 把主会话上下文里已有的规格（S3–S13、裁定、标定结论）整体重读；这是最后一张实现卡，验收方法不因谁实现而变，且之后有独立评估——但写的人和验收的人是同一个，独立评估要重点抽核这张卡的产物（§11 第 10 条）。② 是计划文字没跟上裁定。③ 的为什么：引言写着"判据清单的权威登记在此"，不补就是留着一句错话。④ 的为什么：字节门 20,000B，新增 363B 而余量只有 101B | ① 是对流程的偏离；②–⑤ 不改任何判定 | TC-A-09；§11 第 10 条 |
+| 22 | §0.2 的"派一个实现 subagent"；S13 的"含六项内容"；README 的改动范围 | ① **TC-A-09 由主会话自己实现**：实现 subagent 返回乱码、磁盘零改动（记录里只有两次工具入参校验失败，没有 429 / 1308），没有重派。② terminology.md 写了八项内容（卡面评估标准写"六项"；S13 的那一行在裁定后已加到八项：小写佐证的已知局限、括注豁免、Step 8 两列）——以 S13 现行为准。③ README 除了卡上三件事，在"终检判据契约"的引言补了一句指针（`term-coverage`、`annotation-dup` 登记在 TC-A 判据的 TA5、TA8）。④ SKILL.md 为付清新增压掉七处复述或动机史（清单见提交 4175f63 的 message），规则本体都留在别处。⑤ analysis.md 那一节里举的漏登实例写成"一份报告漏了人名 Zuckerberg"，没有点名 State-of-AI（运行时文档不绑定某份语料） | ① 为什么不重派：磁盘上没有可接续的检查点，重派等于让新 subagent 把主会话上下文里已有的规格（S3–S13、裁定、标定结论）整体重读；这是最后一张实现卡，验收方法不因谁实现而变，且之后有独立评估——但写的人和验收的人是同一个，独立评估要重点抽核这张卡的产物（§11 第 10 条）。② 是计划文字没跟上裁定。③ 的为什么：引言写着"判据清单的权威登记在此"，不补就是留着一句错话。④ 的为什么：字节门 20,000B，新增 363B 而余量只有 101B | ① 是对流程的偏离；②–⑤ 不改任何判定；TC-A-09；§11 第 10 条 |
 | 23 | §8 完成的定义第 1 条"十三张卡的状态都是已完成" | TC-A-04 的状态保持"停下待裁定（标定做完，未过门）"，没有改写成"已完成" | 它按 D11 停下是对的，去向是用户裁定 #7——改走 TC-A-11 并过门；改写状态等于把"未过门"从记录里抹掉。完成的定义第 1 条按"都有结论、且有裁定的去向"理解 | 无（只影响措辞，不影响任何判定）；TC-A-10 |
 | 24 | S9 的同 chunk 判据（"译文里同一括注出现 ≥2 次"）；§0.2 的"派一个实现 subagent"；§7 的"十三张卡" | ① **S9 修订**：同 chunk 的计数先剥标题双语锚行。独立评估查出 State-of-AI c01 的 `rsi ×2` 有一处在锚行里（英文标题照录，不是译文括注），照原规格重跑会报出假的 `annotation-dup`；新增卡 TC-A-13 实施（用户 2026-12-13 确认修）。`stripHeadingAnchors` 迁入 termbase、verify-mech 原处再导出；调用点、文案、跨 chunk 路径不动。② TC-A-13 由主会话自己实现，没有派实现 subagent。③ 新卡是评估之后追加的，卡数十三 → 十四（§8 完成的定义写于评估之前，没改） | ① 规格缺口：S9 没考虑锚行，而 S10 对 keep-list 正文保留写过同一条理由（"锚行是原文照录，不算译文保留"）；实现照原规格做了，要改的是规格。② 问题是主会话查出来的，规格、代码位置、夹具都在上下文里；同一天三个评估 subagent 并行已被 API 用量上限全部打断，重派等于整体重读。验收不因谁实现而省：红用例先行、完整 run.sh、真实运行只读复算都照做。③ 与 #22 同类偏离（写的人和验收的人是同一个） | ① TC-A-13 / TA6-7、TA6-8、TA8-3；terminology.md §3；README 与 §5 的 TA6 / TA8 行。②③ 只影响措辞 |
 | 25 | 计划里没有收官后的清理这一项 | **2026-12-13 ~ 14 按用户要求清理**（"清理过期和无用的文档和内容。保证工程简洁，干净"）。① 删除 12 个跟踪文件：计划初稿 `plan-v0.md`、三角色评审记录 `review-G3.md`、对旧版交接文档的评审 `review-handoff.md`、WIP 补丁 `local-wip-2026-12-08.patch`、TC-A-11 的原型存档 `tca11-scratch-2026-12-11.tgz`、`measure/` 下 7 个一次性取证脚本（`qa-cands.mjs`、`qa-t4fp.mjs`、`rv-probe.mjs`、`rv-probe2.mjs`、`rv-probe3.mjs`、`rv-probe-glossary.mjs`、`verify-review.mjs`）；另删未跟踪的历史工作稿 `execution-plan-TC-A.md`。② 订正五处过期内容：`references/env-playbook.md` 的并发纪律（"≤5 两波制"→ 与 SKILL.md 一致的"2-3 个并行"，SKILL.md 纪律二加一处指针）；`scripts/final-gate.mjs` 的 `--help` 补 6.5 括注重复一行（评估报告 §3.6 第 2 条）；`docs/WORKLOG.md` 的 S3b 条目（原写"待独立评估"，实际 2026-10-17 已评估合格）；`plan-v1.md` 的旧节号指针（§7.1 → 本文 §0.1）与顶部清理注；两份标定报告及其模板里指向已删文件的两处（任务卡、原型存档）。③ 同日另成一笔：`probe/truth/` 的四个未跟踪文件两份提交、两份删除（§1.6 #12） | ① 都是规划阶段与原型期的中间产物，只被本文、plan-v1.md、两份标定报告及其模板引用，或彼此引用，结论已在别处；git 历史里都在（`ab19366` 及之前），工作区只留结论性的报告、可重跑的脚本与数据、批 B 要用的计划。历史工作稿按用户指示一直不入库，各卡派发时的全文只留在仓库外的备份里（§12）。② 每处都是与现状不符的陈述；不修的话下一个读者会照着错的做（并发人数、`--help` 的规则清单）或找不到文件 | 只动文档、帮助文本、`docs/term-consistency/` 与 `probe/truth/` 的跟踪状态；不改任何判定，测试基线不变（346/346）；SKILL.md 19,945 → 19,972B；tag `v0.5.0` 所指的 `ab19366` 不受影响 |
+| 26 | plan-TC-B.md §8 五条的编号落点；S14–S22 并入本文 §3 的做法 | ① 裁定记在新增的 §1.7（#13–#17），没有并进 §1.6——那一节是"三项裁定"，#10–#12 被多处引用，编号不动；计划的定稿说明里原写"§1.6 #13–#17"，已改指 §1.7。② 并入时主会话的拼接脚本把 S17 的一行写坏过：`String.prototype.replace` 的替换串里 `` $` `` 被当成特殊模式，本文 §0–§3 被复制了一份插进 S17；当场发现，按结构修回（去掉多出的一份、补回两个字符），修后 S14–S22 与计划 §3 逐字比对相同，全文无重复标题 | ① 少改既有引用。② 记下来是因为评估对账"S14–S22 是否逐字来自评审过的原文"时需要知道有过这一笔；教训是拼接含 `$` 的文本用切片或按行定位，不用替换串 | 不影响任何判定；批 B 各卡 |
 
 ## 11. 独立评估清单（评估会话用）
 
@@ -629,6 +891,16 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 8. 确认用户对小写佐证的裁定在先、TC-A-05 在后（§1.5 的 A：裁定记录的提交先于 TC-A-05 的提交，git log 可核）。
 9. 复核 TC-A-12 的豁免：5 个已交付运行上同 chunk 重复从 13 处降到 3 处，剩下的是真实术语（§10 #13、#18）。
 10. TC-A-09 由主会话自己实现、自己验收（§10 #22）：重点抽核它的产物——terminology.md 的每条规则与代码是否一致、SKILL.md 的七处压缩有没有丢规则、README 判据表的用例名是否对得上。
+11. 拿 plan-TC-B.md（§3 的原文、§9、§10）、本文 §1.7、§2（D16–D20）、§10 对账：偏离都有登记和理由；本文 §3 的 S14–S22 与计划 §3 逐字相同（§10 #26 记过一次拼接事故）。
+12. 自跑 run.sh，逐文件数用例，与 TC-B-07 的数字对；基线取 `5316ad0`，零删除零改名。
+13. 抽核判据：TB1–TB8 里至少抽四条，找到具名用例，确认断言强度（正例与反例都在，不是只断言"不抛错"）；TB4 的两条真断言要亲眼看。
+14. 用纯函数在 5 个已交付运行上重算义项条数（98 / 189 / 75 / 56 / 0）与带义项的投影体积（均值 2,555B、峰值 4,216B），与 plan-TC-B.md §2.1 对。
+15. 复核 D16、D17、D18、D19、D20 在代码里确实是这样实现的。
+16. 复核只读纪律：refined-stock 的 `git status --porcelain` 为空；各卡的实跑都在 `/tmp` 的拷贝上，没有在真实目录里跑过 CLI 或 `scanWorkdir`。
+17. TC-B-06 若由主会话自己实现、自己验收：重点抽核它的产物——translate-prompt.md 写的路径与行格式、terminology.md 的检查名与文案、README 判据表的用例名、SKILL.md 压缩处没有丢规则。
+18. 在 `/tmp` 里搭一个目录走一遍闭环：译者写了回传件 → Step 5 报未归并（不写 `reject`）→ 主 agent 入表 → 重跑 handoff 与 Step 5 → 通过；再改术语表 → status 只把投影正文变了的 chunk 回到 verify；终检在只有登记类 FAIL 时写第三档半径。确认 §1.7 #15、#16、#17 按裁定落地。
+19. 确认 T3 没有做机械观测（没有新的 CLI 动词与清单），线索词检查写进了 analysis.md（§1.7 #13）。
+20. 确认没有向后兼容分支、没有回填已交付目录、封闭集与 schema 版本不变；SKILL.md ≤20,000B。
 
 ## 12. 文档与资产索引
 
@@ -639,9 +911,11 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | `HANDOFF.md` | 本文，唯一的交接文档 | 总是 |
 | `evaluation-TC-A.md` | 批 A 的独立评估报告（2026-12-13，新会话）：§11 十条的逐条结论与证据；发现——应修 1 条（括注重复不剥标题双语锚行；已由 TC-A-13 修掉，782d4e7）、范围问题 1 条（`US` / `UK` / `EU` 入停用表；用户已裁定接受现状，§1.6 #10）、登记缺口与观察 10 条 | 接手时先读它的 §1；要立修复卡时读 §3.1 |
 | `plan-v1.md` | 经 G3 三角色评审的计划定稿（7 项、两批；验收判据 V1–V8、基线影响） | 要批 B 的背景时 |
+| `plan-TC-B.md` | 批 B（义项下发 + 回传落盘）的实施计划，**v1 定稿**（2026-12-15，已提交）：取证数字（§2）、规格 S14–S22 的评审原文（§3，已逐字并入本文 §3，以本文为准）、相对 plan-v1 的改动与 D16–D20（§9）、三角色评审记录与逐条取舍（§10）；§8 的五条已裁定（本文 §1.7） | 要批 B 的取证数字或评审取舍时 |
 | `calibration-TC-A.md` | 单词候选规则的标定报告（未过门）：噪声主因、多词专名碎片、三种后续做法 | 要理解为什么要改造候选单元时 |
 | `calibration-TC-A-11.md` | 终稿规则的标定报告（过门）：三个机制、各轮数字、既有真空档去向、小写佐证边际效果、S3 / S6 修订稿与代码全文（§8） | TC-A-05、TC-A-09 之前必读 §8 与 §6 |
 | `measure/calibration.mjs` | 标定脚本，只读、确定性、可重跑；用法见文件头。`--termbase <file>` 可换一份模块来量 | 复核标定时 |
+| `measure/measure-b.mjs` | 批 B 规划的取证脚本（只读、确定性、可重跑）：义项列与投影体积、表外术语的规模、T3 线索的命中；用法见文件头 | 复核 `plan-TC-B.md` §2 的数字时 |
 | `measure/calibration-TC-A.labels.json`、`measure/calibration-TC-A-11.labels.json` | 两轮标定的人工分类数据（逐轮清单 + 分类 + 理由） | 复核分类时 |
 | `measure/calibration-TC-A.template.md`、`measure/calibration-TC-A-11.template.md` | 两份标定报告的模板（`{{gen:…}}` 占位符由脚本填） | 重新生成报告时 |
 
@@ -653,4 +927,5 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 
 - **规划阶段（2026-12-07/08）**：能力评估 → plan-v0 → G3 三角色评审 → plan-v1 → 交接文档与评审（提交 afe6415、6245fcd）。
 - **批 A 执行**：TC-A-00（908803d / 8b43bf5 / eb38632）→ 01–03 → 04 未过门，停下上报 → 用户 2026-12-09 裁定 #7、#8 → 06、07 → 增补 11，2026-12-11 按用户指示停在检查点，12-12 恢复并完成。2026-12-12 新会话冷启动：三项待裁定落定（a8a3f67），TC-A-05、08、12、09 依次完成，TC-A-12 是为落实"括注重复豁免"新增的卡。经过见 §10 与各提交的 message。
+- **批 B 规划（2026-12-15）**：`plan-TC-B.md` v0 → 三角色评审（并行、互不知晓）→ v1 → 用户"按建议来"（§1.7）→ 规格与卡并入本文（S14–S22、§4.2）→ 用户同意规划三件入库、批 B 逐卡提交不 push（同日）。执行从 TC-B-01 起，经过见 §10 与各提交的 message。
 - **旧版交接文档的节号**（`review-handoff.md`、`plan-v1.md` 引用的）：旧 §0.1 最新状态 → 本文 §0.1；旧 §1 用户原话与解读 → 本文开头与 §1.4；旧 §3 六项裁定 → 本文 §1.1；旧 §5 改哪里 → 本文 §3、§4；旧 §6 必须知道的坑 → 本文 §0.3、§0.4；旧 §7 换机 → 本文 §0.1"工作区与远端"（旧内容已过时）；旧 §8 决策记录 → 本文 §2；旧 §9 核对声明 → 本文 §0.1 的测试基线；旧 §10 交接文档评审 → `review-handoff.md`（2026-12-13 已删除，在 git 历史的 `ab19366` 里）。
