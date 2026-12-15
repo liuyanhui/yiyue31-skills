@@ -8,7 +8,7 @@
 
 这项工作给 `yiyue31-xl-translator` 补"长文章里专有名词 + 文档专有义项"的全文一致性保证。批 A 四项：候选集做分母（含终检零信任重推导）、首现括注唯一性、keep-list 正文保留修正、Step 8 清单的计量修正；外加地基模块 `scripts/termbase.mjs` 与文档登记——**已收官**（独立评估通过，tag `yiyue31-xl-translator/v0.5.0`）。批 B 两项：**义项随投影下发**（T2′）与**译者回传落盘**（T5′），2026-12-15 定稿——规格 S14–S22、七张卡（§4.2）。plan-v1 列进批 B 的定义句观测（T3）裁定不做机械观测，改为 Step 2 评审的一条检查（§1.7 #13）。
 
-### 0.1 最新状态（2026-12-15）——与其余各节冲突时以本节为准
+### 0.1 最新状态（2026-12-16）——与其余各节冲突时以本节为准
 
 **已提交**（都在 master，按卡分开）：
 
@@ -31,7 +31,8 @@
 | 发布 | a0a93b0 | 版本号 0.4.0 → 0.5.0；tag `yiyue31-xl-translator/v0.5.0`（本仓库第一个 tag，用户 2026-12-13 选定） |
 | 文档 | 47a62e3、0ea25a7、3ce6f4e、9ca91e5、d608960、a8a3f67、8f66de4、1a8a407、c5c0d66、ab19366 | 交接入口的历次刷新与一次检查点留档（其中 WIP 补丁已在 be4d462 删除）；ab19366 是评估通过后的收官，tag 打在它上面；d608960 是本文的重写，a8a3f67 是三项裁定的记录，8f66de4、1a8a407、c5c0d66 是 TC-A-05、08、12 的收尾 |
 | 清理 | `9e32c78`、`5316ad0` | 批 A 收官后的清理（用户 2026-12-13 要求）：删除规划阶段的中间产物（12 个跟踪文件 + 历史工作稿），订正五处过期内容；清单见 §10 #25、§12。第二笔 `5316ad0`（2026-12-14）处置 `probe/truth/` 的四个未跟踪文件：提交 `soai-r1.json`、`soai-r2.json`，删除 `r1.json`、`20261105T154111Z.json`（§1.6 #12） |
-| 批 B 规划 | 本条目所在提交 | 2026-12-15，用户同意入库：批 B 的计划 `plan-TC-B.md`（v1，经三角色评审）、取证脚本 `measure/measure-b.mjs`、本文的批 B 部分——规格 S14–S22、§4.2 的七张卡、§1.7 的五项裁定与开工前的两项答复、D16–D20、§5 的 TB 表。只动 `docs/term-consistency/` 下的这三件：没有改代码、测试与运行时文档，没有重跑测试（基线仍是 `5316ad0` 的 346/346）；未 push |
+| 批 B 规划 | 2cd235f | 2026-12-15，用户同意入库：批 B 的计划 `plan-TC-B.md`（v1，经三角色评审）、取证脚本 `measure/measure-b.mjs`、本文的批 B 部分——规格 S14–S22、§4.2 的七张卡、§1.7 的五项裁定与开工前的两项答复、D16–D20、§5 的 TB 表。只动 `docs/term-consistency/` 下的这三件：没有改代码、测试与运行时文档，没有重跑测试（基线仍是 `5316ad0` 的 346/346）；未 push |
+| TC-B-01 | 本条目所在提交 | 2026-12-16，termbase 地基（S14、S17、S18，另 S19 的 `projectionBody` 与共用的 `findGlossaryFile`）：五个新导出 `parseGlossaryContexts`、`parseReturnLedger`、`resolveReturns`、`projectionBody`、`findGlossaryFile`；`resolveCoverage` 加 `returned`、`judgeCoverage` 加 `returns`、coverage 动词读回传件。只改 `scripts/termbase.mjs` 与 `scripts/test/unit/termbase.test.mjs`（72 → 91）；两处选表调用点留给 TC-B-02 |
 
 **测试基线**（`bash scripts/test/run.sh`，严格串行；2026-12-13 在推送前实跑完整套件，代码树 = `782d4e7`；清理提交只多出 final-gate.mjs 帮助文本的一行，清理后又跑了一遍，结果相同）：
 
@@ -47,26 +48,26 @@
 | | | | segment.regression | 8 | 8 |
 | **合计** | **247** | **346** | | | |
 
-exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的文件。基线对账：247 + 99 = 346——TC-A-10 时是 247 + 96 = 343（consistency +4、final-gate +9、import-draft +1、status +3、verify-mech +8、新文件 termbase 71），TC-A-13 再 +3（termbase 72、verify-mech 49、final-gate 45）；取 TC-A-00 之后的树 eb38632，14 个基线文件的每一条 `test(` 行（含循环里带缩进的定义）逐字仍在，零删除零改名（2026-12-13 评估会话与 TC-A-13 收尾各复核一次；评估会话另查了全部非空行，不在了的 24 条都是夹具与 import 行，见 `evaluation-TC-A.md` §2）。 **批 B 的基线就是这一组数**（树 = `5316ad0`），TC-B-07 对账时逐文件比。
+exit 0，346/346，15 个文件，0 失败 0 跳过 0 todo。粗体是变过的文件。基线对账：247 + 99 = 346——TC-A-10 时是 247 + 96 = 343（consistency +4、final-gate +9、import-draft +1、status +3、verify-mech +8、新文件 termbase 71），TC-A-13 再 +3（termbase 72、verify-mech 49、final-gate 45）；取 TC-A-00 之后的树 eb38632，14 个基线文件的每一条 `test(` 行（含循环里带缩进的定义）逐字仍在，零删除零改名（2026-12-13 评估会话与 TC-A-13 收尾各复核一次；评估会话另查了全部非空行，不在了的 24 条都是夹具与 import 行，见 `evaluation-TC-A.md` §2）。 **批 B 的基线就是这一组数**（树 = `5316ad0`），TC-B-07 对账时逐文件比。**批 B 进行中的增量**（随各卡更新）：TC-B-01 后 termbase 91（+19），合计 365。
 
 **工作区与远端**：
 
-- **工作区干净**：批 B 规划的三件（`plan-TC-B.md`、`measure/measure-b.mjs`、本文的批 B 部分）2026-12-15 经用户同意，随本条目所在提交入库。`probe/truth/` 下曾有四个未跟踪的 truth 文件，2026-12-14 按用户裁定处置：已交付的 State-of-AI 运行用的 `soai-r1.json`、`soai-r2.json` 已提交，试跑残留 `r1.json`、`20261105T154111Z.json` 已删除（§1.6 #12）。
+- **工作区干净**：批 B 规划的三件（`plan-TC-B.md`、`measure/measure-b.mjs`、本文的批 B 部分）2026-12-15 经用户同意，随 `2cd235f` 入库；批 B 各卡的改动随各自的提交入库（每卡一笔，见上表）。`probe/truth/` 下曾有四个未跟踪的 truth 文件，2026-12-14 按用户裁定处置：已交付的 State-of-AI 运行用的 `soai-r1.json`、`soai-r2.json` 已提交，试跑残留 `r1.json`、`20261105T154111Z.json` 已删除（§1.6 #12）。
 - **2026-12-13 按用户要求全部提交并 push**：TC-A-13 `782d4e7`（代码、测试、terminology.md、test/README）、版本号 0.5.0 `a0a93b0`、交接入口 `ab19366`（评估报告 `evaluation-TC-A.md`、WORKLOG 的 TC-A 条目、本文）；批 A 的 21 笔提交随同 push。本仓库此前没有任何 tag，也没有命名惯例——这次定的是附注 tag、名字 `<技能目录>/v<版本>`，打在收官的那笔提交上。
 - **2026-12-13 ~ 14 收官后的清理**（用户要求"清理过期和无用的文档和内容。保证工程简洁，干净"）：删除规划阶段的 13 个中间文件（12 个跟踪文件 + 未跟踪的历史工作稿 `execution-plan-TC-A.md`），订正五处过期内容，一笔提交；清单、理由与取回方法见 §10 #25、§12。
-- **本地比 origin/master 多**：远端停在 `5316ad0`（2026-12-14 两笔清理提交已 push，tag 也已在远端）；之后的批 B 规划提交（本条目所在提交）没有 push——用户 2026-12-15 同意的是"提交、不 push"。批 B 期间每张实现卡提交一笔、都不 push（§1.7 末），push 等用户开口；换机前要先处理从这一笔起的未推提交。
+- **本地比 origin/master 多**：远端停在 `5316ad0`（2026-12-14 两笔清理提交已 push，tag 也已在远端）；之后的批 B 规划提交 `2cd235f` 与批 B 各实现卡的提交（TC-B-01 起，每卡一笔）都没有 push——用户 2026-12-15 同意的是"提交、不 push"。批 B 期间每张实现卡提交一笔、都不 push（§1.7 末），push 等用户开口；换机前要先处理从这一笔起的未推提交。
 - `refined-stock` 仓库（`/home/claude/project/refined-stock`）的 `git status --porcelain` 为空，全程只读。
 
-**下一步与阻塞点**（2026-12-15 更新）：
+**下一步与阻塞点**（2026-12-16 更新）：
 
 1. **批 A 的实现、文档与收尾全部完成**（TC-A-10 是批 A 的最后一笔，评估后追加了 TC-A-13）。批 A 的十三张卡加 TC-A-13 都有结论；裁定见 §1.5、§1.6。TC-A-04 按 D11 停下、由 TC-A-11 接替，状态保持"停下待裁定"（§10 #23）。
 2. **独立评估已做，结论是通过**（2026-12-13，新会话；报告 `docs/term-consistency/evaluation-TC-A.md`）——§11 十条逐条成立，§8 完成的定义第 7 条满足。评估带出的处置见报告 §1：括注重复不剥标题双语锚行 1 条（报告 §3.1——State-of-AI 同 chunk 重复剩下的 3 处里有 1 处是锚行造成的，重跑会报出假的 `annotation-dup`）——**已由 TC-A-13 修掉**（`782d4e7`；同 chunk 重复 3 → 2）；范围问题 1 条（`US` / `UK` / `EU` 入停用表翻转了 plan-v1 §9 的取舍，报告 §3.2）——**用户 2026-12-13 裁定接受现状**（§1.6 #10）；登记缺口与观察 10 条（报告 §3.3–§3.6）。
-3. **下一步：批 B 开工，从 TC-B-01 起**。批 B 的计划 `plan-TC-B.md`（v1，2026-12-15）已过三角色评审（三位都是"有条件通过"，major 已全部落进 v1；记录在它的 §10）；它的 §8 五条，用户 2026-12-15 回"按建议来"，全部按建议裁定（§1.7 #13–#17）。规格 S14–S22 已逐字并入本文 §3，卡面在 §4.2（七张），判据在 §5，新增决定 D16–D20 在 §2，取证数字在计划的 §2。**开工前的两件事用户已于 2026-12-15 回"同意"**（都按建议，§1.7 末）：① 规划的三件（计划、取证脚本、本文的批 B 部分）单独提交入库——就是本条目所在提交；② 批 B 沿用 D15，每张实现卡完成并通过验收后提交一笔，不 push。**没有阻塞点**：新会话读 §0 后按 §0.2 第 2、4 条从 TC-B-01 开始。
+3. **下一步：批 B 执行中，从 §4.2 里第一张未完成的卡接着做**（2026-12-16 更新：TC-B-01 已完成并通过验收，下一张是 TC-B-02；02 至 07 待开始）。批 B 的计划 `plan-TC-B.md`（v1，2026-12-15）已过三角色评审（三位都是"有条件通过"，major 已全部落进 v1；记录在它的 §10）；它的 §8 五条，用户 2026-12-15 回"按建议来"，全部按建议裁定（§1.7 #13–#17）。规格 S14–S22 已逐字并入本文 §3，卡面在 §4.2（七张），判据在 §5，新增决定 D16–D20 在 §2，取证数字在计划的 §2。**开工前的两件事用户已于 2026-12-15 回"同意"**（都按建议，§1.7 末）：① 规划的三件（计划、取证脚本、本文的批 B 部分）单独提交入库——就是 `2cd235f`；② 批 B 沿用 D15，每张实现卡完成并通过验收后提交一笔，不 push。**没有阻塞点**：新会话读 §0 后按 §0.2 第 2、4 条从下一张未完成的卡开始。
 4. 供用户知悉、尚未裁定的（不阻塞）：§10 #20 的副作用（① 与 en-residue 共用视图后，形似括注对或裸域名的 glossary 术语两个检查都看不到）。原先列在这里的另三件已由批 B 接走，不必再单独裁定：§10 #19 的半径文案（§1.7 #17，TC-B-05 落地）；SKILL.md 的 Step 3 / 4 / 6 标题写"串行"、与并发纪律的"2-3 个并行"表述不一致，以及 SKILL.md 两处措辞省略（S22，TC-B-06 落地）；`final-gate.mjs --help` 缺 6.5 一行已在 2026-12-13 的清理里补上。批 B 收官时的版本号与 tag 到时按 D12 另问。
 
 ### 0.2 怎么接着做（冷启动步骤）
 
-1. **对表**：`git log --oneline -3` 的 HEAD 应是 2026-12-15 的批 B 规划提交（§0.1 表里的"批 B 规划"，只动 `docs/term-consistency/` 下的三件），它之前是 `5316ad0`（2026-12-14 的第二笔清理提交，处置探针 truth），再之前是同日的第一笔清理 `9e32c78`，再之前一笔 `ab19366` 是批 A 的收官，tag `yiyue31-xl-translator/v0.5.0` 打在那里；`git describe --tags` 应以这个 tag 开头（规划提交上带 `-3`）。`git status --short` 应为空；`git status -sb` 应是 `ahead 1`（规划提交未 push；之后每完成一张卡多一笔，`ahead` 随之增加）。对不上先查清再动手。
+1. **对表**：`git log --oneline -3` 的 HEAD 应是 §0.1 提交表里最末一行那张卡的提交（每张卡一笔，都带本文的更新），往前依次是更早各卡的提交，直到批 B 规划提交 `2cd235f`（§0.1 表里的"批 B 规划"，只动 `docs/term-consistency/` 下的三件），它之前是 `5316ad0`（2026-12-14 的第二笔清理提交，处置探针 truth），再之前是同日的第一笔清理 `9e32c78`，再之前一笔 `ab19366` 是批 A 的收官，tag `yiyue31-xl-translator/v0.5.0` 打在那里；`git describe --tags` 应以这个 tag 开头。`git status --short` 应为空；`git status -sb` 的 `ahead` 等于从 `2cd235f` 起未 push 的提交数（规划 1 笔 + 已完成的卡各 1 笔）。对不上先查清再动手。
 2. **下一步**：执行批 B。照 §7 的顺序做卡（TC-B-01 → … → 07）：读 §4.2 里那张卡与它引用的规格节（§3 的 S14–S22）→ 派一个实现 subagent（第 4 条）→ 主会话按卡上的"评估方法"实跑验收 → 通过后提交一笔、不 push（用户 2026-12-15 同意，§1.7 末）。背景材料：`plan-TC-B.md`（取证 §2、评审记录与取舍 §10）、plan-v1.md §3、本文 §2、§10、§11。版本号与 tag 照 D12——批 B 收官时要打 tag 先问用户。
 3. **有阻塞点先问用户**：涉及产品口径或范围的事要明确的答复，用户只说"继续"不当作同意（先例：小写佐证，2026-12-12 用户明确答复"采用"，记在 §1.5）。
 4. **卡是怎么做的**（批 A 的做法，批 B 照用）：一张卡一张卡做——读 §4 里那张卡与它引用的规格节 → 派**一个**实现 subagent（任务书只给当前卡与它引用的规格节、硬约束、报告格式；不要让它读全文）→ 主会话按卡上的"评估方法"实跑验收 → 通过后按文件路径提交，message 以任务 ID 开头，末尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
@@ -615,7 +616,8 @@ handoff 投影的预算常量 1,400 → **4,300**（§2.1 的峰值 4,216B 上�
 - 评估方法: 主会话。先看实现者报告里"红过"的证据（新用例在改实现前实跑为红），再串行跑 termbase.test.mjs 与 final-gate.test.mjs（TA5 的夹具用真实 CLI 生成候选件，coverage 的入参变了会在这里露出来）；只读实跑同 (c)，跑前跑后 refined-stock 的 porcelain 为空。
 - 依赖: 无（批 B 的第一张）。
 - 最大轮次: 3。
-- 状态: 待开始
+- 执行记录（2026-12-16，新会话）: 实现 subagent 一轮完成（约 21 分钟，没有被用量上限打断）。红用例先行：先写 19 条新用例 + 只有签名的桩，实跑 91 条里红 19 条（恰是新用例，全是断言失败、没有加载错误），既有 72 条全绿；再写真实现。红跑之后改过两处新用例的期望值（TB3-6 的第四个入参、TB3-7 期望的 warns），都是期望写错、实现照规格。产物：`parseGlossaryContexts`（与 `parseGlossary` 共用行迭代 `glossaryRows`，行匹配正则扩出可选的第三格）、`parseReturnLedger`、`resolveReturns`（四表 `{ unmerged, conflict, stale, merged }`；问题表元素 `{ nn, en, zh, why }`，`conflict` 另带 `zhMain`，`merged` 带 `where`；`why` 四值：未归并 / ignored 理由为空 / 与表不一致 / 不在译文里）、`projectionBody`、`findGlossaryFile`（返回 `path.join(root, 名字)` 或 null）；`resolveCoverage` 加 `returned`、`judgeCoverage` 加 `returns`（`returnedKeys` 换算）、coverage 动词读 `termbase/return-chunk-<NN>.md`。只改 `scripts/termbase.mjs`（224 增 17 删，删行都是 `parseGlossary` 重构搬位与帮助文案）与 `scripts/test/unit/termbase.test.mjs`（452 增 0 删）；`handoff.mjs:179` 与 `final-gate.mjs:347` 两处选表调用点没动，留给 TC-B-02。主会话验收：termbase 91/91、final-gate 45/45（串行逐文件）；只读实跑 5 个已交付运行——义项条数 AI-Native-SDLC 98、State-of-AI 189、commerce 75、code-review 56、weight-space 0，与 plan-TC-B.md §2.1 的取证逐个相同，键逐个能在 `parseGlossary` 的结果里按 `en` 找到；`parseGlossary` 在 5 份真实表（721 条）上的结果与 `2cd235f` 版逐字相同（单测只钉了夹具，这一项是主会话验收时另比的）；`findGlossaryFile` 与现行选表规则同值；`resolveReturns([])` 四表为空；refined-stock 的 porcelain 前后均为空。用例：TB1-1 至 TB1-5、TB2-1 至 TB2-4、TB3-1 至 TB3-8，另有 TB6-T1（`projectionBody`）、TB6-T2（`findGlossaryFile`）。规格没写死处的实现选择与两条过目事项的裁定见 §10 #27。
+- 状态: 已完成（2026-12-16）
 
 - 任务ID: TC-B-02
 - 描述: 投影带义项，审校包预算改实数（S15、S16）。① `scripts/handoff.mjs`：`renderProjection(entries, { glossarySha, chunkSha, nn, contexts = null })`——条目行之后，该条目有义项时紧跟一行 `# 语境：${clip(义项)}`；`clip` 折叠空白、超过 120 个字符截到 119 加 `…`；`contexts` 为 null 或取不到时输出与现在逐字节相同。`runHandoff` 改用 `findGlossaryFile` 选表，读表后调 `parseGlossaryContexts`，逐 chunk 传 `contexts`。② `scripts/final-gate.mjs` 第 2 段的重推导同样传 `contexts`，选表也换 `findGlossaryFile`（与 handoff 同一条规则）。③ `scripts/test/unit/sizes.test.mjs` 档 3b：投影预算常量 1,400 → 4,300，附件预算上限 3,800 → 6,700，审校单元包 ≤40,000B 不动；文件头注释与断言文案同步。
@@ -731,6 +733,8 @@ handoff 投影的预算常量 1,400 → **4,300**（§2.1 的峰值 4,216B 上�
 | TA13 | sizes.test.mjs 三档 + run.sh 运行时计数 | 不要求具名用例 |
 
 **TB1–TB10 的用例实际所在**：各卡完成时把它的登记到这里（TC-B-07 汇总）。预期：TB1–TB3 在 termbase.test.mjs；TB4 在 handoff.test.mjs 与 final-gate.test.mjs；TB5、TB6 在 verify-mech.test.mjs；TB7 在 status.test.mjs；TB8 在 final-gate.test.mjs；TB9 是 sizes.test.mjs 档 3b；TB10 不要求具名用例。
+
+**实际（各卡完成时登记）**：TB1、TB2、TB3 在 termbase.test.mjs——`TB1-1` 至 `TB1-5`、`TB2-1` 至 `TB2-4`、`TB3-1` 至 `TB3-8`（TC-B-01）。另 `TB6-T1`（`projectionBody`）、`TB6-T2`（`findGlossaryFile`）也在 termbase.test.mjs：前缀归 TB6，编号带 T 标明所在文件，verify-mech.test 的 TB6 用例从 TB6-1 起号（TC-B-01）。
 
 ## 6. 基线影响（既有断言或夹具被改变，而不是新增）
 
@@ -877,6 +881,7 @@ TC-A-00 → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10
 | 24 | S9 的同 chunk 判据（"译文里同一括注出现 ≥2 次"）；§0.2 的"派一个实现 subagent"；§7 的"十三张卡" | ① **S9 修订**：同 chunk 的计数先剥标题双语锚行。独立评估查出 State-of-AI c01 的 `rsi ×2` 有一处在锚行里（英文标题照录，不是译文括注），照原规格重跑会报出假的 `annotation-dup`；新增卡 TC-A-13 实施（用户 2026-12-13 确认修）。`stripHeadingAnchors` 迁入 termbase、verify-mech 原处再导出；调用点、文案、跨 chunk 路径不动。② TC-A-13 由主会话自己实现，没有派实现 subagent。③ 新卡是评估之后追加的，卡数十三 → 十四（§8 完成的定义写于评估之前，没改） | ① 规格缺口：S9 没考虑锚行，而 S10 对 keep-list 正文保留写过同一条理由（"锚行是原文照录，不算译文保留"）；实现照原规格做了，要改的是规格。② 问题是主会话查出来的，规格、代码位置、夹具都在上下文里；同一天三个评估 subagent 并行已被 API 用量上限全部打断，重派等于整体重读。验收不因谁实现而省：红用例先行、完整 run.sh、真实运行只读复算都照做。③ 与 #22 同类偏离（写的人和验收的人是同一个） | ① TC-A-13 / TA6-7、TA6-8、TA8-3；terminology.md §3；README 与 §5 的 TA6 / TA8 行。②③ 只影响措辞 |
 | 25 | 计划里没有收官后的清理这一项 | **2026-12-13 ~ 14 按用户要求清理**（"清理过期和无用的文档和内容。保证工程简洁，干净"）。① 删除 12 个跟踪文件：计划初稿 `plan-v0.md`、三角色评审记录 `review-G3.md`、对旧版交接文档的评审 `review-handoff.md`、WIP 补丁 `local-wip-2026-12-08.patch`、TC-A-11 的原型存档 `tca11-scratch-2026-12-11.tgz`、`measure/` 下 7 个一次性取证脚本（`qa-cands.mjs`、`qa-t4fp.mjs`、`rv-probe.mjs`、`rv-probe2.mjs`、`rv-probe3.mjs`、`rv-probe-glossary.mjs`、`verify-review.mjs`）；另删未跟踪的历史工作稿 `execution-plan-TC-A.md`。② 订正五处过期内容：`references/env-playbook.md` 的并发纪律（"≤5 两波制"→ 与 SKILL.md 一致的"2-3 个并行"，SKILL.md 纪律二加一处指针）；`scripts/final-gate.mjs` 的 `--help` 补 6.5 括注重复一行（评估报告 §3.6 第 2 条）；`docs/WORKLOG.md` 的 S3b 条目（原写"待独立评估"，实际 2026-10-17 已评估合格）；`plan-v1.md` 的旧节号指针（§7.1 → 本文 §0.1）与顶部清理注；两份标定报告及其模板里指向已删文件的两处（任务卡、原型存档）。③ 同日另成一笔：`probe/truth/` 的四个未跟踪文件两份提交、两份删除（§1.6 #12） | ① 都是规划阶段与原型期的中间产物，只被本文、plan-v1.md、两份标定报告及其模板引用，或彼此引用，结论已在别处；git 历史里都在（`ab19366` 及之前），工作区只留结论性的报告、可重跑的脚本与数据、批 B 要用的计划。历史工作稿按用户指示一直不入库，各卡派发时的全文只留在仓库外的备份里（§12）。② 每处都是与现状不符的陈述；不修的话下一个读者会照着错的做（并发人数、`--help` 的规则清单）或找不到文件 | 只动文档、帮助文本、`docs/term-consistency/` 与 `probe/truth/` 的跟踪状态；不改任何判定，测试基线不变（346/346）；SKILL.md 19,945 → 19,972B；tag `v0.5.0` 所指的 `ab19366` 不受影响 |
 | 26 | plan-TC-B.md §8 五条的编号落点；S14–S22 并入本文 §3 的做法 | ① 裁定记在新增的 §1.7（#13–#17），没有并进 §1.6——那一节是"三项裁定"，#10–#12 被多处引用，编号不动；计划的定稿说明里原写"§1.6 #13–#17"，已改指 §1.7。② 并入时主会话的拼接脚本把 S17 的一行写坏过：`String.prototype.replace` 的替换串里 `` $` `` 被当成特殊模式，本文 §0–§3 被复制了一份插进 S17；当场发现，按结构修回（去掉多出的一份、补回两个字符），修后 S14–S22 与计划 §3 逐字比对相同，全文无重复标题 | ① 少改既有引用。② 记下来是因为评估对账"S14–S22 是否逐字来自评审过的原文"时需要知道有过这一笔；教训是拼接含 `$` 的文本用切片或按行定位，不用替换串 | 不影响任何判定；批 B 各卡 |
+| 27 | （非偏离，规格没写死处的实现选择与两条过目事项的裁定）TC-B-01：S14、S17、S18、S19 的 `projectionBody`、`findGlossaryFile` | ① `findGlossaryFile` 返回 `path.join(root, 名字)` 或 null（不是文件名），不排序、不看 isFile——handoff.mjs / final-gate.mjs 现行写法的逐式抽取，TC-B-02 换调用点时行为不变；② `resolveReturns` 的 `why` 取四个值（未归并 / ignored 理由为空 / 与表不一致 / 不在译文里）：S18 字面是未归并的两个值，S19 写"按 why 三选一"且模板里有 `理由为空 ? …`，四值两边都满足——TC-B-03 拼文案时前两个映射到同一条；③ `conflict` 带 `zhMain`（S19 的文案要用），`merged` 带 `where`（glossary / keep-list / ignored，规格没要求）；④ `glossary` 与 `registry` 同时为 null 时，非 stale 的回传落 `unmerged`——没有表就没有终态；⑤ 回传的 `text` 不是字符串就不判 stale（S18 说没有译文的 chunk 不传），空串按字符串判 → stale；⑥ ① 命中多条 glossary 条目时取表序第一条，译法的成员判定是主译名与别名的原样相等；⑦ `returned` 与 ignored 条目的小写原样比对（不 trim、不经 `annoKey`），集合由调用方给小写（`judgeCoverage` 与 CLI 自己换算）；⑧ coverage 动词读 `termbase/` 下文件名合 `^return-chunk-(\d{2,3})\.md$` 的全部文件（chunk 号不在 `chunks/` 里的也读，只用英文），命名不合规的静默不读（归 status 的 returnsStray），坏行不管（归 return-format），读不出来 → exit 2；⑨ `projectionBody` 对不是 handoff 格式的文本原样返回，null → 空串，行首缩进的 `# 源锚：` 也算、行中的不算；⑩ 行中的 `#` 不是注释（S17 只豁免 `#` 起头的行，`C#` 这类术语自带 `#`）；⑪ 第三格含转义竖线时值在那里截断，按 S14 钉为已知局限；⑫ 用例前缀：`projectionBody` → TB6-T1、`findGlossaryFile` → TB6-T2（前缀归 TB6，编号带 T 标明在 termbase.test）。**主会话对实现者提请过目的两条的裁定：都维持**——⑤ 的为什么：回传件是译文的台账，空译文里确实没有那个译法；② 与 S18 的字面一致 | 都是规格没写死处的选择，记下来供独立评估对账（§11 第 11 条）。红跑之后改过两处新用例的期望值（TB3-6、TB3-7），都是期望写错、实现照规格 | TC-B-01 / TB1–TB3；②③ 给 TC-B-03 拼文案用，① 给 TC-B-02 / 04 / 05 换调用点用 |
 
 ## 11. 独立评估清单（评估会话用）
 

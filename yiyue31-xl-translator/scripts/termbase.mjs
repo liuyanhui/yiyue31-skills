@@ -1,5 +1,6 @@
 // termbase.mjs — xl-translator 术语一致性的地基模块（术语表 / 裁定台账 / 精选表解析 + 形态归一 + sha 锚 / 原子写
-//                + 术语候选提取（名字跨度）/ 候选件渲染 + 登记表读取 / 覆盖判定（含语境内的词级包含）+ 括注匹配 / 括注重复聚合）
+//                + 术语候选提取（名字跨度）/ 候选件渲染 + 登记表读取 / 覆盖判定（含语境内的词级包含）+ 括注匹配 / 括注重复聚合
+//                + 批 B：glossary 义项读取 / 译者回传台账解析 / 回传归并判定 / 投影正文 / 选术语表文件）
 //
 // 依赖纪律（D1 / S1）：import 只允许 node:fs、node:path、node:crypto、node:url、./cli-guard.mjs。
 // 为什么：handoff.mjs 已 import status.mjs，本模块若反向 import status / handoff / verify-mech /
@@ -13,7 +14,8 @@
 //
 // 确定性：产物无时间戳（sha 锚是内容派生），同输入重跑字节相同（M5 同款纪律）。
 // CLI：node termbase.mjs <workdir> --verb candidates [--json]
-//      node termbase.mjs <workdir> --verb coverage [--min-freq N] [--json]（S7；文末）；被 import 时零副作用。
+//      node termbase.mjs <workdir> --verb coverage [--min-freq N] [--json]（S7；文末；另读 termbase/return-chunk-<NN>.md，S18）；
+//      被 import 时零副作用。
 // 生成与判定分开（D3）：candidates 写盘，coverage 只读、零副作用。
 
 import fs from "node:fs";
@@ -58,11 +60,20 @@ const SEPARATOR_RE = /^[-:]+$/;
 // Determinantal 这类首行条目当成表头丢掉——条目被静默吞掉就得不到 glossary 硬判，比多留一行表头危险。
 const HEADER_CELL_RE = /^(?:english|term|英文|术语)(?:\s*(?:english|term|英文|术语))*$/i;
 
+// 数据行：首列、次列非空，第三格（义项，S14）可选——须以 `|` 收尾才取，多出的格丢。第三格做成行匹配正则的可选组而不是
+// 另写一条正则：parseGlossary 与 parseGlossaryContexts 共用同一次行匹配，两个解析器对"哪些行是条目"的判定不可能分叉。
+// 可选组只在首二格匹配完之后才尝试、失败即跳过，不回头改首二格的取值（m[1] / m[2] 与扩出第三格之前逐字相同）。
+const GLOSSARY_ROW_RE = /^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|(?:\s*([^|]*?)\s*\|)?/;
+const KEEP_CELL_RE = /^\[KEEP\]$/i;
+
 // 表头识别走结构而非字面：字面比对会把表头解析成幻影条目 `English :: Translation` 并带进投影。
 //   有分隔行：第一条分隔行及其之上的表格行全是表头；
 //   无分隔行：仅第一表格行按首列整格判（firstCell 已去空白；正则大小写不敏感），其余照常。
-// 其余现行为保留：[KEEP] 条目跳过（归 keep-list 硬判）；第二列按 `/` 拆主译名与别名；首列或次列为空的行跳过。
-export function parseGlossary(text) {
+// 为什么把行迭代抽出来：parseGlossary 的返回形状被二十多条 deepEqual 断言与终检 / coverage 的输入冻结（S2），义项只能
+// 另出一个函数读——两个函数读同一批行，键才能与 parseGlossary 的 en 逐字相同（S14）。
+// 术语表的数据行 → [{ en, zhRaw, ctx }]：非表格行 / 数据区内再出现的分隔行（多表并列）不成行；ctx 是第三格去首尾空白后的串，
+// 没有以 `|` 收尾的第三格 → undefined。
+function glossaryRows(text) {
   const lines = String(text ?? "").split(/\r?\n/);
   const rows = lines.flatMap((line, i) => {
     const cell = firstCell(line);
@@ -75,13 +86,39 @@ export function parseGlossary(text) {
 
   const out = [];
   for (const line of lines.slice(headerEnd + 1)) {
-    const m = line.match(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|/);
-    if (!m || m[1].startsWith("-")) continue; // 非表格行 / 数据区内再出现的分隔行（多表并列）
-    const en = m[1].trim();
-    const zhRaw = m[2].trim();
-    if (!en || !zhRaw || /^\[KEEP\]$/i.test(zhRaw)) continue; // [KEEP] 归 keep-list 硬判
+    const m = line.match(GLOSSARY_ROW_RE);
+    if (!m || m[1].startsWith("-")) continue;
+    out.push({ en: m[1].trim(), zhRaw: m[2].trim(), ctx: m[3] === undefined ? undefined : m[3].trim() });
+  }
+  return out;
+}
+
+// 条目行 = 首列、次列都非空且次列不是 [KEEP]（[KEEP] 归 keep-list 硬判）——parseGlossary 与 parseGlossaryContexts 同一条判据
+const isEntryRow = (en, zhRaw) => en !== "" && zhRaw !== "" && !KEEP_CELL_RE.test(zhRaw);
+
+// 其余现行为保留：[KEEP] 条目跳过（归 keep-list 硬判）；第二列按 `/` 拆主译名与别名；首列或次列为空的行跳过。
+export function parseGlossary(text) {
+  const out = [];
+  for (const { en, zhRaw } of glossaryRows(text)) {
+    if (!isEntryRow(en, zhRaw)) continue;
     const parts = zhRaw.split("/").map((s) => s.trim()).filter(Boolean);
     out.push({ en, zh: parts[0], aliases: parts.slice(1) });
+  }
+  return out;
+}
+
+// glossary 的义项读取（S14；批 B 的投影带义项用）→ Map<en, 义项>：键与 parseGlossary 的 en 逐字相同，值是第三列去首尾空白后的串。
+// 为什么不直接给 parseGlossary 加字段：TA1 等二十多条断言用 deepEqual 比较 [{ en, zh, aliases }]，加字段全部变红；S2 又把这个
+// 形状冻结成了终检与 coverage 的输入。
+// 收哪些行：条目行（与 parseGlossary 同一条判据——[KEEP] 与空列的行不收，键才能在 parseGlossary 的结果里按 en 找到）且第三格
+// 去空白后非空；第三格须以 `|` 收尾才取（与行匹配正则一致；真实表 0 例无尾竖线）；只取第三格，多出的格丢；同一 en 两行都有
+// 义项时后者覆盖（一条一译的表本就该被双选打回）。
+// 已知局限：第三格里的 `\|` 让值在反斜杠处截断（HANDOFF §1.2 #7 一族的既有问题）。纯函数，入参任意。
+export function parseGlossaryContexts(text) {
+  const out = new Map();
+  for (const { en, zhRaw, ctx } of glossaryRows(text)) {
+    if (!ctx || !isEntryRow(en, zhRaw)) continue;
+    out.set(en, ctx);
   }
   return out;
 }
@@ -143,6 +180,29 @@ export function parseSpecialPhrases(text) {
     if (i > 0) out.push({ en: t.slice(0, i).trim(), zh: t.slice(i + 2).trim() });
   }
   return out;
+}
+
+// ---------- 译者回传台账（S17；批 B） ----------
+
+// 回传台账 `termbase/return-chunk-<NN>.md` 的解析（纯函数）→ { entries: [{ en, zh }], bad: [string] }。
+// 为什么要有台账：译者在本 chunk 自定的表外术语只有译者知道，回传之后才能归并进术语表 / keep-list / ignored（S18）；
+// 解析不了的行进 bad 而不是静默丢掉——自定译法无声丢失正是这一关要防的。
+// 行语法与投影相同：`English :: 译法`，取第一个 `::`，两侧去空白后都非空才算一条；zh 里的 `|` 不拆别名（它就是这个 chunk
+// 的译法写法）；`#` 起头的行（含缩进的）与空行忽略；缺 `::` 或一侧为空的非注释行进 bad（trim 后原文照录）。
+// 同一英文在一个文件里出现两行照收（两行都是译文的台账，归并判定逐条判）。null / 空文本 → 空台账。
+export function parseReturnLedger(text) {
+  const entries = [];
+  const bad = [];
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith("#")) continue;
+    const i = t.indexOf("::");
+    const en = i < 0 ? "" : t.slice(0, i).trim();
+    const zh = i < 0 ? "" : t.slice(i + 2).trim();
+    if (en && zh) entries.push({ en, zh });
+    else bad.push(t);
+  }
+  return { entries, bad };
 }
 
 // ---------- 括注匹配（fork 源继承；TC-A-06 做法B 自 verify-mech.mjs 迁入，原处再导出） ----------
@@ -588,9 +648,9 @@ const hasAsciiLetter = (s) => /[A-Za-z]/.test(s);
 //      出现之内。出现覆盖由 judgeCoverage 从原文算好传进来（本函数不读盘）；contained 缺省为空集。
 //   ⑤ 都不是 → unresolved：只有理由为空的 ignored 条目 → why = "ignored 理由为空"；其余 → why = "未落位"。
 // warns 是字符串数组，每条自带前缀词。考察范围：scoped 死条目、登记冲突只看入关候选；ignored 非候选看
-// 任何频次的候选；多源一译与候选无关。顺序确定：逐候选（码位序）的 scoped 死条目、登记冲突 →
-// ignored 非候选（登记表顺序）→ 多源一译（术语表顺序）。
-export function resolveCoverage(candidates, glossary, registry, { minFreq = 3, contained = null } = {}) {
+// 任何频次的候选（S18：options.returned 里的英文——译者回传英文的小写，不经 annoKey——不报）；多源一译与候选无关。
+// 顺序确定：逐候选（码位序）的 scoped 死条目、登记冲突 → ignored 非候选（登记表顺序）→ 多源一译（术语表顺序）。
+export function resolveCoverage(candidates, glossary, registry, { minFreq = 3, contained = null, returned = null } = {}) {
   const cands = Array.isArray(candidates) ? candidates : [];
   const reg = registry ?? {};
   const listKeys = new Set(
@@ -605,6 +665,7 @@ export function resolveCoverage(candidates, glossary, registry, { minFreq = 3, c
     .map((g) => ({ g, variants: enVariants(g.en) }));
   const candKeys = new Set(cands.map((c) => lower(c?.term)));
   const covered = contained instanceof Set ? contained : new Set(contained ?? []);
+  const returnedSet = returned instanceof Set ? returned : new Set(returned ?? []);
 
   const unresolved = [];
   const warns = [];
@@ -635,8 +696,12 @@ export function resolveCoverage(candidates, glossary, registry, { minFreq = 3, c
       }
     }
   }
+  // 回传过的英文不报（S18）：译者回传的普通词组本来就不是靠大写规则抽出来的候选，走 ignored 是它的正常终态，不该每次
+  // coverage 都报一声。比对用 ignored 的小写对 returned 的元素原样（与 contained 同口径）——不经 annoKey：回传 Agents
+  // 不让 ignored agent 免报。
   for (const e of ignored) {
-    if (!candKeys.has(e.term.toLowerCase())) warns.push(`ignored 非候选：${e.term}`);
+    const key = e.term.toLowerCase();
+    if (!candKeys.has(key) && !returnedSet.has(key)) warns.push(`ignored 非候选：${e.term}`);
   }
   // 多源一译：术语表自身的性质，与候选无关——两个不同英文条目的主译名相同且不含 ASCII 字母
   const byZh = new Map();
@@ -650,6 +715,86 @@ export function resolveCoverage(candidates, glossary, registry, { minFreq = 3, c
     if (ens.size >= 2) warns.push(`多源一译：「${zh}」← ${[...ens].join("、")}`);
   }
   return { unresolved, warns, examined, resolved };
+}
+
+// ---------- 回传归并判定（S18；批 B） ----------
+//
+// 为什么单列"与表不一致"：只看英文有没有登记的话，同批并行的两个 chunk 一个回传"超级工厂"、一个回传"千兆工厂"，后者会因
+// 前者已入表而被判"已归并"，一字不报。单列之后，入表的那个译法就是全文的准绳，别的 chunk 译得不一样当场报出，不必等 R8-c
+// 复检、也不依赖调用时有没有带 --projection。为什么不另出"跨 chunk 一词多译"清单：入表之后它就是 conflict；归 ignored 的键
+// （主 agent 判它不是术语）不再比多译——那是显式决定，理由写在 ignored 里。
+//
+// resolveReturns(returns, glossary, registry) → { unmerged, conflict, stale, merged }（纯函数）。
+//   returns = [{ nn, entries, text }]：entries 是 parseReturnLedger 的 entries；text 是该 chunk 的现译文——没有译文的 chunk 不传，
+//   没给 text（非字符串）的回传不判 stale。glossary 是 parseGlossary 的结果或 null，registry 是 loadRegistry 的结果或 null；
+//   为 null 时对应的规则跳过——没有表就没有终态，回传落 unmerged。returns 为 null / 空 → 四表皆空。
+// 逐条回传（chunk 号升序、文件内行序）判三种结果，互斥，顺序即优先级：
+//   1. stale（译法不在译文里）：text 不含 zh（子串包含，同 R8-c 的命中判定）。为什么硬判：回传件是译文的台账，修复环里改了
+//      译法就得同步改它——与裁定台账同一条纪律；台账可信了，下面两条才可信。
+//   2. unmerged（未归并）：en 没有任何终态。终态按 S6 的前三条判：① glossary 条目的 enVariants(g.en) 含回传英文的小写（单向）；
+//      ② keep-list 三列表有大小写不敏感相等的条目；③ ignored 有大小写不敏感相等的 term 且理由非空。不用 ④ scoped 与
+//      ⑥ 语境内包含——那是给机械候选的；回传是译者写下的串，入表时照抄即可。why 取「ignored 理由为空」（只有空理由的
+//      ignored 条目时）或「未归并」。
+//   3. conflict（与表不一致）：en 经 ① 落在 glossary（取表序第一条命中），而 zh 不在该条目的主译名与别名里。
+//   其余 → merged（where = 落在哪里：glossary / keep-list / ignored，按 ① ② ③ 取第一条命中的）。
+// 元素形状：三张问题表 { nn, en, zh, why }，conflict 另带 zhMain（该条目的主译名——S19 文案「已登记为「…」」要用）；merged 为
+// { nn, en, zh, where }。why 的字面值就是 S19 三条文案的标签：未归并 / ignored 理由为空 / 与表不一致 / 不在译文里。
+// 空 en / zh 的条目跳过（parseReturnLedger 不会产出；手搭夹具时防崩）。不改动入参。
+export function resolveReturns(returns, glossary, registry) {
+  const reg = registry ?? {};
+  const listKeys = new Set(
+    [reg.keep, reg.properNouns, reg.abbreviations].flatMap((l) => (Array.isArray(l) ? l : [])).map(lower)
+  );
+  const ignored = (Array.isArray(reg.ignored) ? reg.ignored : [])
+    .map((e) => ({ term: String(e?.term ?? ""), reason: typeof e?.reason === "string" ? e.reason : "" }))
+    .filter((e) => e.term.trim() !== "");
+  const gEntries = (Array.isArray(glossary) ? glossary : [])
+    .filter((g) => g != null && typeof g.en === "string")
+    .map((g) => ({ g, variants: enVariants(g.en) }));
+  const nnOf = (nn) => {
+    const n = Number(nn);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const list = (Array.isArray(returns) ? returns : [])
+    .filter((r) => r != null)
+    .map((r) => ({ nn: r.nn, entries: Array.isArray(r.entries) ? r.entries : [], text: r.text }))
+    .sort((a, b) => nnOf(a.nn) - nnOf(b.nn));
+
+  const unmerged = [];
+  const conflict = [];
+  const stale = [];
+  const merged = [];
+  for (const r of list) {
+    const hasText = typeof r.text === "string";
+    for (const e of r.entries) {
+      if (e == null) continue;
+      const en = String(e.en ?? "");
+      const zh = String(e.zh ?? "");
+      if (en === "" || zh === "") continue;
+      const tl = en.toLowerCase();
+      if (hasText && !r.text.includes(zh)) {
+        stale.push({ nn: r.nn, en, zh, why: "不在译文里" });
+        continue;
+      }
+      const gHits = gEntries.filter((x) => x.variants.includes(tl)).map((x) => x.g);
+      const inLists = listKeys.has(tl);
+      const igHits = ignored.filter((x) => x.term.toLowerCase() === tl);
+      if (!gHits.length && !inLists && !igHits.some((x) => x.reason.trim() !== "")) {
+        unmerged.push({ nn: r.nn, en, zh, why: igHits.length ? "ignored 理由为空" : "未归并" });
+        continue;
+      }
+      if (gHits.length) {
+        const g = gHits[0];
+        const aliases = Array.isArray(g.aliases) ? g.aliases : [];
+        if (![g.zh, ...aliases].includes(zh)) {
+          conflict.push({ nn: r.nn, en, zh, why: "与表不一致", zhMain: g.zh ?? "" });
+          continue;
+        }
+      }
+      merged.push({ nn: r.nn, en, zh, where: gHits.length ? "glossary" : inLists ? "keep-list" : "ignored" });
+    }
+  }
+  return { unmerged, conflict, stale, merged };
 }
 
 // ---------- 语境内的词级包含（TC-A-11） ----------
@@ -733,14 +878,53 @@ const CANDIDATES_STALE_WARN = "候选件与重推导不一致——判以重推�
 //   candidatesOnDisk：落盘候选件全文；null（文件不存在）→ 不比对。非 null 时须同时给 originalSha 与
 //   chunkCount（candidates 动词写盘时的同参数）——不一致只追加一条 warns，不影响判定。
 // 候选与出现位置出自同一次扫描：语境内包含（containedTerms）用的是候选 count 的同一份出现，判据才对得上。
-export function judgeCoverage(chunks, glossary, registry, { minFreq = 3, candidatesOnDisk = null, originalSha, chunkCount } = {}) {
+// returns（S18）：译者回传，同 resolveReturns 的入参形态 [{ nn, entries, text }]——这里只用 entries 的 en 算成 resolveCoverage 的
+// returned（回传英文的小写，不经 annoKey）；缺省 / null 行为不变。
+export function judgeCoverage(chunks, glossary, registry, { minFreq = 3, candidatesOnDisk = null, originalSha, chunkCount, returns = null } = {}) {
   const scan = scanChunks(Array.isArray(chunks) ? chunks : []);
   const candidates = collectCandidates(scan);
-  const r = resolveCoverage(candidates, glossary, registry, { minFreq, contained: containedTerms(scan, glossary, registry, minFreq) });
+  const r = resolveCoverage(candidates, glossary, registry, {
+    minFreq,
+    contained: containedTerms(scan, glossary, registry, minFreq),
+    returned: returnedKeys(returns),
+  });
   if (candidatesOnDisk != null && candidatesOnDisk !== renderCandidates(candidates, { originalSha, chunkCount })) {
     r.warns.push(CANDIDATES_STALE_WARN);
   }
   return { unresolved: r.unresolved, warns: r.warns, examined: r.examined, resolved: r.resolved, minFreq };
+}
+
+// 回传英文的集合（小写，不经 annoKey）——resolveCoverage 的 returned 选项与 judgeCoverage / CLI 的 returns 入参之间只此一处换算。
+// 只认字符串、非空的 en；null / 非数组 / 坏元素按空集。
+function returnedKeys(returns) {
+  const out = new Set();
+  for (const r of Array.isArray(returns) ? returns : []) {
+    if (r == null) continue;
+    for (const e of Array.isArray(r.entries) ? r.entries : []) {
+      if (e != null && typeof e.en === "string" && e.en !== "") out.add(e.en.toLowerCase());
+    }
+  }
+  return out;
+}
+
+// ---------- 投影正文与选术语表文件（S19 / S20 的地基；批 B） ----------
+
+// 投影正文（S19；纯函数）= 投影文本去掉 `# 源锚：glossary sha … × chunk … 原文 sha …` 这一行（handoff.mjs renderProjection
+// 的第二行；行首缩进的也算——与 parseProjection「缩进的 # 也是注释」同口径；行中的不算）。为什么去掉锚行：锚行带着术语表的
+// sha，术语表每改一次每个 chunk 的投影文件都会变；去掉它，正文只在这个 chunk 的条目或义项变了时才变——status 据此只让真正
+// 受影响的 chunk 复检（S20）。没有锚行的文本原样返回（不是 handoff 格式也一样）；null / undefined → ""。
+export function projectionBody(text) {
+  return String(text ?? "").replace(/^[ \t]*# 源锚：[^\n]*\n?/gm, "");
+}
+
+// 选术语表文件（S15 / S19 / S20 共用一条规则；只读目录）：目录序（readdirSync 的顺序，不排序——与 handoff.mjs / final-gate.mjs
+// 的现行写法逐式同值）第一个以 `glossary-` 起头的名字 → path.join(root, 名字)（与 status 的 inv.originalFile 同口径，可直接读）；
+// 没有、或 root 为空 → null；目录读不了 → 抛原始错误（同现行写法）。为什么抽成函数：两处选术语表文件用同一条规则，落盘件与
+// 终检重推导才不会各选各的表。
+export function findGlossaryFile(root) {
+  if (!root) return null;
+  const name = fs.readdirSync(root).find((f) => /^glossary-/.test(f));
+  return name === undefined ? null : path.join(root, name);
 }
 
 // ---------- CLI（S7） ----------
@@ -784,6 +968,26 @@ function runCandidates(dir) {
 // coverage 动词的读盘部分（判定之前的全部读；之后交给 judgeCoverage）。只读——不建目录、不写 .tmp。
 // glossary-<title>.md 与 keep-list-<title>.json 缺失 → 按空表（术语表 []、登记表 null），不抛错；
 // 落盘候选件 termbase/candidates-<title>.md 缺失 → 不比对、不出提示。
+// 回传件 termbase/return-chunk-<NN>.md（S17 的命名；文件名须合 RETURN_FILE_RE）有则读、按 NN 升序 → returns（只带 nn 与
+// entries：coverage 只用英文；坏行是 verify-mech 的 return-format，这里不管）。为什么 CLI 也要读：术语表更新后重跑 coverage，
+// 不读则 CLI 报「ignored 非候选」而终检不报（S18）。命名不合规的文件不读（由 status 报 returnsStray）；读不出来 → 抛 Error →
+// exit 2（同登记表解析失败）。
+const RETURN_FILE_RE = /^return-chunk-(\d{2,3})\.md$/;
+function readReturnFiles(dir) {
+  const tbDir = path.join(dir, "termbase");
+  const names = (fs.existsSync(tbDir) ? fs.readdirSync(tbDir) : [])
+    .map((f) => ({ f, m: f.match(RETURN_FILE_RE) }))
+    .filter((x) => x.m)
+    .sort((a, b) => Number(a.m[1]) - Number(b.m[1]));
+  return names.map((x) => {
+    const file = path.join(tbDir, x.f);
+    try {
+      return { nn: Number(x.m[1]), entries: parseReturnLedger(fs.readFileSync(file, "utf-8")).entries };
+    } catch (e) {
+      throw new Error(`回传件读取失败（${file}）：${e.message}`);
+    }
+  });
+}
 function readCoverageInputs(dir, title) {
   const readOrNull = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : null);
   const keepListFile = path.join(dir, `keep-list-${title}.json`);
@@ -792,6 +996,7 @@ function readCoverageInputs(dir, title) {
     registry,
     glossary: parseGlossary(readOrNull(path.join(dir, `glossary-${title}.md`))),
     candidatesOnDisk: readOrNull(path.join(dir, "termbase", `candidates-${title}.md`)),
+    returns: readReturnFiles(dir),
   };
 }
 
@@ -811,6 +1016,7 @@ function runCoverage(dir, { minFreq = 3 } = {}) {
     candidatesOnDisk: inputs.candidatesOnDisk,
     originalSha: w.originalSha,
     chunkCount: w.chunks.length,
+    returns: inputs.returns,
   });
   return { ...r, exitCode: r.unresolved.length ? 1 : 0 };
 }
@@ -857,14 +1063,15 @@ const __help = `termbase.mjs — 术语一致性地基模块 + 候选件生成 +
                keep-list 三列表 / 带理由的 ignored / scoped / 语境内的词级包含（每一处出现都在某条已登记
                多词条目的一处出现之内）；没落位的逐条列出，补登记后重跑。
                零信任：候选一律从 chunks/ 原文重推导，不拿落盘候选件下结论（它与重推导不一致只提示）。
+               回传过的英文（termbase/return-chunk-<NN>.md 译者回传台账里的）不报「ignored 非候选」。
   两个动词都目录自读：original-<title>.md 定 title；chunks/ 下 chunk-<NN[X]>-<slug>.md 按 NN 排序；
-  coverage 另读 glossary-<title>.md 与 keep-list-<title>.json（缺失按空表）。
+  coverage 另读 glossary-<title>.md 与 keep-list-<title>.json（缺失按空表），以及 termbase/return-chunk-<NN>.md（有则读）。
 
 --json: candidates → { candidates, outPath }；coverage → { unresolved, warns, examined, resolved, minFreq }
         （出错时 { exitCode, errors }）
 
 退出码: 0 正常（coverage 无未落位）/ 1 coverage 有未落位，或用法错（缺 --verb、未知动词、--min-freq 非法——
-       用法错只走 stderr）/ 2 工作目录异常（缺 original-<title>.md 或 chunks/ 无 chunk）或 keep-list 解析失败 /
+       用法错只走 stderr）/ 2 工作目录异常（缺 original-<title>.md 或 chunks/ 无 chunk）或 keep-list 解析失败或回传件读取失败 /
        4 symlink 调用防呆（S3⑤）`;
 
 // S3⑤ symlink 调用防呆：经 symlink 调用（argv[1] ≠ realpath）时 CLI 守卫将静默失配——前置拦截

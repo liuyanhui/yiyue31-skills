@@ -21,6 +21,10 @@
 //   - TA4：落位判定（S6）——整串相等不做子串包含、单向单复数、ignored 理由非空、四类 WARN 及其边界、
 //     落盘候选件被篡改判定不变；语境内的词级包含（TC-A-11）：TA4-8 正例、TA4-9 每一处都要被包住、
 //     TA4-10 条目出现的认法、TA4-11 contained 参数、TA4-12 嵌套条目、TA4-13 CLI
+//   - TB1 / TB2 / TB3（批 B 的 termbase 地基，TC-B-01）：glossary 的义项读取 parseGlossaryContexts（S14）、译者回传台账
+//     parseReturnLedger（S17）、归并判定 resolveReturns 与 coverage 的 returned / returns（S18；含 CLI 读回传件）
+//   - TB6-T1 / TB6-T2：projectionBody（S19）与 findGlossaryFile（S19 / S20 共用的选表规则）——两者是 TB6 那一路的地基，
+//     前缀归 TB6，编号带 T 标明用例在 termbase.test（verify-mech.test 的 TB6 用例从 TB6-1 起号，互不相扰）
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -54,6 +58,11 @@ import {
   englishAnnotationMatches,
   fenceAwareAnnotationMatches,
   duplicateAnnotations,
+  parseGlossaryContexts,
+  parseReturnLedger,
+  resolveReturns,
+  projectionBody,
+  findGlossaryFile,
 } from "../../termbase.mjs";
 import * as termbase from "../../termbase.mjs";
 import * as handoff from "../../handoff.mjs";
@@ -1933,3 +1942,446 @@ test("TA4-13 CLI 走同一条判定：语境内包含让 coverage exit 0（结�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ======================================================================
+// 批 B 的 termbase 地基（TC-B-01；规格 S14 / S17 / S18，判据 TB1–TB3）
+// 规格没写死处的实现选择钉在用例里（见各处注释）——改它得是一次有意识的改动。
+// ======================================================================
+
+// ---------- TB1：glossary 的义项读取（S14） ----------
+
+// 夹具：有分隔行的表——四类行各有（有义项 / [KEEP] 且第三格有字 / 第三格只有空白 / 没有第三格），
+// 外加 只取第三格、同 en 两行、两侧空白 三条边界
+const TB1_TEXT = [
+  "# 术语表（TB1）",
+  "",
+  "| English | Translation | Context |",
+  "|---|---|---|",
+  "| agent | 智能体 | AI 系统语境下 |",
+  "| MCP | [KEEP] | 缩写 |",
+  "| harness | 外壳/客户端 |   |",
+  "| pipeline | 管线 |",
+  "| steering | 掌舵 / 引导 | 控制语境 |",
+  "| no-tail-pipe | 译名 | 语境",
+  "| four-cells | 甲 | 第一义项 | 多出的格 |",
+  "| agent | 智能体二 | 后者覆盖 |",
+  "|   spaced   |  译  |   两侧空白  |",
+  "",
+].join("\n");
+
+test("TB1-1 有义项的行取到：返回 Map，值 = 第三列去首尾空白后的串；键与 parseGlossary 的 en 逐字相同（每个键都能在 parseGlossary 的结果里按 en 找到）", () => {
+  const ctx = parseGlossaryContexts(TB1_TEXT);
+  assert.ok(ctx instanceof Map, "返回 Map");
+  assert.deepEqual([...ctx], [
+    ["agent", "后者覆盖"],
+    ["steering", "控制语境"],
+    ["four-cells", "第一义项"],
+    ["spaced", "两侧空白"],
+  ]);
+  // 键逐字相同：按 en 在 parseGlossary 的结果里找得到，且 parseGlossary 里除同 en 的重复行外每条 en 都查过
+  const ens = parseGlossary(TB1_TEXT).map((g) => g.en);
+  for (const [en] of ctx) assert.ok(ens.includes(en), `键「${en}」须是 parseGlossary 某条条目的 en`);
+  for (const en of new Set(ens)) assert.equal(ctx.has(en), !["MCP", "harness", "pipeline", "no-tail-pipe"].includes(en), `「${en}」有无义项`);
+});
+
+test("TB1-2 不收的四种行（反例，与 TB1-1 的正例成对）：[KEEP] 行第三格有字也不收；表头第三格是 Context 也不收（有分隔行 / 无分隔行 / 多行表头）；没有第三格的行不收；第三格只有空白的行不收——[KEEP] 与表头在 parseGlossary 里同样不是条目，另两种照常是条目", () => {
+  const ctx = parseGlossaryContexts(TB1_TEXT);
+  for (const en of ["MCP", "harness", "pipeline", "English", "Context"]) assert.ok(!ctx.has(en), `「${en}」不该有义项`);
+  const values = [...ctx.values()];
+  assert.ok(!values.includes("Context") && !values.includes("缩写"), "表头格与 [KEEP] 行的第三格都没进来");
+  // 正例对照：同一张表里 agent / steering 取到了（否则上面的"不收"只是因为什么都没取到）
+  assert.equal(ctx.get("agent"), "后者覆盖");
+  assert.equal(ctx.get("steering"), "控制语境");
+  // parseGlossary 对这些行照常：[KEEP] 与表头不入条目；harness（第三格空白）与 pipeline（无第三格）是条目
+  const ens = parseGlossary(TB1_TEXT).map((g) => g.en);
+  assert.ok(!ens.includes("MCP") && !ens.includes("English"), "[KEEP] 与表头不是条目");
+  assert.ok(ens.includes("harness") && ens.includes("pipeline"), "无义项的行照常是条目");
+  // 表头三种形态都不收：有分隔行（上面）；无分隔行（首列整格判定）；分隔行之上两行的多行表头
+  const noSep = "| English | Translation | Context |\n| agent | 智能体 | 语境 |\n";
+  assert.deepEqual([...parseGlossaryContexts(noSep)], [["agent", "语境"]]);
+  const multi = "| English | Translation | Context |\n| 术语 | 译名 | 备注 |\n|---|---|---|---|\n| agent | 智能体 | 语境 |\n";
+  assert.deepEqual([...parseGlossaryContexts(multi)], [["agent", "语境"]]);
+  // 反例对照：首列不是表头词（Terminal）时那一行是条目，第三格就是它的义项
+  assert.deepEqual([...parseGlossaryContexts("| Terminal | 终端 | 语境 |\n| agent | 智能体 | 语境 |\n")], [["Terminal", "语境"], ["agent", "语境"]]);
+});
+
+test("TB1-3 只取第三格（多出的格丢）；无尾竖线的三列行不取义项（parseGlossary 照常成条目）；同一 en 两行都有义项时后者覆盖（parseGlossary 两行都收，不去重）", () => {
+  const ctx = parseGlossaryContexts(TB1_TEXT);
+  assert.equal(ctx.get("four-cells"), "第一义项", "第四格「多出的格」丢");
+  assert.ok(!ctx.has("no-tail-pipe"), "第三格不以 | 收尾 → 不取");
+  assert.equal(ctx.get("agent"), "后者覆盖");
+  assert.equal(ctx.size, 4);
+  // 对照：同一行补上尾竖线就取到了
+  assert.deepEqual([...parseGlossaryContexts("| no-tail-pipe | 译名 | 语境 |\n")], [["no-tail-pipe", "语境"]]);
+  // parseGlossary：无尾竖线的行照常成条目（既有行为）；同 en 两行两条都收
+  const g = parseGlossary(TB1_TEXT);
+  assert.deepEqual(g.find((x) => x.en === "no-tail-pipe"), { en: "no-tail-pipe", zh: "译名", aliases: [] });
+  assert.deepEqual(g.filter((x) => x.en === "agent"), [{ en: "agent", zh: "智能体", aliases: [] }, { en: "agent", zh: "智能体二", aliases: [] }]);
+  // 覆盖方向：后者覆盖前者，不是反过来
+  assert.equal(parseGlossaryContexts("| a | 甲 | 一 |\n| a | 乙 | 二 |\n").get("a"), "二");
+  // 后一行没有义项不抹掉前一行取到的值（没有第三格 → 不算"后者有义项"）
+  assert.equal(parseGlossaryContexts("| a | 甲 | 一 |\n| a | 乙 |\n").get("a"), "一");
+});
+
+test("TB1-4 parseGlossary 的返回形状与结果不变（TA1 原用例不动）：含义项的表上仍是 [{ en, zh, aliases }]（恰三键、无新增字段）、逐条值与从前相同；parseGlossaryContexts 对 null / undefined / 空串 → 空 Map，CRLF 行尾照常", () => {
+  const g = parseGlossary(TB1_TEXT);
+  assert.deepEqual(g, [
+    { en: "agent", zh: "智能体", aliases: [] },
+    { en: "harness", zh: "外壳", aliases: ["客户端"] },
+    { en: "pipeline", zh: "管线", aliases: [] },
+    { en: "steering", zh: "掌舵", aliases: ["引导"] },
+    { en: "no-tail-pipe", zh: "译名", aliases: [] },
+    { en: "four-cells", zh: "甲", aliases: [] },
+    { en: "agent", zh: "智能体二", aliases: [] },
+    { en: "spaced", zh: "译", aliases: [] },
+  ]);
+  assert.deepEqual([...new Set(g.flatMap((x) => Object.keys(x)))], ["en", "zh", "aliases"], "没有新增字段");
+  // TA1 的数据夹具解析结果仍与 DATA_EXPECTED 相同
+  assert.deepEqual(parseGlossary("| English | Translation | Context |\n|---|---|---|\n" + DATA), DATA_EXPECTED);
+  // 义项读取的空输入与 CRLF
+  for (const t of [null, undefined, ""]) assert.deepEqual(parseGlossaryContexts(t), new Map(), String(t));
+  assert.deepEqual([...parseGlossaryContexts("| a | b | c |\r\n| d | e |   |\r\n| f | [KEEP] | g |\r\n")], [["a", "c"]]);
+});
+
+test("TB1-5 已知局限与空列（钉住，防未经评估的改动）：第三格含 `\\|` 时值在反斜杠处截断（HANDOFF §1.2 #7 一族的既有问题）；空首列 / 空次列的行即使有第三格也不收（键必须能在 parseGlossary 里找到）", () => {
+  assert.deepEqual([...parseGlossaryContexts("| a | 甲 | 前半 \\| 后半 |\n")], [["a", "前半 \\"]]);
+  assert.deepEqual([...parseGlossaryContexts("| | 空首列 | 语境 |\n| b | | 语境 |\n|  |   |  |\n")], []);
+  // 对照：空首列 / 空次列的行在 parseGlossary 里本来也不是条目
+  assert.deepEqual(parseGlossary("| | 空首列 | 语境 |\n| b | | 语境 |\n"), []);
+});
+
+// ---------- TB2：译者回传台账解析（S17） ----------
+//
+// 每行 `English :: 译法`，与投影同一种行语法；# 起头的行（含缩进的）与空行忽略。
+
+test("TB2-1 `English :: 译法` 解析：两侧去空白后都非空才算一条；取第一个 ::（译法里的 :: 留在 zh 里）；zh 里的 | 不拆别名；返回恰两键 entries, bad，条目恰两键 en, zh", () => {
+  const r = parseReturnLedger("# 译者回传：chunk 03\n\n  # 缩进的注释 :: 也不是条目\nAgent :: 智能体\n  super factory  ::  超级工厂 | 超工厂  \nMLOps :: MLOps :: 运维\n");
+  assert.deepEqual(r, {
+    entries: [
+      { en: "Agent", zh: "智能体" },
+      { en: "super factory", zh: "超级工厂 | 超工厂" },
+      { en: "MLOps", zh: "MLOps :: 运维" },
+    ],
+    bad: [],
+  });
+  assert.deepEqual(Object.keys(r), ["entries", "bad"]);
+  assert.deepEqual(r.entries.map((e) => Object.keys(e)), [["en", "zh"], ["en", "zh"], ["en", "zh"]]);
+  // 对照：parseProjection 同样取第一个 ::，但会把 zh 里的 | 拆成别名——回传台账不拆
+  assert.deepEqual(verifyMech.parseProjection("super factory :: 超级工厂 | 超工厂"), [{ en: "super factory", zh: "超级工厂", aliases: ["超工厂"] }]);
+});
+
+test("TB2-2 `#` 起头的行（含缩进的）与空行（含纯空白行）忽略：既不进 entries 也不进 bad；非注释行里行中的 # 不是注释", () => {
+  const r = parseReturnLedger("# 注释 :: 不算条目\n   # 缩进注释\n\t# 制表符注释\n\n   \nC# :: C 井号\nAgent :: 智能体 # 行尾注释不是注释，留在译法里\n");
+  assert.deepEqual(r, {
+    entries: [{ en: "C#", zh: "C 井号" }, { en: "Agent", zh: "智能体 # 行尾注释不是注释，留在译法里" }],
+    bad: [],
+  });
+});
+
+test("TB2-3 缺 :: 或一侧为空 → 进 bad（trim 后原文照录）且不进 entries：无分隔符、只有译法、只有英文、两侧皆空、半角冒号不算；成对的英文大小写不同各算各的", () => {
+  const r = parseReturnLedger("没有分隔符的一行\n:: 只有译法\nOnlyEnglish ::\nOnlyEnglish ::   \n  ::  \nEnglish only: 冒号不算\nGood :: 好\nagent :: 智能体\nAgent :: 智能体\n");
+  assert.deepEqual(r, {
+    entries: [{ en: "Good", zh: "好" }, { en: "agent", zh: "智能体" }, { en: "Agent", zh: "智能体" }],
+    bad: ["没有分隔符的一行", ":: 只有译法", "OnlyEnglish ::", "OnlyEnglish ::", "::", "English only: 冒号不算"],
+  });
+});
+
+test("TB2-4 同文件重复键照收（行序不变）；null / undefined / 空串 / 纯注释与空行 → { entries: [], bad: [] }；CRLF 行尾照常", () => {
+  assert.deepEqual(parseReturnLedger("Agent :: 智能体\nAgent :: 代理\nAgent :: 智能体\n"), {
+    entries: [{ en: "Agent", zh: "智能体" }, { en: "Agent", zh: "代理" }, { en: "Agent", zh: "智能体" }],
+    bad: [],
+  });
+  for (const t of [null, undefined, ""]) assert.deepEqual(parseReturnLedger(t), { entries: [], bad: [] }, String(t));
+  assert.deepEqual(parseReturnLedger("# 无表外术语\n\n  \n"), { entries: [], bad: [] }, "S17：没有表外术语时只写一行注释");
+  assert.deepEqual(parseReturnLedger("Agent :: 智能体\r\n坏行\r\n"), { entries: [{ en: "Agent", zh: "智能体" }], bad: ["坏行"] });
+});
+
+// ---------- TB3：归并判定与 coverage 的 returned（S18） ----------
+//
+// returns = [{ nn, entries, text }]：entries 是 parseReturnLedger 的 entries，text 是该 chunk 的现译文（没有译文的 chunk 不传）。
+// 四表互斥，判定顺序 stale（译法不在译文里）→ unmerged（没有任何终态）→ conflict（与表不一致）→ 其余 merged。
+// 结果元素：{ nn, en, zh } + 问题表带 why；conflict 另带 zhMain（glossary 条目的主译名，S19 文案用）；merged 带 where（落在哪里）。
+
+const RET = (nn, entries, text) => ({ nn, entries, text });
+const R = (en, zh) => ({ en, zh });
+const EMPTY4 = () => ({ unmerged: [], conflict: [], stale: [], merged: [] });
+
+test("TB3-1 stale 正反例：译法不在该 chunk 译文里（子串包含，同 R8-c）→ stale，why「不在译文里」，其余三表为空；译法在译文里 → 不是 stale，落到后续规则；没给 text → 不判 stale；text 为空串按字符串判", () => {
+  const r = resolveReturns([RET(1, [R("Agent", "智能体")], "这里 Agents 各处。")], [], null);
+  assert.deepEqual(r, { ...EMPTY4(), stale: [{ nn: 1, en: "Agent", zh: "智能体", why: "不在译文里" }] });
+  // 反例：译文含「智能体」→ 不 stale；glossary 与 registry 都空 → 未归并（后续规则）
+  assert.deepEqual(resolveReturns([RET(1, [R("Agent", "智能体")], "这里的智能体很好。")], [], null), {
+    ...EMPTY4(),
+    unmerged: [{ nn: 1, en: "Agent", zh: "智能体", why: "未归并" }],
+  });
+  // 子串包含即可，不要求整词、不看大小写归一（与 R8-c 同一字面判法）
+  assert.deepEqual(resolveReturns([RET(1, [R("Agent", "能体")], "这里的智能体很好。")], [], null).stale, []);
+  // 只看 zh 是否在译文里：英文 en 出现在译文里不算
+  assert.equal(resolveReturns([RET(1, [R("Agent", "千兆工厂")], "这里 Agent 出现了。")], [], null).stale.length, 1);
+  // 没给 text（没有译文的 chunk 不该传；传了也不判 stale）；undefined 同；空串按字符串判 → stale
+  assert.deepEqual(resolveReturns([RET(1, [R("Agent", "智能体")])], [], null).stale, []);
+  assert.deepEqual(resolveReturns([RET(1, [R("Agent", "智能体")], undefined)], [], null).stale, []);
+  assert.equal(resolveReturns([RET(1, [R("Agent", "智能体")], "")], [], null).stale.length, 1);
+});
+
+test("TB3-2 unmerged 正反例：en 没有任何终态 → unmerged，why「未归并」（glossary / registry 为 null、登记表全空都一样）；只有空理由的 ignored 条目 → why「ignored 理由为空」；有一条理由非空就不算未归并（落 merged）；在 glossary / 三列表登记了也不算", () => {
+  const ret = [RET(2, [R("super factory", "超级工厂")], "这里是超级工厂。")];
+  const U = (why) => ({ ...EMPTY4(), unmerged: [{ nn: 2, en: "super factory", zh: "超级工厂", why }] });
+  assert.deepEqual(resolveReturns(ret, [], null), U("未归并"));
+  assert.deepEqual(resolveReturns(ret, null, null), U("未归并"));
+  assert.deepEqual(resolveReturns(ret, [], withReg({})), U("未归并"));
+  // 只有空理由的 ignored（大小写不敏感相等；缺 reason / 非字符串 reason 同样算空）
+  for (const reason of ["", "   ", undefined, null, 42]) {
+    assert.deepEqual(resolveReturns(ret, [], withReg({ ignored: [{ term: "Super Factory", reason }] })), U("ignored 理由为空"), String(reason));
+  }
+  assert.deepEqual(resolveReturns(ret, [], withReg({ ignored: [{ term: "Super Factory" }] })), U("ignored 理由为空"));
+  // 反例：有一条理由非空 → merged（where ignored；不看先后）
+  const ig = [{ term: "super factory", reason: "" }, { term: "Super Factory", reason: "译者自定" }];
+  for (const list of [ig, [...ig].reverse()]) {
+    assert.deepEqual(resolveReturns(ret, [], withReg({ ignored: list })), { ...EMPTY4(), merged: [{ nn: 2, en: "super factory", zh: "超级工厂", where: "ignored" }] });
+  }
+  // 反例：在 glossary 登记且译法一致 → merged（where glossary）；在三列表登记 → merged（where keep-list）
+  assert.deepEqual(resolveReturns(ret, [G("Super Factory", "超级工厂")], null), { ...EMPTY4(), merged: [{ nn: 2, en: "super factory", zh: "超级工厂", where: "glossary" }] });
+  assert.deepEqual(resolveReturns(ret, [], withReg({ keep: ["SUPER FACTORY"] })), { ...EMPTY4(), merged: [{ nn: 2, en: "super factory", zh: "超级工厂", where: "keep-list" }] });
+});
+
+test("TB3-3 conflict 正反例：en 经 ① 落在 glossary 而 zh 不在该条目的主译名与别名里 → conflict，why「与表不一致」，带该条目的主译名 zhMain；zh 等于主译名或任一别名 → merged；别名只在同一条目内算；别处也能落位不等于与表一致；glossary 为 null 时 ① 不参与，永远不出 conflict", () => {
+  const glossary = [G("super factory", "超级工厂", ["超工厂"]), G("gigafactory", "千兆工厂")];
+  const C = (en, zh) => ({ nn: 3, en, zh, why: "与表不一致", zhMain: "超级工厂" });
+  assert.deepEqual(resolveReturns([RET(3, [R("super factory", "千兆工厂")], "本 chunk 译千兆工厂。")], glossary, null), { ...EMPTY4(), conflict: [C("super factory", "千兆工厂")] });
+  assert.deepEqual(Object.keys(resolveReturns([RET(3, [R("super factory", "千兆工厂")], "本 chunk 译千兆工厂。")], glossary, null).conflict[0]), ["nn", "en", "zh", "why", "zhMain"]);
+  // 反例：等于主译名 / 等于别名 → merged（where glossary）
+  for (const zh of ["超级工厂", "超工厂"]) {
+    assert.deepEqual(resolveReturns([RET(3, [R("super factory", zh)], `本 chunk 译${zh}。`)], glossary, null), { ...EMPTY4(), merged: [{ nn: 3, en: "super factory", zh, where: "glossary" }] }, zh);
+  }
+  // 别名只在同一条目内算：译法等于别的条目的译名仍是 conflict
+  assert.deepEqual(resolveReturns([RET(3, [R("super factory", "千兆工厂")], "译千兆工厂。")], glossary, null).conflict, [C("super factory", "千兆工厂")]);
+  // 反例对照：在 keep-list 也登记了，译法仍与 glossary 不一致 → conflict（入表的那个译法是全文准绳）
+  assert.deepEqual(resolveReturns([RET(3, [R("super factory", "千兆工厂")], "译千兆工厂。")], glossary, withReg({ keep: ["super factory"] })).conflict, [C("super factory", "千兆工厂")]);
+  // glossary 为 null → ① 不参与：没有 conflict，走三列表落位
+  assert.deepEqual(resolveReturns([RET(3, [R("super factory", "千兆工厂")], "译千兆工厂。")], null, withReg({ keep: ["super factory"] })), { ...EMPTY4(), merged: [{ nn: 3, en: "super factory", zh: "千兆工厂", where: "keep-list" }] });
+  // 对照：同一个 en 在表里，译法一致就不报
+  assert.deepEqual(resolveReturns([RET(3, [R("super factory", "超级工厂")], "译超级工厂。")], glossary, null).conflict, []);
+});
+
+test("TB3-4 单向归并与规则 ①②③ 各有「只在这一处」的用例：表里 Agents 不归并回传 agent、表里 agent 归并回传 Agents；只登记 glossary（①）→ merged where glossary；只登记三列表（②：三张表各自、大小写不敏感、整串相等、不做单复数归一）→ merged where keep-list；只登记带理由的 ignored（③）→ merged where ignored；只登记 scoped（④，给机械候选的）不算终态 → unmerged", () => {
+  // 单向（同 S6 ①）：enVariants(g.en) 含回传英文的小写
+  assert.deepEqual(resolveReturns([RET(1, [R("agent", "智能体")], "译智能体。")], [G("Agents", "智能体")], null).unmerged, [{ nn: 1, en: "agent", zh: "智能体", why: "未归并" }]);
+  assert.deepEqual(resolveReturns([RET(1, [R("Agents", "智能体")], "译智能体。")], [G("agent", "智能体")], null), { ...EMPTY4(), merged: [{ nn: 1, en: "Agents", zh: "智能体", where: "glossary" }] });
+  // 回传 Agents 落在条目 agent 上之后，译法仍要与那条比
+  assert.deepEqual(resolveReturns([RET(1, [R("AGENTS", "智能体")], "译智能体。")], [G("agent", "代理")], null).conflict, [{ nn: 1, en: "AGENTS", zh: "智能体", why: "与表不一致", zhMain: "代理" }]);
+  // ① 只在 glossary：登记表全空；大小写不敏感
+  const ret = [RET(1, [R("Alpha", "甲")], "译甲。")];
+  const M = (where, en = "Alpha", zh = "甲") => ({ ...EMPTY4(), merged: [{ nn: 1, en, zh, where }] });
+  assert.deepEqual(resolveReturns(ret, [G("Alpha", "甲")], withReg({})), M("glossary"));
+  assert.deepEqual(resolveReturns(ret, [G("ALPHA", "甲")], withReg({})), M("glossary"), "① 大小写不敏感");
+  // ② 只在三列表：三张表各自；整串相等（Alpha-2 接不住 Alpha）；不做单复数归一（agent 接不住 Agents）
+  for (const list of ["keep", "properNouns", "abbreviations"]) {
+    assert.deepEqual(resolveReturns(ret, null, withReg({ [list]: ["alpha"] })), M("keep-list"), list);
+    assert.deepEqual(resolveReturns(ret, null, withReg({ [list]: ["Alpha-2"] })).unmerged, [{ nn: 1, en: "Alpha", zh: "甲", why: "未归并" }], `${list}：Alpha-2 接不住 Alpha`);
+  }
+  assert.deepEqual(resolveReturns([RET(1, [R("Agents", "智能体")], "译智能体。")], null, withReg({ keep: ["agent"] })).unmerged, [{ nn: 1, en: "Agents", zh: "智能体", why: "未归并" }]);
+  // ③ 只在 ignored：理由非空（大小写不敏感）；理由为空不算
+  assert.deepEqual(resolveReturns(ret, null, withReg({ ignored: [{ term: "ALPHA", reason: "内部代号" }] })), M("ignored"));
+  assert.deepEqual(resolveReturns(ret, null, withReg({ ignored: [{ term: "ALPHA", reason: " " }] })).unmerged, [{ nn: 1, en: "Alpha", zh: "甲", why: "ignored 理由为空" }]);
+  // ④ scoped 不是终态：只登记 scoped → unmerged
+  assert.deepEqual(resolveReturns(ret, null, withReg({ scoped: { Alpha: [1] } })).unmerged, [{ nn: 1, en: "Alpha", zh: "甲", why: "未归并" }]);
+  // 多处都登记：where 取第一条命中的规则（① → ② → ③）
+  assert.deepEqual(resolveReturns(ret, [G("Alpha", "甲")], withReg({ keep: ["Alpha"], ignored: [{ term: "Alpha", reason: "x" }] })).merged, [{ nn: 1, en: "Alpha", zh: "甲", where: "glossary" }]);
+  assert.deepEqual(resolveReturns(ret, null, withReg({ keep: ["Alpha"], ignored: [{ term: "Alpha", reason: "x" }] })).merged, [{ nn: 1, en: "Alpha", zh: "甲", where: "keep-list" }]);
+});
+
+test("TB3-5 互斥与优先级：zh 不在译文里优先判 stale——en 没登记也是 stale 不是 unmerged；与表不一致也是 stale 不是 conflict；已登记且译法一致但不在译文里也是 stale 不是 merged；每条回传恰落在一张表里，文件内行序保持", () => {
+  const glossary = [G("super factory", "超级工厂")];
+  const reg = withReg({ ignored: [{ term: "Ghost", reason: "不是术语" }] });
+  const r = resolveReturns(
+    [RET(4, [R("Ghost", "幽灵"), R("super factory", "千兆工厂"), R("super factory", "超级工厂"), R("ghost", "幽灵")], "本 chunk 有超级工厂。")],
+    glossary,
+    reg
+  );
+  assert.deepEqual(r, {
+    stale: [
+      { nn: 4, en: "Ghost", zh: "幽灵", why: "不在译文里" },
+      { nn: 4, en: "super factory", zh: "千兆工厂", why: "不在译文里" },
+      { nn: 4, en: "ghost", zh: "幽灵", why: "不在译文里" },
+    ],
+    unmerged: [],
+    conflict: [],
+    merged: [{ nn: 4, en: "super factory", zh: "超级工厂", where: "glossary" }],
+  });
+  assert.equal(r.stale.length + r.unmerged.length + r.conflict.length + r.merged.length, 4);
+  // 对照：译法都进了译文之后各归各位——Ghost 经 ignored 落位（merged）；super factory 与表不一致（conflict）
+  const r2 = resolveReturns([RET(4, [R("Ghost", "幽灵"), R("super factory", "千兆工厂")], "有幽灵，有千兆工厂。")], glossary, reg);
+  assert.deepEqual([r2.stale, r2.unmerged, r2.conflict, r2.merged], [
+    [],
+    [],
+    [{ nn: 4, en: "super factory", zh: "千兆工厂", why: "与表不一致", zhMain: "超级工厂" }],
+    [{ nn: 4, en: "Ghost", zh: "幽灵", where: "ignored" }],
+  ]);
+});
+
+test("TB3-6 chunk 号升序、文件内行序；null 入参不抛：returns 为 null / undefined / [] / 元素为 null / entries 为 null → 四表皆空；glossary 与 registry 同时为 null 时非 stale 的回传落 unmerged；空 en / zh 的条目跳过", () => {
+  assert.deepEqual(resolveReturns(null, [], null), EMPTY4());
+  assert.deepEqual(resolveReturns(undefined, [G("a", "甲")], withReg({})), EMPTY4());
+  assert.deepEqual(resolveReturns([], [G("a", "甲")], withReg({})), EMPTY4());
+  assert.deepEqual(resolveReturns([null, RET(1, null, "x"), { nn: 2 }, { entries: [] }], null, null), EMPTY4(), "元素为 null / entries 为 null 或缺省 / entries 为空 → 没有回传");
+  // 顺序：入参 [3, 1, 2] → 输出按 nn 升序；同一 chunk 内按行序
+  const r = resolveReturns([RET(3, [R("c", "丙")], "丙"), RET(1, [R("b", "乙"), R("a", "甲")], "甲乙"), RET(2, [R("d", "丁")], "丁")], null, null);
+  assert.deepEqual(r.unmerged.map((u) => [u.nn, u.en]), [[1, "b"], [1, "a"], [2, "d"], [3, "c"]]);
+  assert.deepEqual([r.stale, r.conflict, r.merged], [[], [], []]);
+  // glossary 与 registry 同时为 null：没有 stale 的回传没有终态 → unmerged
+  assert.deepEqual(resolveReturns([RET(1, [R("a", "甲")], "甲")], null, null), { ...EMPTY4(), unmerged: [{ nn: 1, en: "a", zh: "甲", why: "未归并" }] });
+  // 空白条目跳过（parseReturnLedger 不会产出；手搭夹具时防崩）
+  assert.deepEqual(resolveReturns([RET(1, [null, { en: "", zh: "甲" }, { en: "a", zh: "" }, R("a", "甲")], "甲")], null, null).unmerged, [{ nn: 1, en: "a", zh: "甲", why: "未归并" }]);
+  // 入参不被改动
+  const input = [RET(2, [R("b", "乙")], "乙"), RET(1, [R("a", "甲")], "甲")];
+  const copy = JSON.parse(JSON.stringify(input));
+  resolveReturns(input, null, null);
+  assert.deepEqual(input, copy);
+});
+
+test("TB3-7 resolveCoverage 的 returned：「ignored 非候选」不对回传过的英文出；元素按原样比对（调用方给小写）、不经 annoKey（回传 agents 不让 ignored agent 免报，反之亦然）；不改落位与未落位；judgeCoverage 加 returns 入参自己算集合（回传英文的小写），不传 / null / 空 行为不变，返回仍是五键", () => {
+  const cands = [CAND("Zuckerberg")];
+  const reg = withReg({ ignored: [{ term: "Ghost", reason: "x" }, { term: "agent", reason: "普通词" }] });
+  const base = { unresolved: [ZUCK_UNRESOLVED], warns: ["ignored 非候选：Ghost", "ignored 非候选：agent"], examined: 1, resolved: 0 };
+  assert.deepEqual(resolveCoverage(cands, [], reg), base, "不传 returned：两条都报（既有行为）");
+  assert.deepEqual(resolveCoverage(cands, [], reg, { returned: null }), base);
+  assert.deepEqual(resolveCoverage(cands, [], reg, { returned: [] }), base);
+  assert.deepEqual(resolveCoverage(cands, [], reg, { returned: ["ghost"] }), { ...base, warns: ["ignored 非候选：agent"] });
+  assert.deepEqual(resolveCoverage(cands, [], reg, { returned: new Set(["ghost"]) }), { ...base, warns: ["ignored 非候选：agent"] });
+  // 不经 annoKey：单复数不归一
+  assert.equal(annoKey("agents"), "agent", "夹具自证：annoKey 会把 agents 归成 agent");
+  assert.deepEqual(resolveCoverage(cands, [], reg, { returned: ["agents"] }), base, "回传 agents 不让 ignored agent 免报");
+  assert.deepEqual(resolveCoverage(cands, [], withReg({ ignored: [{ term: "agents", reason: "x" }] }), { returned: ["agent"] }).warns, ["ignored 非候选：agents"], "反向也不归一");
+  // 按原样比对：大小写不同不算（judgeCoverage 传进来的已是小写，与 contained 同口径）
+  assert.deepEqual(resolveCoverage(cands, [], reg, { returned: ["Ghost"] }), base);
+  // returned 只管 WARN，不让候选落位
+  assert.deepEqual(resolveCoverage(cands, [], withReg({ ignored: [{ term: "Zuckerberg", reason: "" }] }), { returned: ["zuckerberg"] }), {
+    unresolved: [{ ...CAND("Zuckerberg"), why: "ignored 理由为空" }],
+    warns: [],
+    examined: 1,
+    resolved: 0,
+  });
+  // judgeCoverage：returns 同 resolveReturns 的入参形态，只用 entries 的 en（小写、不经 annoKey）
+  const chunks = CHUNKS();
+  const j0 = judgeCoverage(chunks, [], reg);
+  assert.deepEqual([j0.warns, Object.keys(j0)], [["ignored 非候选：Ghost", "ignored 非候选：agent"], ["unresolved", "warns", "examined", "resolved", "minFreq"]]);
+  const j1 = judgeCoverage(chunks, [], reg, { returns: [{ nn: 1, entries: [R("Ghost", "幽灵"), { en: "AGENT", zh: "代理" }], text: "幽灵" }] });
+  assert.deepEqual(j1, { ...j0, warns: [] });
+  assert.deepEqual(Object.keys(j1), Object.keys(j0));
+  assert.deepEqual(judgeCoverage(chunks, [], reg, { returns: null }), j0);
+  assert.deepEqual(judgeCoverage(chunks, [], reg, { returns: [] }), j0);
+  assert.deepEqual(judgeCoverage(chunks, [], reg, { returns: [null, { nn: 1, entries: null }, { nn: 2 }] }), j0);
+  assert.deepEqual(judgeCoverage(chunks, [], reg, { returns: [{ nn: 1, entries: [R("Agents", "代理")] }] }).warns, ["ignored 非候选：Ghost", "ignored 非候选：agent"], "judgeCoverage 算的集合同样不经 annoKey：回传 Agents 不让 ignored agent 免报；这次没回传 Ghost 照报");
+});
+
+test("TB3-8 coverage 动词 CLI 也传 returns：termbase/ 下文件名合 ^return-chunk-(\\d{2,3})\\.md$ 的回传件读进来，其英文（小写比对）不再报「ignored 非候选」；命名不合规的文件不读；坏行不影响 coverage（不 exit 2）；读不出来 → exit 2；没有回传件时输出与从前逐字相同；--json 仍五键；只读；--help 提到回传件", () => {
+  const dir = mkWorkdir("tb38");
+  try {
+    writeRegistry(dir, "tb38", { ignored: [{ term: "Ghost", reason: "x" }] });
+    const head = "❌ 覆盖判定未过：频次 ≥3 的候选 1 个，落位 0 个，未落位 1 个";
+    const item = `- 候选「Zuckerberg」（频次 3，首现 chunk 01，medial）未落位${TAIL}`;
+    // 没有回传件：与从前相同（照报）
+    const before = cli([dir, "--verb", "coverage"]);
+    assert.equal(before.status, 1);
+    assert.equal(before.stdout, [head, item, "⚠ ignored 非候选：Ghost", ""].join("\n"));
+    assert.ok(!fs.existsSync(path.join(dir, "termbase")), "coverage 不建 termbase/");
+    // 写回传件：Ghost 回传过 → 不再报；判定本身不变（Zuckerberg 仍未落位 → exit 1）
+    fs.mkdirSync(path.join(dir, "termbase"));
+    const tb = (name) => path.join(dir, "termbase", name);
+    fs.writeFileSync(tb("return-chunk-02.md"), "Ghost :: 幽灵\n", "utf-8");
+    const snap = snapshot(dir);
+    const r = cli([dir, "--verb", "coverage"]);
+    assert.equal(r.status, 1);
+    assert.equal(r.stderr, "");
+    assert.equal(r.stdout, [head, item, ""].join("\n"));
+    assert.deepEqual(JSON.parse(cli([dir, "--verb", "coverage", "--json"]).stdout), { unresolved: [ZUCK_UNRESOLVED], warns: [], examined: 1, resolved: 0, minFreq: 3 });
+    assert.deepEqual(snapshot(dir), snap, "只读");
+    // 命名不合规的文件不读（不合规的回传件由 status 报 returnsStray）：英文照报
+    fs.rmSync(tb("return-chunk-02.md"));
+    const stray = ["return-chunk-2.md", "return-chunk-03.txt", "Return-chunk-03.md", "returnchunk-03.md", "return-chunk-03.md.bak"];
+    for (const name of stray) fs.writeFileSync(tb(name), "Ghost :: 幽灵\n", "utf-8");
+    assert.ok(cli([dir, "--verb", "coverage"]).stdout.includes("⚠ ignored 非候选：Ghost"), "不合规文件名里的英文不算回传");
+    for (const name of stray) fs.rmSync(tb(name));
+    // 三位数 chunk 号合规；英文小写比对；坏行只是坏行（verify-mech 的事），coverage 只看解析出的条目、不 exit 2
+    fs.writeFileSync(tb("return-chunk-007.md"), "# 回传\nghost :: 幽灵\n这行没有分隔符\n", "utf-8");
+    const r3 = cli([dir, "--verb", "coverage"]);
+    assert.equal(r3.status, 1, r3.stderr);
+    assert.equal(r3.stderr, "");
+    assert.equal(r3.stdout, [head, item, ""].join("\n"));
+    // 读不出来（路径是目录）→ exit 2，只走 stderr，不判定；--json 出 { exitCode, errors }
+    fs.rmSync(tb("return-chunk-007.md"));
+    fs.mkdirSync(tb("return-chunk-02.md"));
+    const bad = cli([dir, "--verb", "coverage"]);
+    assert.equal(bad.status, 2);
+    assert.equal(bad.stdout, "");
+    assert.ok(bad.stderr.startsWith(`❌ 回传件读取失败（${tb("return-chunk-02.md")}）：EISDIR`), bad.stderr);
+    assert.deepEqual(JSON.parse(cli([dir, "--verb", "coverage", "--json"]).stdout), { exitCode: 2, errors: [bad.stderr.replace(/^❌ /, "").trimEnd()] });
+    // --help 提到 coverage 读回传件
+    assert.ok(cli(["--help"]).stdout.includes("return-chunk-<NN>.md"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TB6-T1 / TB6-T2：projectionBody 与 findGlossaryFile（S19 / S20 的地基；前缀归 TB6） ----------
+
+test("TB6-T1 projectionBody：去掉 `# 源锚：…` 这一行——锚行变、正文不变 → 正文与 sha12 都相同，正文变 → 不同；没有锚行的文本原样返回（不是 handoff 格式也一样）；null / undefined → \"\"；行中的 `# 源锚：` 不是锚行；CRLF、缩进、末行无换行的锚行都去得掉", () => {
+  const entry = { en: "agent", zh: "智能体", aliases: ["代理"] };
+  const a = handoff.renderProjection([entry], { glossarySha: "aaaaaaaaaaaa", chunkSha: "bbbbbbbbbbbb", nn: 3 });
+  const b = handoff.renderProjection([entry], { glossarySha: "cccccccccccc", chunkSha: "bbbbbbbbbbbb", nn: 3 });
+  assert.equal(a.split("\n")[1], "# 源锚：glossary sha aaaaaaaaaaaa × chunk 03 原文 sha bbbbbbbbbbbb", "夹具自证：第二行是锚行");
+  assert.equal(projectionBody(a), "# 机器生成（handoff.mjs）——勿手改；重跑覆盖\nagent :: 智能体 | 代理\n");
+  assert.equal(projectionBody(a), projectionBody(b), "锚行变、正文不变 → 正文相同");
+  assert.equal(sha12(projectionBody(a)), sha12(projectionBody(b)));
+  const c = handoff.renderProjection([{ ...entry, zh: "代理", aliases: ["智能体"] }], { glossarySha: "aaaaaaaaaaaa", chunkSha: "bbbbbbbbbbbb", nn: 3 });
+  assert.notEqual(sha12(projectionBody(a)), sha12(projectionBody(c)), "正文变 → 不同");
+  const d = handoff.renderProjection([entry], { glossarySha: "aaaaaaaaaaaa", chunkSha: "eeeeeeeeeeee", nn: 3 });
+  assert.equal(sha12(projectionBody(a)), sha12(projectionBody(d)), "原文 sha 变了也只动锚行");
+  // 没有锚行 → 原样返回（含非 handoff 格式的任意文本）
+  for (const t of ["", "agent :: 智能体\n", "# 只有普通注释\n\n正文\n", "# 源锚 不是锚行：缺全角冒号\nx :: 甲\n", "x :: 甲 # 源锚：在行中不算\n"]) {
+    assert.equal(projectionBody(t), t, JSON.stringify(t));
+  }
+  assert.equal(projectionBody(null), "");
+  assert.equal(projectionBody(undefined), "");
+  // CRLF、缩进、末行无换行
+  assert.equal(projectionBody("# a\r\n# 源锚：x\r\nb :: 乙\r\n"), "# a\r\nb :: 乙\r\n");
+  assert.equal(projectionBody("# a\n  # 源锚：x\nb :: 乙\n"), "# a\nb :: 乙\n");
+  assert.equal(projectionBody("a :: 甲\n# 源锚：x"), "a :: 甲\n");
+  assert.equal(projectionBody("# 源锚：x\na :: 甲\n"), "a :: 甲\n");
+});
+
+test("TB6-T2 findGlossaryFile：目录序第一个以 glossary- 起头的名字（与 handoff.mjs:179 / final-gate.mjs:347 的现行写法同值，不排序、不挑扩展名），返回 path.join(root, 名字)（与 status 的 inv.originalFile 同口径）；没有 → null；root 为空 → null；只读", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tb6t2-"));
+  try {
+    assert.equal(findGlossaryFile(dir), null, "空目录");
+    fs.writeFileSync(path.join(dir, "original-t.md"), "# S\n", "utf-8");
+    fs.writeFileSync(path.join(dir, "keep-list-t.json"), "{}", "utf-8");
+    assert.equal(findGlossaryFile(dir), null, "只有 original 与 keep-list");
+    fs.writeFileSync(path.join(dir, "glossary-t.md"), "| English | Translation |\n|---|---|\n", "utf-8");
+    assert.equal(findGlossaryFile(dir), path.join(dir, "glossary-t.md"));
+    // 多个 glossary-*：取目录序第一个——与现行写法逐式同值（现行写法不排序，这里也不排序）
+    fs.writeFileSync(path.join(dir, "glossary-a.md"), "x", "utf-8");
+    fs.writeFileSync(path.join(dir, "glossary-z.md"), "x", "utf-8");
+    assert.equal(findGlossaryFile(dir), path.join(dir, fs.readdirSync(dir).find((f) => /^glossary-/.test(f))));
+    assert.match(path.basename(findGlossaryFile(dir)), /^glossary-/);
+    // 以 glossary- 起头才算：大小写不同、不在起头、没有连字符都不算；有连字符不挑扩展名
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "tb6t2b-"));
+    try {
+      for (const name of ["GLOSSARY-x.md", "my-glossary-x.md", "glossary.md", "glossary"]) fs.writeFileSync(path.join(dir2, name), "x", "utf-8");
+      assert.equal(findGlossaryFile(dir2), null);
+      fs.writeFileSync(path.join(dir2, "glossary-notes.txt"), "x", "utf-8");
+      assert.equal(findGlossaryFile(dir2), path.join(dir2, "glossary-notes.txt"));
+    } finally {
+      fs.rmSync(dir2, { recursive: true, force: true });
+    }
+    // 只读；root 为空 → null
+    const snap = snapshot(dir);
+    findGlossaryFile(dir);
+    assert.deepEqual(snapshot(dir), snap);
+    for (const root of [null, undefined, ""]) assert.equal(findGlossaryFile(root), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
