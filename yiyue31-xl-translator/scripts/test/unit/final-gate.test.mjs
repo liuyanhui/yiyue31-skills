@@ -14,6 +14,8 @@
 //   - 连续 FAIL ≥3 → PENDING-USER；半径分级（scoped 退出码 3 / global 退出码 4）
 //   - 术语候选覆盖（TA5，S8）：频次 ≥3 未落位 → global term-coverage；候选件删除 / 篡改不改判定；补登记
 //     （glossary 行 / keep 条目 / ignored 带理由）→ PASS；keep-list 解析失败不下判定
+//   - 终检重推导带义项（批 B TB4，S15）：真 runHandoff 落盘的投影（含义项行）跑终检无"投影文件与重推导不一致"WARN；
+//     换成不含义项行的旧格式 → 有该 WARN、只报该 chunk、判定仍 PASS（纯函数那一半在 handoff.test.mjs TB4-1…6）
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -31,6 +33,7 @@ import { runMerge } from "../../merge.mjs";
 import { runDerive } from "../../derive-bilingual.mjs";
 import { generate } from "../../probe.mjs";
 import { sectionSlices, appendEvents } from "../../status.mjs";
+import { runHandoff } from "../../handoff.mjs";
 import {
   runGate,
   parseLedger,
@@ -439,6 +442,39 @@ test("R8-c 零信任：删/改落盘投影文件不影响判定（重推导为�
     assert.equal(r.exitCode, 0, JSON.stringify(r.fails, null, 2));
     assert.ok(r.warns.some((w) => w.includes("投影文件与重推导不一致")), "漂移 WARN");
     assert.ok(!fs.existsSync(path.join(dir, "handoff", "projection-chunk-02.md")), "未生成投影文件不构成 FAIL");
+  } finally {
+    fs.rmSync(truthFile, { force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- 批 B TB4：终检重推导带义项（S15；TC-B-02） ----------
+// 夹具术语表的 system 带义项「语境」，只出现在 chunk 01 原文——chunk 02 / 03 的投影没有条目，带不带义项行都一样。
+// 两半合起来钉住两边都传了 contexts：落盘件（runHandoff）与重推导（终检）任一边忘了传，前一半的"无 WARN"就不成立；
+// 后一半证明 WARN 比较仍然活着，前一半的"无 WARN"不是因为比较失效。
+
+test("TB4-7 终检重推导带义项：真 runHandoff 落盘的投影（含义项行）→ 无「投影文件与重推导不一致」WARN、整检 PASS；换成不含义项行的旧格式 → 有该 WARN（只报 chunk 01），判定仍 PASS", () => {
+  const { dir, truthFile } = greenDir();
+  try {
+    const hr = runHandoff(dir);
+    assert.equal(hr.exitCode, 0, JSON.stringify(hr.errors));
+    const projPath = path.join(dir, "handoff", "projection-chunk-01.md");
+    const onDisk = fs.readFileSync(projPath, "utf-8");
+    let r = runGate(dir, { probeTruth: truthFile });
+    assert.equal(r.exitCode, 0, JSON.stringify(r.fails, null, 2));
+    assert.equal(r.passed, true);
+    assert.ok(!r.warns.some((w) => w.includes("投影文件与重推导不一致")), `落盘件与重推导同参（都含义项行）→ 不得报不一致：${JSON.stringify(r.warns)}`);
+    // 换成旧格式：去掉义项行（升级前生成的落盘件就是这个形态）→ 终检对 chunk 01 报不一致 WARN
+    const oldFormat = onDisk.split("\n").filter((l) => !l.startsWith("# 语境：")).join("\n");
+    fs.writeFileSync(projPath, oldFormat, "utf-8");
+    r = runGate(dir, { probeTruth: truthFile });
+    const drift = r.warns.filter((w) => w.includes("投影文件与重推导不一致"));
+    assert.equal(drift.length, 1, `只报 chunk 01（02 / 03 无条目，格式相同）：${JSON.stringify(r.warns)}`);
+    assert.ok(drift[0].includes("chunk 01"), `WARN 点名 chunk 01：${drift[0]}`);
+    assert.equal(r.exitCode, 0, "不一致只是 WARN，判以重推导为准——不作废判定");
+    assert.equal(r.passed, true);
+    // 事后自证（红用例先行的红落在上面"应有 WARN"那句，不在这）：落盘件含义项行，去掉后才是旧格式
+    assert.notEqual(oldFormat, onDisk, "夹具自证：runHandoff 落盘的投影含义项行");
   } finally {
     fs.rmSync(truthFile, { force: true });
     fs.rmSync(dir, { recursive: true, force: true });

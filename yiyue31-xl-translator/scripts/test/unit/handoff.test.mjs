@@ -11,6 +11,8 @@
 //     超预算自末节弃内容（标题保留）+ 尾行截断披露（未截断同款）+ 源卡 sha 锚 + 恒 ≤ budget + 幂等
 //   - runHandoff：产物落盘 + 幂等字节相同（M5 纪律）+ 缺 glossary 退出 2 + --nn 不在 manifest 退出 1
 //     + 第三机器件 style-card-proj.md（SP1 有卡 / SP2 缺卡 WARN 不阻断）
+//   - 投影带义项（批 B TB4，S15）：条目行后紧跟 `# 语境：` 行（位置钉死，不是末尾汇总）/ 不传 contexts 与旧格式逐字节相同 /
+//     clip 折叠空白先于截断、120 字符为界 / parseProjection 忽略义项行 / 真 runHandoff 落盘钉住 contexts 真的传了
 //   - CLI 冒烟（--help / 真实执行 --json）
 //
 // 运行：node --test scripts/test/unit/handoff.test.mjs
@@ -341,4 +343,140 @@ test("SP3（E4, S3b）：BOM 开头卡首节不丢——前导 U+FEFF 剥后再 
   const mid = renderStyleProjection(midBom, { cardSha: "x" });
   assert.ok(mid.includes("规则﻿行"), "行内 BOM 原样保留（只剥前导）");
   assert.ok(!mid.startsWith("﻿"), "输出自身不带前导 BOM");
+});
+
+// ---------- 批 B TB4：投影带义项（S15；TC-B-02） ----------
+// 判据（HANDOFF §5 TB4）：条目下一行恰是 `# 语境：`（位置钉死）；不传 contexts 时与旧版逐字节相同；折叠空白先于截断、
+// 超 120 截断加 `…`；真 runHandoff 落盘钉住 contexts 真的传了（既有断言全是 includes()，钉不住"忘了传"）；parseProjection 忽略义项行。
+// 终检那一半（真 runHandoff 的投影跑终检无 WARN、旧格式有）在 final-gate.test.mjs 的 TB4-7。
+
+// 旧格式（无义项行）的手写字面量——"不传 contexts 逐字节相同"的对照物。不拿改后的函数现算：那样对照物会跟着实现一起错。
+const TB4_LEGACY =
+  "# 机器生成（handoff.mjs）——勿手改；重跑覆盖\n" +
+  "# 源锚：glossary sha aaaaaaaaaaaa × chunk 03 原文 sha bbbbbbbbbbbb\n" +
+  "agent :: 智能体\n" +
+  "steering :: 掌舵 | 引导\n"; // [...head, ...lines, ""].join("\n")：末尾恰一个换行
+const TB4_ENTRIES = [
+  { en: "agent", zh: "智能体", aliases: [] },
+  { en: "steering", zh: "掌舵", aliases: ["引导"] },
+];
+const TB4_BASE = { glossarySha: "a".repeat(12), chunkSha: "b".repeat(12), nn: 3 };
+// 单条目投影：行 0–1 头两行、行 2 agent 的条目行、行 3 它的义项行——按位置取（钉住义项行紧跟条目行）
+const TB4_ONE = [{ en: "agent", zh: "智能体", aliases: [] }];
+const ctxLine = (s) => renderProjection(TB4_ONE, { ...TB4_BASE, nn: 1, contexts: new Map([["agent", s]]) }).split("\n")[3];
+
+test("TB4-1 renderProjection：有义项的条目下一行恰是 `# 语境：…`（位置钉死——紧跟条目行，不是文件末尾汇总）；没义项的条目后没有；义项表里多出的键不出行", () => {
+  const entries = [...TB4_ENTRIES, { en: "pipeline", zh: "管线", aliases: [] }];
+  const contexts = new Map([
+    ["agent", "部署到云端的自治单元"],
+    ["pipeline", "CI 流水线"],
+    ["vaporware", "不在投影里的条目——不得出行"],
+  ]);
+  const text = renderProjection(entries, { ...TB4_BASE, contexts });
+  const lines = text.split("\n");
+  assert.deepEqual(
+    lines,
+    [
+      "# 机器生成（handoff.mjs）——勿手改；重跑覆盖",
+      "# 源锚：glossary sha aaaaaaaaaaaa × chunk 03 原文 sha bbbbbbbbbbbb",
+      "agent :: 智能体",
+      "# 语境：部署到云端的自治单元",
+      "steering :: 掌舵 | 引导",
+      "pipeline :: 管线",
+      "# 语境：CI 流水线",
+      "",
+    ],
+    "义项行紧跟各自的条目行；steering 没义项 → 下一行直接是 pipeline 的条目行；文件以空行结尾"
+  );
+  assert.equal(lines.filter((l) => l.startsWith("# 语境：")).length, 2, "只有两条义项行（没有末尾汇总）");
+  assert.equal(lines.indexOf("# 语境：部署到云端的自治单元"), lines.indexOf("agent :: 智能体") + 1, "agent 的义项紧跟 agent");
+  assert.equal(lines.indexOf("# 语境：CI 流水线"), lines.indexOf("pipeline :: 管线") + 1, "pipeline 的义项紧跟 pipeline");
+  assert.ok(!text.includes("vaporware"), "义项表里不在 entries 的键不出任何行");
+});
+
+test("TB4-2 renderProjection：不传 contexts / null / undefined / 空表 / 取不到 → 与旧格式逐字节相同（对照物是手写字面量）", () => {
+  assert.equal(renderProjection(TB4_ENTRIES, TB4_BASE), TB4_LEGACY, "不传 contexts");
+  assert.equal(renderProjection(TB4_ENTRIES, { ...TB4_BASE, contexts: null }), TB4_LEGACY, "contexts: null");
+  assert.equal(renderProjection(TB4_ENTRIES, { ...TB4_BASE, contexts: undefined }), TB4_LEGACY, "contexts: undefined");
+  assert.equal(renderProjection(TB4_ENTRIES, { ...TB4_BASE, contexts: new Map() }), TB4_LEGACY, "空表");
+  assert.equal(
+    renderProjection(TB4_ENTRIES, { ...TB4_BASE, contexts: new Map([["vaporware", "别的条目"]]) }),
+    TB4_LEGACY,
+    "表里没有这些条目（取不到）"
+  );
+  // 反例：同一 entries 一传义项就多出义项行——上面的"相同"不是因为函数无视 contexts
+  assert.notEqual(renderProjection(TB4_ENTRIES, { ...TB4_BASE, contexts: new Map([["agent", "c"]]) }), TB4_LEGACY);
+  // 空条目：带不带 contexts 都是同一个文件（只有头两行 + 空行）
+  assert.equal(renderProjection([], { ...TB4_BASE, contexts: new Map([["agent", "c"]]) }), renderProjection([], TB4_BASE));
+});
+
+test("TB4-3 clip：先折叠空白并去首尾（空格 / 制表 / 换行 / NBSP 都折成一个空格），再截断——折叠与去首尾都先于截断", () => {
+  assert.equal(ctxLine("  部署\t到  云端\r\n\n（预发）  "), "# 语境：部署 到 云端 （预发）", "折叠 + 去首尾，输出单行");
+  // 折叠先于截断：原串 131 字符（60 + 10 个空格 + 61），折叠后 122 → 仍超 120，截到 119 + …；
+  // 若先截断后折叠，截断点落在 10 个空格之后，乙只剩 49 个
+  assert.equal(ctxLine("甲".repeat(60) + " ".repeat(10) + "乙".repeat(61)), "# 语境：" + "甲".repeat(60) + " " + "乙".repeat(58) + "…");
+  // 去首尾先于截断：首尾空白不计入 120——120 个实字符加首尾空白不截、不加 …
+  assert.equal(ctxLine("    " + "丙".repeat(120) + "\t"), "# 语境：" + "丙".repeat(120));
+});
+
+test("TB4-4 clip：120 个字符为界（按字符串长度计，不按字节）——恰 120 原样；121 → 前 119 加 `…`（总长 120）；更长也只到 120", () => {
+  assert.equal(ctxLine("甲".repeat(120)), "# 语境：" + "甲".repeat(120), "恰 120：不加 …");
+  assert.equal(ctxLine("甲".repeat(121)), "# 语境：" + "甲".repeat(119) + "…", "121：前 119 + …");
+  const long = ctxLine("甲".repeat(119) + "乙" + "丙".repeat(50));
+  assert.equal(long, "# 语境：" + "甲".repeat(119) + "…", "第 120 个字符起全部截掉，只留一个 …");
+  assert.equal(long.length, "# 语境：".length + 120);
+  // 按字符串长度而不是字节：121 个汉字（363 字节）也只截 2 个字符——按字节会只剩 39 个
+  assert.equal(ctxLine("漢".repeat(121)), "# 语境：" + "漢".repeat(119) + "…");
+});
+
+test("TB4-5 parseProjection 忽略义项行（R8-c 的输入不变）：带义项的投影与不带的解析结果相同、等于 entries；义项行里带 `::` / `|` 也不成条目", () => {
+  const withCtx = renderProjection(
+    TB4_ENTRIES,
+    { ...TB4_BASE, contexts: new Map([["agent", "c"], ["steering", "fake :: 假名 | 别甲"]]) }
+  );
+  assert.ok(withCtx.includes("\n# 语境：fake :: 假名 | 别甲\n"), "夹具自证：义项行带着条目行的形态");
+  const parsed = parseProjection(withCtx);
+  assert.deepEqual(parsed, parseProjection(renderProjection(TB4_ENTRIES, TB4_BASE)), "带不带义项行，解析结果相同");
+  assert.deepEqual(parsed, TB4_ENTRIES, "只还原出条目——义项行里伪造的 `::` / `|` 不成条目、不混进别名");
+});
+
+test("TB4-6 runHandoff 真落盘：有义项的条目下一行恰是 `# 语境：c`、没义项的条目后没有——整文件逐行 deepEqual（钉住 runHandoff 真的传了 contexts）", () => {
+  // 正例：义项在第一条上——agent 后紧跟义项行，pipeline（第三格空）后面没有
+  const a = miniDir();
+  try {
+    const g = "| English Term | Translation | Context |\n|---|---|---|\n| agent | 智能体 | c |\n| pipeline | 管线 | |\n";
+    fs.writeFileSync(path.join(a.dir, "glossary-ho.md"), g, "utf-8");
+    assert.equal(runHandoff(a.dir).exitCode, 0);
+    const chunk01 = fs.readFileSync(path.join(a.dir, "chunks", "chunk-01-doc.md"), "utf-8");
+    const p1 = fs.readFileSync(path.join(a.dir, "handoff", "projection-chunk-01.md"), "utf-8");
+    assert.deepEqual(
+      p1.split("\n"),
+      [
+        "# 机器生成（handoff.mjs）——勿手改；重跑覆盖",
+        `# 源锚：glossary sha ${sha12(g)} × chunk 01 原文 sha ${sha12(chunk01)}`,
+        "agent :: 智能体",
+        "# 语境：c",
+        "pipeline :: 管线",
+        "",
+      ],
+      "agent 的义项行紧跟 agent；pipeline 无义项 → 后面直接是文件尾"
+    );
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+  }
+  // 反例成对：义项换到第二条上——义项行跟着 pipeline 走，agent 后没有（位置随条目，不是固定挂在第一条或末尾）
+  const b = miniDir();
+  try {
+    const g = "| English Term | Translation | Context |\n|---|---|---|\n| agent | 智能体 | |\n| pipeline | 管线 | c |\n";
+    fs.writeFileSync(path.join(b.dir, "glossary-ho.md"), g, "utf-8");
+    assert.equal(runHandoff(b.dir).exitCode, 0);
+    const p2 = fs.readFileSync(path.join(b.dir, "handoff", "projection-chunk-02.md"), "utf-8");
+    assert.deepEqual(
+      p2.split("\n").slice(2),
+      ["agent :: 智能体", "pipeline :: 管线", "# 语境：c", ""],
+      "chunk 02（复数 Agents / pipelines 命中两条）：义项行紧跟 pipeline，agent 后没有"
+    );
+  } finally {
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
 });

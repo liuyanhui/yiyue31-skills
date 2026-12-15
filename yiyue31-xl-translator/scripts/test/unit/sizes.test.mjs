@@ -5,8 +5,9 @@
 //   2. references/*.md 单件 ≤ 6,000B（懒加载预算；含本批新增 unify/fix-loop/env-playbook/verbs/analysis）
 //   3. fixer 包 / 审校单元包 ≤ 40,000B（夹具实测口径）：
 //      - fixer 包：max 尺寸 chunk（译文 ~16.7KB）+ 四维报告全文 → status.mjs --verb fix 实测物化字节
-//      - 审校单元包：staging 被审单元 + chunk 原文 + 附件预算 3,800B
-//        （风格卡投影 ≤2,000[S3 已落地——档 3b 用 renderStyleProjection 实测] + handoff 投影 ~1,400 + brief ~400）
+//      - 审校单元包：staging 被审单元 + chunk 原文 + 附件预算 6,700B
+//        （风格卡投影 ≤2,000[S3 已落地——档 3b 用 renderStyleProjection 实测] + handoff 投影 4,300 + brief ~400）
+//        handoff 投影 4,300B：5 个已交付运行的投影带义项后的峰值 4,216B 上浮到整百（S16）——实测峰值，不是上界
 //
 // 运行：node --test scripts/test/unit/sizes.test.mjs（run.sh glob unit/*.test.mjs 自动纳入）
 
@@ -159,8 +160,9 @@ test("档 3b：审校单元包 ≤ 40,000B（staging 单元 + chunk 原文 + 附
       assert.ok(proj.includes(h), `投影保留全部标题行：${h}`);
     }
     assert.ok(proj.includes(sha12Of(cardPath)), "投影含源卡 sha 锚");
-    const ATTACH_BUDGET = projBytes + 1400 + 400; // 风格卡投影实测 + handoff 投影 ~1,400 + brief ~400
-    assert.ok(ATTACH_BUDGET <= 3800, `附件预算 ${ATTACH_BUDGET}B 超 3,800B（= 投影实测 +1,400+400 的上界）`);
+    const ATTACH_BUDGET = projBytes + 4300 + 400; // 风格卡投影实测 + handoff 投影 4,300 + brief ~400
+    // handoff 投影 4,300B（S16 / TB9）：5 个已交付运行的投影带义项后的峰值 4,216B 上浮到整百——是实测峰值，不是上界
+    assert.ok(ATTACH_BUDGET <= 6700, `附件预算 ${ATTACH_BUDGET}B 超 6,700B（= 风格卡投影实测 +4,300+400 的上界；4,300 是实测峰值不是上界）`);
     const total = unit + orig + ATTACH_BUDGET;
     console.log(`  审校单元包实测口径 ${total}B（staging ${unit}B + 原文 ${orig}B + 附件预算 ${ATTACH_BUDGET}B——风格卡投影实测 ${projBytes}B）`);
     assert.ok(total <= 40 * KB, `审校单元包 ${total}B 超 40,000B（超限出口=首审切半送审，delta 仍节级）`);

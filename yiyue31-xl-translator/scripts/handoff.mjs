@@ -4,7 +4,8 @@
 //   机器件（本脚本，幂等可重生成）：
 //     handoff/projection-chunk-<NN>.md — 既定译法投影（R8-b）：glossary 条目 × 该 chunk 原文
 //       扫描（大小写/单复数归一）取出现的条目子集；verify-mech R8-c 术语兑现硬判消费。
-//       格式冻结：每行 `English :: 中文 [| 别名]`，`#` 注释行与空行忽略（与精选表同解析法）。
+//       格式冻结：每行 `English :: 中文 [| 别名]`，`#` 注释行与空行忽略（与精选表同解析法）；
+//       条目有义项（glossary 第三列，S15）时紧跟一行 `# 语境：<义项 ≤120 字符>`——属注释，R8-c 不读。
 //     handoff/context-chunk-<NN>.md — 串行增强段：N-1 邻 chunk **最新机械校验 passed** 译文
 //       末段 300-500 字 + sha 锚（源译文变更即重生成——与 status.mjs handoffStale 同语义）。
 //     handoff/style-card-proj.md — 风格卡投影（S3 §3 注）：工作目录 style-card.md 的确定性蒸馏
@@ -29,7 +30,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { scanWorkdir } from "./status.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
-import { parseGlossary, enVariants } from "./termbase.mjs";
+import { parseGlossary, parseGlossaryContexts, enVariants, findGlossaryFile } from "./termbase.mjs";
 
 const sha12 = (s) => crypto.createHash("sha1").update(s, "utf-8").digest("hex").slice(0, 12);
 const nn2 = (n) => String(n).padStart(2, "0");
@@ -68,14 +69,28 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function renderProjection(entries, { glossarySha, chunkSha, nn }) {
+// 义项裁剪（S15）：折叠空白并去首尾；超 120 个字符截到 119 加 `…`（按字符串长度计，与既有截断同口径）。
+// 为什么折叠与去首尾都先于截断：截断点要按译者在投影里实际看到的那个串算——先截后折，行会短一截或把空白算进 120。
+function clip(s) {
+  const t = String(s ?? "").replace(/\s+/g, " ").trim();
+  return t.length > 120 ? t.slice(0, 119) + "…" : t;
+}
+
+export function renderProjection(entries, { glossarySha, chunkSha, nn, contexts = null }) {
   const head = [
     "# 机器生成（handoff.mjs）——勿手改；重跑覆盖",
     `# 源锚：glossary sha ${glossarySha} × chunk ${nn2(nn)} 原文 sha ${chunkSha}`,
   ];
   // 冻结格式 `English :: 中文 [| 别名]`（verify-mech parseProjection 按 `::` 切前缀、`|` 拆别名）；
   // 别名若用 `::` 连接会被解析方并入 zh 串（2026-09-04 M3 实证：首条多别条目 steering 触发）
-  const lines = entries.map((e) => [e.en, [e.zh, ...e.aliases].join(" | ")].join(" :: "));
+  // 义项行（S15）：条目有义项时紧跟 `# 语境：…` 一行——把词义带到译者手里；parseProjection 当注释忽略，R8-c 输入不变。
+  // contexts 为 null 或取不到时不出这一行，输出与不带义项时逐字节相同（既有调用不传 contexts 就不受影响）。
+  const lines = entries.flatMap((e) => {
+    const line = [e.en, [e.zh, ...e.aliases].join(" | ")].join(" :: ");
+    const raw = contexts?.get?.(e.en);
+    const ctx = raw ? clip(raw) : "";
+    return ctx ? [line, `# 语境：${ctx}`] : [line];
+  });
   return [...head, ...lines, ""].join("\n");
 }
 
@@ -176,10 +191,14 @@ export function runHandoff(dir, opts = {}) {
   if (inv.errors.length) return { exitCode: 2, errors: inv.errors, warns: [] };
   if (!inv.chunks.length) return { exitCode: 2, errors: ["manifest.md 无 chunk 登记"], warns: [] };
 
-  const glossaryFile = fs.readdirSync(dir).find((f) => /^glossary-/.test(f)) ?? null;
-  if (!glossaryFile) return { exitCode: 2, errors: ["缺 glossary-<title>.md（Step 2 未跑）——投影无源"], warns: [] };
-  const glossary = parseGlossary(fs.readFileSync(path.join(dir, glossaryFile), "utf-8"));
-  const glossarySha = sha12(fs.readFileSync(path.join(dir, glossaryFile), "utf-8"));
+  // 选表与终检重推导同一条规则（findGlossaryFile）：两处各选各的表，落盘件与重推导就会对不上
+  const glossaryPath = findGlossaryFile(dir);
+  if (!glossaryPath) return { exitCode: 2, errors: ["缺 glossary-<title>.md（Step 2 未跑）——投影无源"], warns: [] };
+  // 只读一次：条目、义项、sha 锚同出一份文本
+  const glossaryText = fs.readFileSync(glossaryPath, "utf-8");
+  const glossary = parseGlossary(glossaryText);
+  const contexts = parseGlossaryContexts(glossaryText); // 义项（S15）——逐 chunk 传给 renderProjection；终检重推导同参
+  const glossarySha = sha12(glossaryText);
 
   const targets = opts.nn ? inv.chunks.filter((c) => c.nn === opts.nn) : inv.chunks;
   if (!targets.length) return { exitCode: 1, errors: [`chunk ${opts.nn} 不在 manifest 登记`], warns: [] };
@@ -204,7 +223,7 @@ export function runHandoff(dir, opts = {}) {
 
   for (const c of targets) {
     const chunkText = fs.readFileSync(path.join(dir, "chunks", c.name), "utf-8");
-    const proj = renderProjection(projectionFor(glossary, chunkText), { glossarySha, chunkSha: sha12(chunkText), nn: c.nn });
+    const proj = renderProjection(projectionFor(glossary, chunkText), { glossarySha, chunkSha: sha12(chunkText), nn: c.nn, contexts });
     const projPath = path.join(dir, "handoff", `projection-chunk-${nn2(c.nn)}.md`);
     fs.writeFileSync(projPath, proj, "utf-8");
     generated.push(projPath);
@@ -247,7 +266,7 @@ const __help = `handoff.mjs — 交接包机器件生成器（投影 + 串行增
   node handoff.mjs <workdir> [--nn N] [--json]
 
 产物（handoff/ 下，幂等重生成；判断件 chunk-<NN>.md 由主 agent 组装，本脚本不碰）:
-  projection-chunk-<NN>.md   既定译法投影（R8-b；verify-mech --projection 消费，R8-c）
+  projection-chunk-<NN>.md   既定译法投影（R8-b；条目有义项时紧跟一行 # 语境：…；verify-mech --projection 消费，R8-c 只读条目行）
   context-chunk-<NN>.md      串行增强段（邻 chunk 已审末段 + sha 锚）
   style-card-proj.md         风格卡投影（S3 §3 注：style-card.md 蒸馏 ≤2KB，卡全文仅进主上下文；缺卡 WARN 不阻断）
 

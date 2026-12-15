@@ -6,8 +6,8 @@
 // 检查面（DESIGN §2 Step 10；HANDOFF M1c）：
 //   1. 分母复核（global）：chunks/ 按 NN 数值序拼接 sha === original 文件 sha；manifest 钉死
 //   2. 机械校验全项重跑（scoped/chunk）：verify() 同源重跑每 chunk（keep-list + brief clamp +
-//      R8-c 投影同参——投影从 glossary × chunk 原文**重推导**（handoff.mjs 纯函数），不信任
-//      落盘 projection-chunk 文件：防"删投影灭判"；落盘件与重推导不一致仅 WARN，以重推导为准）
+//      R8-c 投影同参——投影从 glossary × chunk 原文**重推导**（handoff.mjs 纯函数，含义项行、与 handoff.mjs 同参），
+//      不信任落盘 projection-chunk 文件：防"删投影灭判"；落盘件与重推导不一致仅 WARN，以重推导为准）
 //  2.5 术语候选覆盖（global）：chunks/ 原文重推术语候选，频次 ≥3 的逐个判落位（glossary 行 / keep-list
 //      三列表 / 带理由的 ignored / scoped / 语境内的词级包含）——termbase.mjs judgeCoverage，与 Step 2
 //      覆盖关卡同一条判定；零信任：候选与落位都从原文 × 登记表重推导，不拿 termbase/candidates 下结论
@@ -57,7 +57,7 @@ import { fenceAwareHeadings } from "./segment/segment.mjs";
 import { verify, loadBrief, fenceAwareAnnotationMatches, duplicateAnnotations } from "./verify-mech.mjs";
 import { assemble } from "./merge.mjs";
 import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
-import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry } from "./termbase.mjs";
+import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry, parseGlossaryContexts, findGlossaryFile } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 const DIMS = ["accuracy", "translationese", "ai-tone", "readability"];
@@ -344,10 +344,13 @@ export function runGate(dir, opts = {}) {
   // ---- 2. 机械校验全项重跑（不信 verify-results.json；scoped/chunk；R8-c 投影同参——重推导） ----
   // R8-c 零信任口径：投影从 glossary × chunk 原文重推导（handoff.mjs 纯函数），不信任落盘
   // projection-chunk 文件（防"删投影灭判"）；落盘件与重推导不一致仅 WARN，判以重推导为准。
-  const glossaryFile = fs.readdirSync(dir).find((f) => /^glossary-/.test(f)) ?? null;
-  const glossaryText = glossaryFile != null ? safeRead(path.join(dir, glossaryFile)) : null;
+  // 选表与 handoff.mjs 同一条规则、重推导同参（含 contexts 义项，S15）——重推导不含义项行，
+  // 落盘件在每个含义项条目的 chunk 上都"不一致"，全是假 WARN。
+  const glossaryPath = findGlossaryFile(dir);
+  const glossaryText = glossaryPath != null ? safeRead(glossaryPath) : null;
   if (glossaryText == null) push("global", "completeness", "缺 glossary-<title>.md——Step 2 产物破口（R8-c 投影无源）");
   const glossaryEntries = glossaryText != null ? parseGlossary(glossaryText) : [];
+  const contexts = glossaryText != null ? parseGlossaryContexts(glossaryText) : null; // 与 parseGlossary / sha 锚同出一次读盘
   const glossarySha = glossaryText != null ? sha12(glossaryText) : "-";
   for (const c of inv.chunks) {
     const orig = safeRead(path.join(dir, "chunks", c.name));
@@ -357,7 +360,7 @@ export function runGate(dir, opts = {}) {
       continue;
     }
     if (orig == null) continue; // 分母缺已在 global 记
-    const projectionText = renderProjection(projectionFor(glossaryEntries, orig), { glossarySha, chunkSha: sha12(orig), nn: c.nn });
+    const projectionText = renderProjection(projectionFor(glossaryEntries, orig), { glossarySha, chunkSha: sha12(orig), nn: c.nn, contexts });
     const onDiskProj = safeRead(path.join(dir, "handoff", `projection-chunk-${nn2(c.nn)}.md`));
     if (onDiskProj != null && onDiskProj !== projectionText) {
       warns.push(`投影文件与重推导不一致（chunk ${nn2(c.nn)}）——判以重推导为准，建议重跑 handoff.mjs`);
