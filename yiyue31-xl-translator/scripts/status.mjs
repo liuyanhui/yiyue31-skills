@@ -3,7 +3,8 @@
 // 一条状态命令 = resume oracle：冷启动入口 / 断点续跑 / 探针队列注入 / 用户动词响应。
 // 核心纪律：
 // 1. 状态纯推导自文件系统（chunks/manifest/translated/reviews/verify-results/events.jsonl
-//    + 裁定台账内容与精选表，S9 括注重复），
+//    + 裁定台账内容与精选表，S9 括注重复
+//    + 回传件 / 术语表 / 登记表 / 落盘投影，S20 回传聚合与投影变更提示），
 //    推导结果**整体重写**进唯一续跑文档 status.md（固定名）——它是物化视图非事实源：
 //    删掉可重建、伪造被下次推导覆盖（零信任不变）。
 // 2. 双段契约输出（R13）：人话一段（用户视角）+ 动作指令一段（主 agent 视角
@@ -36,7 +37,10 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { buildIndex, parseSections } from "./segment/segment.mjs";
-import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, duplicateAnnotations } from "./termbase.mjs";
+import {
+  parseLedger, parseSpecialPhrases, findDuplicateKeeps, duplicateAnnotations,
+  parseReturnLedger, resolveReturns, findGlossaryFile, loadRegistry, parseGlossary, projectionBody,
+} from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // ---------- 常量 ----------
@@ -365,6 +369,10 @@ export function parseStatusSchema(text) {
 
 // ---------- 工作目录扫描 ----------
 
+// handoff 投影源锚行里的 glossary sha（handoff.mjs renderProjection 写进锚行、verify-mech.mjs:687 读——同一条正则）；
+// 取不到（不是 handoff 格式）就不比。
+const PROJECTION_HEAD_RE = /^[ \t]*# 源锚：glossary sha ([0-9a-f]{12}) /m;
+
 export function scanWorkdir(dir) {
   const inv = { dir, errors: [] };
   const original = fs.existsSync(dir) ? fs.readdirSync(dir).find((f) => /^original-.*\.md$/.test(f)) : null;
@@ -470,6 +478,53 @@ export function scanWorkdir(dir) {
     console.error(healed.warn);
     if (healed.pendingType) inv.pending = healed.pendingType;
   }
+
+  // S20（TC-B-04）回传聚合与投影变更提示的推导输入——全部只读，缺件按空 / null（既有夹具与已交付运行没有这些件 → 零新增 ⚠）。
+  // 回传件：termbase/ 下文件名合规（S17 正则，且 NN 是两位补零的规范形——verify-mech / 终检按规范形读，这里读到了就会与它们
+  // 判得不一致）且 chunk 在 manifest、已有译文的进 inv.returns；其余进 inv.returnsStray——为什么不合规的要出声：回传件是译者
+  // 自定译法的唯一记录，命名错了被静默跳过 = 自定译法无声丢失。候选件 candidates-*（S7）是 termbase/ 的另一合法住户，不算回传件。
+  inv.returns = {}; // chunk 号 → { entries, bad }（parseReturnLedger 的结果）
+  inv.returnsStray = []; // [{ file, why }]，why ∈ name | manifest | untranslated，按文件名排序（输出确定）
+  const returnFiles = []; // [{ file, sha }]：合规的与不合规的都算——fingerprint 的回传摘要（D16）
+  const tbdir = path.join(dir, "termbase");
+  if (fs.existsSync(tbdir)) {
+    const manifestNns = new Set(inv.chunks.map((c) => c.nn));
+    const names = fs.readdirSync(tbdir).filter((f) => !f.startsWith("candidates-")).sort();
+    for (const f of names) {
+      const m = f.match(/^return-chunk-(\d{2,3})\.md$/);
+      const nn = m ? Number(m[1]) : NaN;
+      const text = safeRead(path.join(tbdir, f));
+      returnFiles.push({ file: f, sha: text == null ? null : sha12(text) });
+      if (!m || nn2(nn) !== m[1]) inv.returnsStray.push({ file: f, why: "name" });
+      else if (!manifestNns.has(nn)) inv.returnsStray.push({ file: f, why: "manifest" });
+      else if (!inv.translated[nn]) inv.returnsStray.push({ file: f, why: "untranslated" });
+      else inv.returns[nn] = parseReturnLedger(text ?? "");
+    }
+  }
+  inv.returnsDigest = returnFiles.length ? sha12(returnFiles.map((x) => `${x.file}:${x.sha ?? "-"}`).join("|")) : "-";
+  // 术语表：findGlossaryFile（与 handoff / 终检 / verify-mech 同一条选表规则）；sha = sha12(文件文本)，与 handoff.mjs 写进锚行、
+  // verify-mech 比对的那一个同算法同值；没有 → null（没有表就没有终态：回传落 unmerged——S18；投影头没得比）。
+  const glossaryFile = findGlossaryFile(dir);
+  const glossaryText = glossaryFile ? safeRead(glossaryFile) : null;
+  inv.glossary = glossaryText == null ? null : { file: glossaryFile, sha: sha12(glossaryText), entries: parseGlossary(glossaryText) };
+  // 登记表（D18 同规则：目录序第一个 keep-list-*.json）：读失败按 null、不抛——status 是续跑入口，坏 keep-list 不该让 status.md
+  // 再生不出来（Step 5 / 终检会报它）。
+  const keepName = fs.readdirSync(dir).find((f) => /^keep-list-.*\.json$/.test(f));
+  inv.registryFile = keepName === undefined ? null : path.join(dir, keepName);
+  inv.registry = null;
+  if (inv.registryFile) {
+    try {
+      inv.registry = loadRegistry(inv.registryFile);
+    } catch {
+      inv.registry = null;
+    }
+  }
+  // 每个有记录的 chunk 的落盘投影 handoff/projection-chunk-<NN>.md（文本；缺件不设键）
+  inv.projections = {};
+  for (const nn of Object.keys(inv.verify)) {
+    const p = safeRead(path.join(dir, "handoff", `projection-chunk-${nn2(nn)}.md`));
+    if (p != null) inv.projections[nn] = p;
+  }
   return inv;
 }
 
@@ -485,6 +540,9 @@ export function fingerprint(inv) {
     }
   }
   parts.push(`pending:${inv.pending ?? "-"}`, `events:${inv.events.length}`);
+  // D16：术语表 sha 与回传摘要进指纹——D10 的前提"台账变更总伴随译文变更"对术语表不成立：只改了术语表之后阶段回了 verify
+  //（视图已陈旧）而指纹不变，status.md 的读者就看不出该再生了。两段都没有时为 -（既有夹具）。
+  parts.push(`glossary:${inv.glossary?.sha ?? "-"}`, `returns:${inv.returnsDigest ?? "-"}`);
   return sha12(parts.join("|"));
 }
 
@@ -531,6 +589,11 @@ export function deriveState(inv) {
     }
   }
   const within = []; // 同 chunk 重复：[{ nn, key, count }]
+  // S20 投影三条的逐 chunk 结果（判定在循环里，提示在循环后统一出）
+  const noProj = []; // 记录 projectionSha 为 null（这次校验没带投影）的 chunk
+  const projChanged = []; // 落盘投影正文 ≠ 记录的 chunk（阶段已回 verify）
+  const projMissing = []; // 记录有 sha 而落盘投影缺失的 chunk
+  let glossaryStale = false; // 任一有记录的 chunk 的落盘投影头 glossary sha ≠ 现行 sha
 
   for (const c of inv.chunks) {
     const t = inv.translated[c.nn] ?? null;
@@ -583,9 +646,55 @@ export function deriveState(inv) {
     // S9 ① ② 的阶段回落：违规方或本 chunk 有重复 → 回 adjudicate。residue 不被覆盖（更强的停修信号）；
     // 必须在下方全局阶段推导之前——allDone 才跟着变，全局不会带着重复括注进 merge。
     if (s.stage !== "residue" && (violatorSet.has(c.nn) || dups.length)) s.stage = "adjudicate";
+    // S20 投影三条（TC-B-04）：只对记录带 projectionSha 键的 chunk 判——升级前的旧记录一律不判。null = 这次校验没带投影（汇总一条）；
+    // 缺落盘投影只提示；正文 sha ≠ 记录 → 阶段回到 verify——只在阶段已过 verify 时，residue 不被覆盖，位置同上方括注重复的先例
+    //（必须在全局阶段推导之前，allDone 才跟着变）。为什么回退：术语表一改，这个 chunk 的校验记录就不再代表当前判定，不回退要
+    // 带着旧表走完审校、统稿、冷读、pm-review，终检才报 term-fidelity；精确到"正文变了的 chunk"是为了不让每次归并回传都把
+    // 全部 chunk 打回去。
+    if (v != null && Object.prototype.hasOwnProperty.call(v, "projectionSha")) {
+      if (v.projectionSha == null) noProj.push(c.nn);
+      else {
+        const proj = inv.projections?.[c.nn] ?? null;
+        if (proj == null) projMissing.push(c.nn);
+        else {
+          const head = proj.match(PROJECTION_HEAD_RE)?.[1] ?? null;
+          if (head != null && inv.glossary?.sha != null && head !== inv.glossary.sha) glossaryStale = true;
+          if (sha12(projectionBody(proj)) !== v.projectionSha) {
+            projChanged.push(c.nn);
+            if (s.stage === "done" || s.stage === "review" || s.stage === "re-review") s.stage = "verify";
+          }
+        }
+      }
+    }
     st.chunks.push(s);
   }
   st.annotationDups = { cross, within }; // --json 同源输出；fingerprint() 不收（D10）
+
+  // S20（TC-B-04）回传聚合：st.returns = resolveReturns 的四表 + bad（坏行，带 chunk 号）+ returnsStray；五类 ⚠ 走 st.warnings
+  //（人话行、冷启动卡、--json、自检的 ⚠ 行数断言自动跟着走——S9 的先例）。只提示不改阶段：硬判在 Step 5（verify-mech）与终检。
+  const returnNns = Object.keys(inv.returns ?? {}).map(Number).sort((a, b) => a - b);
+  const resolved = resolveReturns(
+    returnNns.map((nn) => ({ nn, entries: inv.returns[nn].entries ?? [], text: inv.translated[nn]?.text })),
+    inv.glossary?.entries ?? null,
+    inv.registry ?? null,
+  );
+  const bad = returnNns.flatMap((nn) => (inv.returns[nn].bad ?? []).map((line) => ({ nn, line })));
+  const returnsStray = (inv.returnsStray ?? []).map((x) => ({ file: x.file, why: x.why }));
+  st.returns = { ...resolved, bad, returnsStray }; // --json 同源输出；fingerprint() 另按文件内容算摘要（D16）
+  if (resolved.unmerged.length) {
+    const perChunk = new Map(); // resolveReturns 已按 chunk 号排序 → 插入序即 chunk 号升序
+    for (const u of resolved.unmerged) perChunk.set(u.nn, (perChunk.get(u.nn) ?? 0) + 1);
+    st.warnings.push(`译者回传未归并 ${resolved.unmerged.length} 条（${[...perChunk].map(([nn, k]) => `c${nn2(nn)} ${k}`).join("、")}）——逐条归并：入 glossary 行 / keep-list 条目 / ignored 带理由；再重跑 handoff.mjs 与这些 chunk 的 Step 5`);
+  }
+  for (const x of resolved.conflict) st.warnings.push(`chunk ${nn2(x.nn)} 译者回传与术语表不一致：「${x.en}」已登记为「${x.zhMain}」，本 chunk 译「${x.zh}」——改译文；或把「${x.zh}」加为别名并复检其它 chunk`);
+  for (const x of resolved.stale) st.warnings.push(`chunk ${nn2(x.nn)} 译者回传的译法不在译文里：「${x.en}」译「${x.zh}」——回传件是译文的台账，改了译文就同步改它`);
+  for (const b of bad) st.warnings.push(`回传台账 c${nn2(b.nn)} 有解析不了的行：${b.line}——每行写成 \`English :: 译法\``);
+  for (const x of returnsStray) st.warnings.push(`termbase/${x.file} 不是回传台账的命名（return-chunk-<NN>.md，NN 两位补零且在 manifest 里）——改名或删除`);
+  // 投影三条的提示（判定在上方逐 chunk 循环里，阶段回退已发生）
+  if (noProj.length) st.warnings.push(`chunk ${noProj.map(nn2).join("、")} 的机械校验没带投影（R8-c 未执行）——带 --projection 重跑`);
+  if (glossaryStale) st.warnings.push("术语表已变更，投影未重生成——重跑 handoff.mjs");
+  for (const nn of projChanged) st.warnings.push(`chunk ${nn2(nn)} 的投影在它校验之后变了（术语表变更）——复检 verify-mech（带 --projection）`);
+  for (const nn of projMissing) st.warnings.push(`chunk ${nn2(nn)} 缺落盘投影——重跑 handoff.mjs`);
 
   // 全局阶段（R1：任一 chunk 未完成前不进全局；进入后整体作废重走；S2④ residue 停修 chunk 不阻塞推进）
   const allDone = st.chunks.length > 0 && st.chunks.every((c) => c.stage === "done" || c.stage === "residue");
@@ -1081,9 +1190,14 @@ export function verb(dir, v, opts = {}) {
       if (!ch) return { exitCode: 1, errors: [`第 ${opts.chapter} 章不存在；章↔chunk 映射：` + map.map((c) => `第${c.chapter}章=${c.chunks.map((n) => String(n).padStart(2, "0")).join(",")}`).join("；")] };
       // 作废 = 删该章 chunk 的全部成果（重翻动词是用户显式要求，非自动）
       const rdir = path.join(dir, "reviews");
+      const tbdir = path.join(dir, "termbase");
+      const returnNames = fs.existsSync(tbdir) ? fs.readdirSync(tbdir) : [];
       for (const nn of ch.chunks) {
         fs.rmSync(path.join(dir, "translated-chunks", `translated-chunk-${String(nn).padStart(2, "0")}.md`), { force: true });
         fs.rmSync(path.join(dir, "adjudications", `adjudication-chunk-${String(nn).padStart(2, "0")}.md`), { force: true });
+        // D20：该 chunk 的回传件一并清掉（候选件留着）——不清的话重翻后旧台账滞留，对已经不存在的译法报 FAIL；补零不规范的同 chunk 名一起清
+        const retRe = new RegExp(`^return-chunk-0*${nn}\\.md$`);
+        for (const f of returnNames) if (retRe.test(f)) fs.rmSync(path.join(tbdir, f), { force: true });
         const pad = String(nn).padStart(2, "0");
         const victims = DIMS.map((dim) => `review-${dim}-chunk-${pad}.md`); // 整 chunk 首审报告
         if (fs.existsSync(rdir)) {
@@ -1104,6 +1218,9 @@ export function verb(dir, v, opts = {}) {
     case "restart": { // R18-③：新起全量（保留 original 与 brief）
       for (const sub of ["chunks", "translated-chunks", "adjudications", "reviews", "staging", "handoff"]) fs.rmSync(path.join(dir, sub), { recursive: true, force: true });
       for (const f of ["manifest.md", "merged-draft.md", EVENTS, PENDING, STATUS]) fs.rmSync(path.join(dir, f), { force: true });
+      // D20：回传件一并清掉（termbase/ 不整目录删——候选件留着）
+      const tbdir = path.join(dir, "termbase");
+      if (fs.existsSync(tbdir)) for (const f of fs.readdirSync(tbdir)) if (/^return-chunk-.*\.md$/.test(f)) fs.rmSync(path.join(tbdir, f), { force: true });
       appendEvents(dir, { ev: "restart" });
       return { exitCode: 0, disclosure: "已清空分段与全部成果（保留 original/brief），续跑将重新分段全量翻译。" };
     }

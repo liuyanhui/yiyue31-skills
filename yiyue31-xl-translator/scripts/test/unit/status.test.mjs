@@ -10,6 +10,8 @@
 //   - 会话预算干净退出点（R14）；progress.json 不再写出（status.md 吸收）
 //   - S3①②⑤ 守卫批：RAM 守卫正反 / 水位退出（含缺省 WARN）/ dispatchEventsBatch 合并原子追加
 //     / writeAtomic 目录 fsync / symlink 调用防呆 / 预算收尾 session-end（GR1-GR6）
+//   - TC-B-04（S20）回传聚合与投影变更提示（TB7-）：scanWorkdir 多读回传件 / 术语表 / 登记表 / 落盘投影；
+//     五类回传 ⚠ 与投影三条（含阶段回 verify、residue 优先）；指纹含术语表 sha 与回传摘要（D16）；retranslate / restart 清回传件（D20）
 //
 // 夹具程序化生成：segment.run 真跑出 chunks+manifest（min/max 调小造多 chunk 小文档），
 // 再手工补 translated/adjudication/reviews/verify-results/events 模拟各阶段。
@@ -49,6 +51,8 @@ import {
 } from "../../status.mjs";
 import { symlinkCliGuard } from "../../cli-guard.mjs";
 import { runGate } from "../../final-gate.mjs";
+import { renderProjection } from "../../handoff.mjs";
+import { projectionBody } from "../../termbase.mjs";
 
 // S3① 测试环境钉死（availableRamMb 注入点，优先级最高）：真实系统读数随机器波动（本机
 // 1.87GB 低内存机），不进断言路径——in-process dispatch 用例（CS/S2③/GR3 等）守卫须恒放行。
@@ -1666,6 +1670,506 @@ test("E3+Q3 目录 fsync 抛错（平台不支持形态）：appendEvents 仍成
       fs.fsyncSync = origFsync;
       fs.closeSync = origClose;
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TC-B-04（S20）回传聚合与投影变更提示（TB7）----------
+//
+// 夹具：3 chunk 全部 done（ready-merge）+ 术语表 glossary-testdoc.md + 落盘投影（handoff.mjs renderProjection 真格式）
+// + 校验记录带 projectionSha（TC-B-03 起 verify-mech 写；这里直接对齐到落盘正文的 sha）。译文里带上各条回传的译法——
+// S18 先判 stale（译法不在译文里），译法不进译文就轮不到 unmerged / conflict。
+
+const GLOSSARY_V1 = "| English | Translation | Context |\n|---|---|---|---|\n| gigafactory | 超级工厂 | |\n| alpha | 阿尔法 | |\n";
+const PROJ_ENTRIES = [["gigafactory", "超级工厂"], ["alpha", "阿尔法"]];
+const RET_TEXT = (n) =>
+  `## 一\n\n第 ${n} 块段一：术语 alpha 保留。工厂是超级工厂还是千兆工厂，零件是小部件、部件、小玩意。\n\n## 二\n\n段二：数字 42 与单位 3km 保持。\n\n## 三\n\n段三：结尾。`;
+const sha12Text = (s) => crypto.createHash("sha1").update(s, "utf-8").digest("hex").slice(0, 12);
+const glossaryPath = (dir) => path.join(dir, "glossary-testdoc.md");
+const projPath = (dir, n) => path.join(dir, "handoff", `projection-chunk-${nn2(n)}.md`);
+
+// 写 chunk n 的落盘投影（真格式；锚行带术语表 sha，正文 = 机器生成行 + 条目行）
+function writeProjection(dir, n, { glossarySha = sha12Text(GLOSSARY_V1), entries = PROJ_ENTRIES } = {}) {
+  const proj = renderProjection(entries.map(([en, zh]) => ({ en, zh, aliases: [] })), { glossarySha, chunkSha: "000000000000", nn: n });
+  fs.mkdirSync(path.join(dir, "handoff"), { recursive: true });
+  fs.writeFileSync(projPath(dir, n), proj, "utf-8");
+  return proj;
+}
+// 改校验记录的字段（值为 undefined = 删键——造"升级前的旧记录"）
+function setRecord(dir, n, fields) {
+  const p = path.join(dir, "verify-results.json");
+  const vr = JSON.parse(fs.readFileSync(p, "utf-8"));
+  const rec = vr.results.find((x) => x.nn === n);
+  for (const [k, v] of Object.entries(fields)) {
+    if (v === undefined) delete rec[k];
+    else rec[k] = v;
+  }
+  fs.writeFileSync(p, JSON.stringify(vr), "utf-8");
+}
+// 记录的 projectionSha 对齐到落盘正文的 sha（= verify-mech 带 --projection 复检后写回的值）
+const alignRecord = (dir, n) => setRecord(dir, n, { projectionSha: sha12Text(projectionBody(fs.readFileSync(projPath(dir, n), "utf-8"))) });
+// TB7 共用前置：三 chunk 全 done、术语表 V1、落盘投影与记录对齐——投影三条与回传类零 ⚠ 的基线
+function seedTb7(dir) {
+  for (const n of [1, 2, 3]) {
+    pushThroughVerify(dir, n, RET_TEXT(n));
+    writeReviews(dir, n);
+    writeProjection(dir, n);
+    alignRecord(dir, n);
+  }
+  fs.writeFileSync(glossaryPath(dir), GLOSSARY_V1, "utf-8");
+}
+// 回传件（text 为 null = 删）；file 可传不合规的名字
+function returnFile(dir, file, text) {
+  const p = path.join(dir, "termbase", file);
+  if (text == null) return fs.rmSync(p, { force: true });
+  fs.mkdirSync(path.join(dir, "termbase"), { recursive: true });
+  fs.writeFileSync(p, text, "utf-8");
+}
+// S20 的 ⚠ 行（前缀与其余 WARN 不重叠）
+const S20_W_RE = /^(?:译者回传|回传台账 c\d|termbase\/|术语表已变更|chunk [0-9、]+ 的机械校验没带投影|chunk \d{2,3} (?:译者回传|的投影在它校验之后变了|缺落盘投影))/;
+const s20 = (state) => state.warnings.filter((w) => S20_W_RE.test(w));
+const UNMERGED = (n, per) => `译者回传未归并 ${n} 条（${per}）——逐条归并：入 glossary 行 / keep-list 条目 / ignored 带理由；再重跑 handoff.mjs 与这些 chunk 的 Step 5`;
+const CONFLICT_W = (nn, zh) => `chunk ${nn} 译者回传与术语表不一致：「gigafactory」已登记为「超级工厂」，本 chunk 译「${zh}」——改译文；或把「${zh}」加为别名并复检其它 chunk`;
+const STALE_W = (nn) => `chunk ${nn} 译者回传的译法不在译文里：「LoRA」译「低秩适配」——回传件是译文的台账，改了译文就同步改它`;
+const BAD_W = (nn, line) => `回传台账 c${nn} 有解析不了的行：${line}——每行写成 \`English :: 译法\``;
+const STRAY_W = (file) => `termbase/${file} 不是回传台账的命名（return-chunk-<NN>.md，NN 两位补零且在 manifest 里）——改名或删除`;
+const NO_PROJ_W = (list) => `chunk ${list} 的机械校验没带投影（R8-c 未执行）——带 --projection 重跑`;
+const GLOSSARY_STALE_W = "术语表已变更，投影未重生成——重跑 handoff.mjs";
+const CHANGED_W = (nn) => `chunk ${nn} 的投影在它校验之后变了（术语表变更）——复检 verify-mech（带 --projection）`;
+const MISSING_W = (nn) => `chunk ${nn} 缺落盘投影——重跑 handoff.mjs`;
+const EMPTY_RETURNS = { unmerged: [], conflict: [], stale: [], merged: [], bad: [], returnsStray: [] };
+// --json 通道（子进程）取 state
+function jsonState(dir) {
+  const cli = spawnSync(process.execPath, [SCRIPT, dir, "--json"], { encoding: "utf-8" });
+  assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+  return JSON.parse(cli.stdout).state;
+}
+
+test("TB7-1 未归并：⚠ 汇总恰一条（总条数 + 逐 chunk 计数）、阶段不动、--json 的 returns 列全；ignored 理由为空的 why；逐条归并后汇总消失", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    assert.deepEqual(s20(run(dir, {}).state), [], "前置：投影三条与回传类零 ⚠");
+    returnFile(dir, "return-chunk-01.md", "# 注释行忽略\ngigafactory :: 超级工厂\nwidget :: 小部件\n");
+    returnFile(dir, "return-chunk-02.md", "widget :: 部件\ngizmo :: 小玩意\n");
+    let r = run(dir, {});
+    assert.equal(r.exitCode, 0, r.errors?.join(";"));
+    assert.deepEqual(s20(r.state), [UNMERGED(3, "c01 1、c02 2")], "未归并只出一条汇总（按 chunk 号列计数）");
+    assert.deepEqual(r.state.returns, {
+      ...EMPTY_RETURNS,
+      unmerged: [
+        { nn: 1, en: "widget", zh: "小部件", why: "未归并" },
+        { nn: 2, en: "widget", zh: "部件", why: "未归并" },
+        { nn: 2, en: "gizmo", zh: "小玩意", why: "未归并" },
+      ],
+      merged: [{ nn: 1, en: "gigafactory", zh: "超级工厂", where: "glossary" }],
+    });
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "未归并只提示（硬判在 Step 5 / 终检）");
+    assert.equal(r.state.global, "ready-merge");
+    assert.ok(r.statusText.includes(`⚠ ${UNMERGED(3, "c01 1、c02 2")}`), "人话段 ⚠ 行");
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), [], "⚠ 行数断言自洽");
+    const j = jsonState(dir);
+    assert.deepEqual(j.returns, r.state.returns, "--json 的 state.returns 同源（含 bad 与 returnsStray）");
+    assert.deepEqual(j.warnings, r.state.warnings, "--json 的 warnings 同源");
+    // ignored 有键但理由为空 → 仍未归并，why 标出（S18）
+    fs.writeFileSync(path.join(dir, "keep-list-testdoc.json"), JSON.stringify({ ignored: [{ term: "gizmo", reason: "  " }] }), "utf-8");
+    r = run(dir, {});
+    assert.equal(r.state.returns.unmerged.length, 3, "理由为空不算终态");
+    assert.equal(r.state.returns.unmerged[2].why, "ignored 理由为空");
+    assert.deepEqual(s20(r.state), [UNMERGED(3, "c01 1、c02 2")], "汇总条数不变");
+    // 反例：按 S18 逐条归并（keep-list 三列表 + ignored 带理由）→ 汇总消失
+    fs.writeFileSync(path.join(dir, "keep-list-testdoc.json"), JSON.stringify({ keep: ["widget"], ignored: [{ term: "gizmo", reason: "普通词组，不是术语" }] }), "utf-8");
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [], "归并后无回传类 ⚠");
+    assert.deepEqual(r.state.returns.unmerged, []);
+    assert.deepEqual(r.state.returns.merged.map((m) => [m.nn, m.en, m.where]), [[1, "gigafactory", "glossary"], [1, "widget", "keep-list"], [2, "widget", "keep-list"], [2, "gizmo", "ignored"]]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-2 与表不一致：每条一行（S19 文案 + chunk 号）、returns.conflict 带 zhMain、阶段不动；译法改回主译名或入别名 → 消失（改表后只剩投影未重生成）", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    returnFile(dir, "return-chunk-01.md", "gigafactory :: 千兆工厂\n");
+    returnFile(dir, "return-chunk-03.md", "gigafactory :: 千兆工厂\n");
+    let r = run(dir, {});
+    assert.deepEqual(s20(r.state), [CONFLICT_W("01", "千兆工厂"), CONFLICT_W("03", "千兆工厂")], "按 chunk 号升序每条一行");
+    assert.deepEqual(r.state.returns.conflict, [
+      { nn: 1, en: "gigafactory", zh: "千兆工厂", why: "与表不一致", zhMain: "超级工厂" },
+      { nn: 3, en: "gigafactory", zh: "千兆工厂", why: "与表不一致", zhMain: "超级工厂" },
+    ]);
+    assert.deepEqual(r.state.returns.unmerged, [], "已入表的英文不算未归并");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "与表不一致在 status 只提示");
+    // 反例 a：chunk 01 译法改回主译名 → merged，只剩 chunk 03 那行
+    returnFile(dir, "return-chunk-01.md", "gigafactory :: 超级工厂\n");
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [CONFLICT_W("03", "千兆工厂")]);
+    assert.deepEqual(r.state.returns.merged, [{ nn: 1, en: "gigafactory", zh: "超级工厂", where: "glossary" }]);
+    // 反例 b：译法入别名（术语表多义词的既有机制）→ 不一致消失；改了术语表 → 投影未重生成那一条在场（落盘投影仍是旧表渲染的）
+    fs.writeFileSync(glossaryPath(dir), GLOSSARY_V1.replace("| gigafactory | 超级工厂 | |", "| gigafactory | 超级工厂 / 千兆工厂 | |"), "utf-8");
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [GLOSSARY_STALE_W], "不一致消失；只剩术语表已变更的提示");
+    assert.deepEqual(r.state.returns.conflict, []);
+    assert.deepEqual(r.state.returns.merged.map((m) => m.where), ["glossary", "glossary"]);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "只改表、投影正文没变 → 阶段不动");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-3 不在译文里：每条一行（S19 文案 + chunk 号）、returns.stale；译法进了译文 → 不再 stale（落 unmerged）；阶段不动", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    returnFile(dir, "return-chunk-02.md", "LoRA :: 低秩适配\n");
+    returnFile(dir, "return-chunk-03.md", "LoRA :: 低秩适配\nwidget :: 部件\n");
+    let r = run(dir, {});
+    assert.deepEqual(s20(r.state), [UNMERGED(1, "c03 1"), STALE_W("02"), STALE_W("03")], "未归并汇总在前、stale 逐条在后（按 chunk 号）");
+    assert.deepEqual(r.state.returns.stale, [
+      { nn: 2, en: "LoRA", zh: "低秩适配", why: "不在译文里" },
+      { nn: 3, en: "LoRA", zh: "低秩适配", why: "不在译文里" },
+    ]);
+    assert.deepEqual(r.state.returns.unmerged, [{ nn: 3, en: "widget", zh: "部件", why: "未归并" }]);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "不在译文里在 status 只提示");
+    // 反例：chunk 02 译文写进这个译法（修复后按新 sha 重过校验 + 报告重写）→ chunk 02 不再 stale；LoRA 不在表里 → 落未归并
+    fs.writeFileSync(transPath(dir, 2), RET_TEXT(2).replace("结尾。", "结尾：低秩适配。"), "utf-8");
+    reVerify(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [UNMERGED(2, "c02 1、c03 1"), STALE_W("03")]);
+    assert.deepEqual(r.state.returns.stale, [{ nn: 3, en: "LoRA", zh: "低秩适配", why: "不在译文里" }]);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-4 坏行：每行一条 ⚠（chunk 号升序、文件内行序；trim 后原文照录），returns.bad 带 chunk 号；注释行与空行忽略；改好后消失", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    returnFile(dir, "return-chunk-01.md", "坏行甲\n");
+    returnFile(dir, "return-chunk-02.md", "# 一行注释\nwidget :: 小部件\n这一行没有分隔符\n :: 空英文\n\n");
+    let r = run(dir, {});
+    assert.deepEqual(s20(r.state), [UNMERGED(1, "c02 1"), BAD_W("01", "坏行甲"), BAD_W("02", "这一行没有分隔符"), BAD_W("02", ":: 空英文")]);
+    assert.deepEqual(r.state.returns.bad, [{ nn: 1, line: "坏行甲" }, { nn: 2, line: "这一行没有分隔符" }, { nn: 2, line: ":: 空英文" }]);
+    assert.deepEqual(r.state.returns.unmerged, [{ nn: 2, en: "widget", zh: "小部件", why: "未归并" }], "坏行不影响同文件里合规行的判定");
+    assert.ok(r.statusText.includes(`⚠ ${BAD_W("02", ":: 空英文")}`), "人话段 ⚠ 行");
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), []);
+    assert.deepEqual(jsonState(dir).returns.bad, r.state.returns.bad, "--json 通道同源");
+    // 反例：坏行改成合规行 → bad 空、坏行 ⚠ 消失（新行不在表 → 进未归并汇总）
+    returnFile(dir, "return-chunk-01.md", null);
+    returnFile(dir, "return-chunk-02.md", "# 一行注释\nwidget :: 小部件\ngizmo :: 小玩意\n");
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [UNMERGED(2, "c02 2")]);
+    assert.deepEqual(r.state.returns.bad, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-5 不合规的回传件（命名 / 不在 manifest / 还没有译文）→ 每个一行 ⚠（按文件名序）、returnsStray 记原因；候选件 candidates-* 不算；删掉后消失", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    returnFile(dir, "return-chunk-1.md", "widget :: 小部件\n"); // 一位补零
+    returnFile(dir, "return-chunk-001.md", "widget :: 小部件\n"); // 三位但 chunk 1——不是两位补零的规范形
+    returnFile(dir, "return-chunk-09.md", "widget :: 小部件\n"); // 不在 manifest
+    fs.rmSync(transPath(dir, 3), { force: true }); // chunk 03 还没有译文
+    returnFile(dir, "return-chunk-03.md", "widget :: 小部件\n");
+    returnFile(dir, "candidates-testdoc.md", "# 候选件\n- agent ×12\n");
+    let r = run(dir, {});
+    assert.equal(r.exitCode, 0, r.errors?.join(";"));
+    assert.deepEqual(s20(r.state), [STRAY_W("return-chunk-001.md"), STRAY_W("return-chunk-03.md"), STRAY_W("return-chunk-09.md"), STRAY_W("return-chunk-1.md")]);
+    assert.deepEqual(r.state.returns, {
+      ...EMPTY_RETURNS,
+      returnsStray: [
+        { file: "return-chunk-001.md", why: "name" },
+        { file: "return-chunk-03.md", why: "untranslated" },
+        { file: "return-chunk-09.md", why: "manifest" },
+        { file: "return-chunk-1.md", why: "name" },
+      ],
+    });
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "translate"], "不合规件只提示，不改阶段");
+    assert.deepEqual(jsonState(dir).returns.returnsStray, r.state.returns.returnsStray, "--json 通道同源");
+    // 反例：不合规的都删掉、只留候选件 → 零回传类 ⚠
+    for (const f of ["return-chunk-1.md", "return-chunk-001.md", "return-chunk-09.md", "return-chunk-03.md"]) returnFile(dir, f, null);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [], "候选件不是回传件，不出声");
+    assert.deepEqual(r.state.returns, EMPTY_RETURNS);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-6 projectionSha 为 null（校验没带投影）→ 一条汇总 ⚠（chunk 列表）、不当成'已变更'（阶段不动、无逐条行）；全部 null / 单 chunk 的列表形态；对齐后消失", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    setRecord(dir, 1, { projectionSha: null });
+    setRecord(dir, 2, { projectionSha: null });
+    let r = run(dir, {});
+    assert.deepEqual(s20(r.state), [NO_PROJ_W("01、02")], "null → 一条汇总，不是逐 chunk 的'变了'");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "null 不触发阶段回退");
+    assert.equal(r.state.global, "ready-merge");
+    setRecord(dir, 3, { projectionSha: null });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [NO_PROJ_W("01、02、03")]);
+    // 反例 a：chunk 01 复检对齐 → 列表只剩 02、03
+    alignRecord(dir, 1);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [NO_PROJ_W("02、03")]);
+    // 反例 b：只剩一个 → 列表无顿号；全部对齐 → 无
+    alignRecord(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [NO_PROJ_W("03")]);
+    alignRecord(dir, 3);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), []);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-7 术语表已变更而投影未重生成 → 一条 ⚠（不逐 chunk、阶段不回退——正文仍等于记录）；按新表重跑投影后消失；只有一个 chunk 的投影旧 → 仍一条", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    const GLOSSARY_V2 = GLOSSARY_V1 + "| widget | 小部件 |\n";
+    fs.writeFileSync(glossaryPath(dir), GLOSSARY_V2, "utf-8");
+    let r = run(dir, {});
+    assert.deepEqual(s20(r.state), [GLOSSARY_STALE_W], "三个 chunk 的投影都旧，仍只一条");
+    assert.equal(r.inv.glossary.sha, sha12Text(GLOSSARY_V2), "现行 sha = sha12(术语表文件文本)");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "锚行旧但正文没变 → 不回退");
+    assert.equal(r.state.global, "ready-merge");
+    assert.ok(r.statusText.includes(`⚠ ${GLOSSARY_STALE_W}`));
+    // 反例：重跑 handoff（按新表重渲染；新表多的 widget 条目不在投影条目里 → 正文不变）→ 提示消失
+    for (const n of [1, 2, 3]) writeProjection(dir, n, { glossarySha: sha12Text(GLOSSARY_V2) });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), []);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+    // 只有一个 chunk 的投影是旧表渲染的 → 仍一条
+    writeProjection(dir, 2, { glossarySha: sha12Text(GLOSSARY_V1) });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [GLOSSARY_STALE_W]);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-8 投影正文变了 → 该 chunk 阶段回 verify（done 夹具）、全局回 per-chunk、队列给 verify 动作、每 chunk 一条 ⚠（人话 / 冷启动卡 / --json）；记录对齐后恢复；residue 不被覆盖；缺落盘投影只提示；未过 verify 的 chunk 不被拉到 verify", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    let r = run(dir, {});
+    assert.deepEqual([r.state.chunks.map((c) => c.stage), r.state.global, s20(r.state)], [["done", "done", "done"], "ready-merge", []], "前置：全 done、零 ⚠");
+    // a. chunk 02 的投影多了一条（术语表变更后 handoff 重渲染）——锚行同、正文变
+    writeProjection(dir, 2, { entries: [...PROJ_ENTRIES, ["widget", "小部件"]] });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [CHANGED_W("02")]);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "verify", "done"], "只有正文变了的 chunk 回 verify");
+    assert.equal(r.state.global, "per-chunk", "全局跟着回（allDone 变假——回落发生在全局阶段推导之前）");
+    assert.equal(r.queue.action.step, "verify", "队列自然给出 verify-mech 的动作");
+    assert.deepEqual(r.queue.action.outputs, ["verify-results.json"]);
+    assert.ok(r.statusText.includes(`⚠ ${CHANGED_W("02")}`), "人话段 ⚠ 行");
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), []);
+    const rd = run(dir, { verb: "dispatch" });
+    assert.equal(rd.exitCode, 0, rd.errors?.join(";"));
+    assert.ok(fs.readFileSync(path.join(dir, "handoff", "cold-start.md"), "utf-8").includes(`- ⚠ ${CHANGED_W("02")}`), "冷启动卡 ⚠ 行");
+    const j = jsonState(dir);
+    assert.equal(j.chunks[1].stage, "verify", "--json 阶段同源");
+    assert.ok(j.warnings.includes(CHANGED_W("02")));
+    // 反例：复检（verify-mech 带 --projection 重跑写回 projectionSha）→ 恢复 done、ready-merge、⚠ 消失
+    alignRecord(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual([r.state.chunks.map((c) => c.stage), r.state.global, s20(r.state)], [["done", "done", "done"], "ready-merge", []]);
+    // b. residue 不被覆盖：chunk 02 登 residue 后投影再变 → 阶段仍 residue、提示照出；chunk 01 同时变 → 回 verify
+    appendEvents(dir, { ev: "residue", nn: 2, detail: "fix-loop 3/3 超限——停修登记" });
+    writeProjection(dir, 1, { entries: [...PROJ_ENTRIES, ["widget", "小部件"]] });
+    writeProjection(dir, 2, { entries: [...PROJ_ENTRIES, ["gizmo", "小玩意"]] });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [CHANGED_W("01"), CHANGED_W("02")], "residue chunk 的提示照出");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["verify", "residue", "done"], "residue 不被覆盖回 verify");
+    assert.deepEqual(r.state.residue, [2]);
+    assert.equal(r.queue.action.step, "verify", "动作位让给 chunk 01（residue chunk 不回队）");
+    // c. 缺落盘投影：chunk 03 的投影文件删掉 → 只提示、阶段不动（done）
+    fs.rmSync(projPath(dir, 3), { force: true });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [CHANGED_W("01"), CHANGED_W("02"), MISSING_W("03")]);
+    assert.equal(r.state.chunks[2].stage, "done", "缺件不回退");
+    // d. 未过 verify 的 chunk：chunk 01 的裁定文件删掉 → adjudicate；投影变 → 仍是 adjudicate（不被拉到 verify），提示照出
+    fs.rmSync(path.join(dir, "adjudications", "adjudication-chunk-01.md"), { force: true });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [CHANGED_W("01"), CHANGED_W("02"), MISSING_W("03")]);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["adjudicate", "residue", "done"]);
+    assert.equal(r.queue.action.step, "adjudicate");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-9 旧记录（无 projectionSha 键）→ 投影三条零 ⚠（哪怕投影旧 / 正文变 / 缺件）；没有术语表的目录 → 投影三条零 ⚠、回传全落未归并；既有夹具 → returns 空、新读到的都是空 / null", () => {
+  // a. 升级前的旧记录：一律不判
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    for (const n of [1, 2, 3]) setRecord(dir, n, { projectionSha: undefined });
+    writeProjection(dir, 1, { glossarySha: "deadbeef0001" });
+    writeProjection(dir, 2, { entries: [...PROJ_ENTRIES, ["widget", "小部件"]] });
+    fs.rmSync(projPath(dir, 3), { force: true });
+    const r = run(dir, {});
+    assert.deepEqual(s20(r.state), [], "旧记录不判投影三条");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+    assert.equal(r.state.global, "ready-merge");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // b. 没有术语表：投影头没得比；回传没有表就没有终态
+  const dir2 = makeWorkdir3();
+  try {
+    seedTb7(dir2);
+    fs.rmSync(glossaryPath(dir2), { force: true });
+    let r = run(dir2, {});
+    assert.deepEqual(s20(r.state), []);
+    assert.equal(r.inv.glossary, null);
+    returnFile(dir2, "return-chunk-01.md", "gigafactory :: 超级工厂\n");
+    r = run(dir2, {});
+    assert.deepEqual(s20(r.state), [UNMERGED(1, "c01 1")], "没有表 → 未归并");
+    assert.deepEqual(r.state.returns.merged, []);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+  } finally {
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
+  // c. 既有夹具（没有 termbase/、没有术语表、记录没有 projectionSha 键）
+  const dir3 = makeWorkdir();
+  try {
+    pushThroughVerify(dir3, 1);
+    writeReviews(dir3, 1);
+    const inv = scanWorkdir(dir3);
+    assert.deepEqual(inv.returns, {});
+    assert.deepEqual(inv.returnsStray, []);
+    assert.equal(inv.glossary, null);
+    assert.equal(inv.registry, null);
+    assert.equal(inv.registryFile, null);
+    assert.deepEqual(inv.projections, {});
+    assert.equal(inv.returnsDigest, "-");
+    const st = deriveState(inv);
+    assert.deepEqual(st.returns, EMPTY_RETURNS);
+    assert.deepEqual(s20(st), []);
+    assert.deepEqual(st.warnings, run(dir3, {}).state.warnings, "既有夹具的 warnings 与 run() 同源（零新增）");
+  } finally {
+    fs.rmSync(dir3, { recursive: true, force: true });
+  }
+});
+
+test("TB7-10 keep-list JSON 损坏 → 不崩：inv.registry 为 null、status.md 照常再生、回传按无登记表判；登记表 = 目录序第一个 keep-list-*.json（D18 同规则）", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    returnFile(dir, "return-chunk-01.md", "widget :: 小部件\n");
+    const kl = path.join(dir, "keep-list-testdoc.json");
+    fs.writeFileSync(kl, "{ 这不是 JSON", "utf-8");
+    let r = run(dir, {});
+    assert.equal(r.exitCode, 0, "损坏的 keep-list 不让 status 崩：" + r.errors?.join(";"));
+    assert.equal(r.inv.registry, null, "读失败按 null");
+    assert.equal(r.inv.registryFile, kl, "选中的文件照记");
+    assert.ok(fs.existsSync(path.join(dir, "status.md")), "status.md 照常再生");
+    assert.deepEqual(s20(r.state), [UNMERGED(1, "c01 1")], "无登记表 → 未归并");
+    // 反例：修好 → 读到；widget 入 keep → 归并
+    fs.writeFileSync(kl, JSON.stringify({ keep: ["widget"] }), "utf-8");
+    r = run(dir, {});
+    assert.deepEqual(r.inv.registry, { keep: ["widget"], properNouns: [], abbreviations: [], scoped: {}, ignored: [] });
+    assert.deepEqual(s20(r.state), []);
+    assert.deepEqual(r.state.returns.merged, [{ nn: 1, en: "widget", zh: "小部件", where: "keep-list" }]);
+    // 目录序第一个（不按字母序）：再放一个 keep-list-zzz.json，选中的仍是 readdirSync 序第一个
+    fs.writeFileSync(path.join(dir, "keep-list-zzz.json"), "{ 坏的", "utf-8");
+    r = run(dir, {});
+    const first = fs.readdirSync(dir).find((f) => /^keep-list-.*\.json$/.test(f));
+    assert.equal(r.inv.registryFile, path.join(dir, first), "与 verify-mech 同一条选表规则（readdirSync 序第一个）");
+    assert.equal(r.inv.registry === null, first !== "keep-list-testdoc.json", "选中的是坏文件 → null；是好文件 → 读到");
+    assert.deepEqual(s20(r.state), first === "keep-list-testdoc.json" ? [] : [UNMERGED(1, "c01 1")]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-11 指纹（D16）含术语表 sha 与回传摘要：改术语表内容 / 回传件内容 / 增删回传件（含不合规的）→ 指纹变；只动候选件、术语表改名内容不变 → 指纹不变；两段的字面算法钉在 inv 上", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    let inv = scanWorkdir(dir);
+    const fp0 = fingerprint(inv);
+    assert.equal(inv.glossary?.sha, sha12Text(GLOSSARY_V1), "inv.glossary.sha = sha12(术语表文件文本)（与 handoff 锚行同算法同值）");
+    assert.deepEqual(inv.glossary?.entries.map((g) => g.en), ["gigafactory", "alpha"]);
+    assert.equal(inv.glossary?.file, glossaryPath(dir));
+    assert.equal(inv.returnsDigest, "-", "没有回传件 → 摘要为 -");
+    // 回传件两份（写入顺序故意与文件名序相反）
+    const T1 = "gigafactory :: 超级工厂\n";
+    const T2 = "widget :: 小部件\n";
+    returnFile(dir, "return-chunk-02.md", T2);
+    returnFile(dir, "return-chunk-01.md", T1);
+    inv = scanWorkdir(dir);
+    assert.equal(inv.returnsDigest, sha12Text(`return-chunk-01.md:${sha12Text(T1)}|return-chunk-02.md:${sha12Text(T2)}`), "摘要 = 按文件名排序的「文件名:内容 sha」列表的 sha12");
+    const fp1 = fingerprint(inv);
+    assert.notEqual(fp1, fp0, "回传件进了指纹");
+    // 只动候选件 → 不变
+    returnFile(dir, "candidates-testdoc.md", "# 候选件\n");
+    assert.equal(fingerprint(scanWorkdir(dir)), fp1, "候选件不进指纹");
+    // 改回传件内容 → 变；复原 → 回到 fp1
+    returnFile(dir, "return-chunk-02.md", T2 + "# 备注\n");
+    const fp2 = fingerprint(scanWorkdir(dir));
+    assert.notEqual(fp2, fp1, "回传件内容变了 → 指纹变");
+    returnFile(dir, "return-chunk-02.md", T2);
+    assert.equal(fingerprint(scanWorkdir(dir)), fp1, "内容复原 → 指纹复原（确定性）");
+    // 增一个不合规的回传件 → 变（它出 ⚠，视图会变）；删掉 → 回到 fp1
+    returnFile(dir, "return-chunk-1.md", "x :: y\n");
+    assert.notEqual(fingerprint(scanWorkdir(dir)), fp1, "不合规的回传件也进摘要");
+    returnFile(dir, "return-chunk-1.md", null);
+    assert.equal(fingerprint(scanWorkdir(dir)), fp1);
+    // 改术语表内容（文件名不变）→ 变（D16：只改表不跑脚本、没有事件）；改名而内容不变 → 不变
+    fs.writeFileSync(glossaryPath(dir), GLOSSARY_V1 + "| widget | 小部件 |\n");
+    const fp3 = fingerprint(scanWorkdir(dir));
+    assert.notEqual(fp3, fp1, "术语表内容变了 → 指纹变");
+    assert.equal(scanWorkdir(dir).glossary.sha, sha12Text(GLOSSARY_V1 + "| widget | 小部件 |\n"));
+    fs.renameSync(glossaryPath(dir), path.join(dir, "glossary-renamed.md"));
+    assert.equal(fingerprint(scanWorkdir(dir)), fp3, "术语表文件名不进指纹（只进 sha）");
+    assert.equal(scanWorkdir(dir).glossary.file, path.join(dir, "glossary-renamed.md"));
+    // 对照：全部复原 → 回到 fp0（译文 / 报告 / 事件都没动，指纹的变化只来自这两段）
+    returnFile(dir, "return-chunk-01.md", null);
+    returnFile(dir, "return-chunk-02.md", null);
+    fs.renameSync(path.join(dir, "glossary-renamed.md"), glossaryPath(dir));
+    fs.writeFileSync(glossaryPath(dir), GLOSSARY_V1, "utf-8");
+    assert.equal(fingerprint(scanWorkdir(dir)), fp0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-12 retranslate / restart 清掉回传件（D20），候选件留着：retranslate 只清该章 chunk 的（含同 chunk 补零不规范的名）；restart 清全部 return-chunk-*.md", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    const tb = (f) => path.join(dir, "termbase", f);
+    for (const n of [1, 2, 3]) returnFile(dir, `return-chunk-${nn2(n)}.md`, "widget :: 小部件\n");
+    returnFile(dir, "return-chunk-1.md", "widget :: 小部件\n");
+    returnFile(dir, "candidates-testdoc.md", "# 候选件\n");
+    const r = verb(dir, "retranslate", { chapter: 1 });
+    assert.equal(r.exitCode, 0, r.errors?.join(";"));
+    assert.ok(!fs.existsSync(tb("return-chunk-01.md")), "该章 chunk 的回传件清掉");
+    assert.ok(!fs.existsSync(tb("return-chunk-1.md")), "同 chunk 补零不规范的名也清掉");
+    assert.ok(fs.existsSync(tb("return-chunk-02.md")) && fs.existsSync(tb("return-chunk-03.md")), "他章的回传件保留");
+    assert.ok(fs.existsSync(tb("candidates-testdoc.md")), "候选件留着");
+    assert.deepEqual(scanWorkdir(dir).returnsStray, [], "retranslate 后没有残留的不合规件");
+    const r2 = verb(dir, "restart");
+    assert.equal(r2.exitCode, 0, r2.errors?.join(";"));
+    assert.ok(!fs.existsSync(tb("return-chunk-02.md")) && !fs.existsSync(tb("return-chunk-03.md")), "restart 清全部回传件");
+    assert.ok(fs.existsSync(tb("candidates-testdoc.md")), "候选件留着");
+    assert.ok(fs.existsSync(path.join(dir, "termbase")), "termbase/ 目录本身保留");
+    assert.deepEqual(scanWorkdir(dir).returns, {});
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
