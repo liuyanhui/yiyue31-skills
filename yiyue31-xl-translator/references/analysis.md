@@ -11,9 +11,11 @@
 
 - **双选打回**：脚本扫双选条目 → 自动打回重裁定直至零双选（**双选打回 ≤3 轮**，超限转 PENDING-USER）。
 - **既定译法投影**：脚本按各 chunk 原文扫描生成（大小写/单复数归一，取该 chunk 将出现的条目子集）——handoff.mjs 物化 `handoff/projection-chunk-<NN>.md`，verify-mech R8-c 消费。
+- **义项（Context 列）**：多义词入表，第三格 Context 写本文取的义项与不适用的搭配；固定搭配另立词组条目（走既有的最长匹配吸收）。义项随投影下发给译者与审校者（条目下的 `# 语境：` 行），超过 120 字符截断——所以写成给译者看的一句限定，**不写来源与维护备注**。
 - **>64KB 大表**：改 subagent 分段提取 + 脚本合并去重（主 agent 不整读原文，守 O(1)）。
 
 ## 术语候选与落位（关卡）
 
 - glossary 与 keep-list 定稿后、进 Step 3 之前：先跑 `node {skill-dir}/scripts/termbase.mjs <workdir> --verb candidates` 生成候选件，评审 subagent 对频次 ≥3 的候选**逐条落位**（补 glossary 行 / keep-list 条目 / 带理由的 ignored），再跑 `--verb coverage`——**过了才进下一关**。
 - 为什么：登记表是从原文归纳出来的，没有以"原文里实际出现的专名"为分母核对过——漏登的专名会各 chunk 各译，拖到审校才暴露（实例：一份报告漏了人名 Zuckerberg）。候选集做分母，就是补这道核对。规则、CLI 与已知局限见 `{skill-dir}/references/terminology.md`。
+- **评审的语义检查**：候选规则的小写佐证看不到"被文档当专名用的普通词"这一类（存储后端 `Memory`、自造的 `Tier`）。对线索词 called / known as / termed / defined as / we call / refers to 各 grep 一遍原文，读那几句，看被界定的词有没有入表（glossary 行或 keep-list 条目）——没有就补。这一类没有机器兜底，只靠评审读。

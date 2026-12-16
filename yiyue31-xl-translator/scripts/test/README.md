@@ -135,6 +135,8 @@ regression/fixtures/merge/
 
 SKILL.md Step 10 只保留指针与运行时纪律（半径分级/PENDING-USER/固定顺序）；**判据清单的权威登记在此**——改判据 = 改 `final-gate.mjs` + 本表 + 对应用例，三处同步。术语一致性批 A 新增的两项终检——`term-coverage`（2.5 段：候选覆盖零信任重推导）与 `annotation-dup`（6.5 段：括注重复）——登记在下文 `## TC-A 判据` 的 TA5、TA8。
 
+术语一致性批 B 新增的终检判定登记在下文 `## TC-B 判据` 的 TB8（文案逐字照 `final-gate.mjs`）：① 两项新 FAIL `return-merged` / `return-format`（第 2 段：译者回传台账，与 Step 5 同参——术语表 / 登记表 / `termbase/return-chunk-<NN>.md`，回传件缺失按空台账、不抛；`verify()` 的登记类 FAIL **逐条落 fails、不截断**，其余 FAIL 仍合成一条 `verify`）；② **登记类半径**（第三档，文案档）：fails 里只有登记类检查（`term-coverage` / `return-merged` / `return-format`）时，摘要 / pending.md 菜单 / REPORT 结论写「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」，混有别的 FAIL 时照旧两档（scoped / global）；退出码、`radius` 字段与"连续 FAIL ≥3"计数照旧；③ 两条新 WARN（只 WARN 不 FAIL）：不合规的回传件（原因三选一，逐字：命名不是 return-chunk-<NN>.md 的两位补零规范形 / NN 不在 manifest 里 / 该 chunk 还没有译文）每个一条 `回传件 termbase/<file> 不合规（<原因>）——终检没有按它判，改名或删除`；路径在场却读不出 `回传件 termbase/<file> 读不出来——终检按空台账判，检查文件类型 / 权限`。
+
 | # | 判据 | 防什么 | 钉死用例（unit/final-gate.test.mjs） |
 |---|------|--------|--------------------------------------|
 | F1 | 机械校验全项重跑（verify 同参；R8-c 投影从 glossary × 原文重推导，不信任落盘投影） | 删投影灭判 / 流水造假 | "重执行：篡改译文数字…"/"R8-c 零信任" |
@@ -157,7 +159,7 @@ SKILL.md Step 10 只保留指针与运行时纪律（半径分级/PENDING-USER/�
 |---|---|---|
 | 1 | SKILL.md ≤ 20,000B 硬上限（批末交付态口径；16,000B 软目标仅 WARN） | SKILL.md 无界回胖（③v4-3） |
 | 2 | references/*.md 单件 ≤ 6,000B（glob 全量，新增件自动纳入） | 懒加载预算失守 |
-| 3 | fixer 包（--verb fix 实测物化）与审校单元包（staging 单元 + chunk 原文 + 附件预算 3,800B = 风格卡投影 ≤2,000[S3 已落地] + handoff 投影 ~1,400 + brief ~400）各 ≤ 40,000B | 单元包超上下文预算（③v4-5；超限出口=首审切半/分维派发） |
+| 3 | fixer 包（--verb fix 实测物化）与审校单元包（staging 单元 + chunk 原文 + 附件预算 6,700B = 风格卡投影 ≤2,000[S3 已落地] + handoff 投影 4,300[S16：5 个已交付运行的投影带义项后的峰值 4,216B 上浮到整百——实测峰值，不是上界] + brief ~400；夹具实测口径约 34,685B）各 ≤ 40,000B | 单元包超上下文预算（③v4-5；超限出口=首审切半/分维派发） |
 
 ## 风格卡投影判据（S3 §3 注落地）
 
@@ -165,7 +167,7 @@ SKILL.md Step 10 只保留指针与运行时纪律（半径分级/PENDING-USER/�
 
 | # | 判据 | 防什么 | 钉死用例 |
 |---|------|--------|----------|
-| SP1 | 确定性蒸馏 ≤2,000B：全标题逐字保留（原顺序）+ 每节首条内容行（列表前缀原样、>80 字符截断加 …）+ 超预算自最后一个节起逐节弃内容行（标题保留）直至达标 + 尾行截断披露（`源卡 N B → 投影 M B`，未截断也附同款——披露口径统一）+ 源卡 sha 锚；同输入重跑字节相同（幂等，无时间戳）；产物恒 ≤ budget 字节 | 卡全文进审校包超 §5 红线 / 投影不可复现 | unit/handoff.test.mjs "SP1…"（含收紧预算驱动弃内容路径）；unit/sizes.test.mjs 档 3b（>6KB 合成卡 → renderStyleProjection 实测 ≤2,000B、全标题与 sha 在场、ATTACH = 投影实测 +1,400+400 ≤3,800） |
+| SP1 | 确定性蒸馏 ≤2,000B：全标题逐字保留（原顺序）+ 每节首条内容行（列表前缀原样、>80 字符截断加 …）+ 超预算自最后一个节起逐节弃内容行（标题保留）直至达标 + 尾行截断披露（`源卡 N B → 投影 M B`，未截断也附同款——披露口径统一）+ 源卡 sha 锚；同输入重跑字节相同（幂等，无时间戳）；产物恒 ≤ budget 字节 | 卡全文进审校包超 §5 红线 / 投影不可复现 | unit/handoff.test.mjs "SP1…"（含收紧预算驱动弃内容路径）；unit/sizes.test.mjs 档 3b（>6KB 合成卡 → renderStyleProjection 实测 ≤2,000B、全标题与 sha 在场、ATTACH = 风格卡投影实测 +4,300+400 ≤6,700） |
 | SP2 | handoff.mjs 第三机器件：工作目录有 style-card.md → `handoff/style-card-proj.md` 落盘（入 generated 与 --json 结果，附字节数），既有 projection/context 两件不回归；缺卡 → warns 提示且不阻断（exit 0）、投影不落盘 | 缺卡硬失败阻断交接 / 第三件与既有件相互回归 | unit/handoff.test.mjs "SP2…" |
 
 ## 冻结窗判据（S2③ 落地）
@@ -299,6 +301,25 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | TA11 | Step 8 清单：括注对不计残留、原文与译文次数两列、无 chunks/ 时降级 | 首现括注被当裸英文残留 | unit/consistency.test.mjs "TA11-"（TA11-1、TA11-2、TA11-3、TA11-5；TA11-4 因 ⑧ 不接入不适用） |
 | TA12 | draft 导入：`termbase/` 受类保留 | 导入后半成品丢了候选件与回传台账 | unit/import-draft.test.mjs "TA12 " |
 | TA13 | 基线与字节门：run.sh 全绿、247 只增不减、SKILL.md 与 references 字节（不要求具名用例） | 回归；字节门失守 | unit/sizes.test.mjs 三档 + run.sh 运行时计数 |
+
+## TC-B 判据（术语一致性批 B：glossary 义项读取与投影下发、译者回传台账与归并、Step 5 / status / 终检接入、审校包预算）
+
+规则登记在 `references/terminology.md`（候选、落位、义项下发、译者回传）与 `references/analysis.md`（义项写法、评审的语义检查）；译者侧的台账格式在 `references/translate-prompt.md`。实现分布：`scripts/termbase.mjs`（地基：`parseGlossaryContexts` / `parseReturnLedger` / `resolveReturns` / `projectionBody` / `findGlossaryFile`）、`handoff.mjs`（投影义项行）、`verify-mech.mjs`（Step 5 的 10.5 / 10.6 两项检查与 CLI 自动读）、`status.mjs`（回传聚合与投影变更提示）、`final-gate.mjs`（终检同参重判、登记类半径）。改判据 = 改实现 + 本表 + 对应用例，三处同步。
+
+| # | 判据 | 防什么 | 钉死用例 |
+|---|---|---|---|
+| TB1 | 义项读取：有 Context 的行取到；`[KEEP]` 行、表头、无 Context 的行、第三格只有空白的行不取；只取第三格（多出的格丢）；无尾竖线的三列行不取义项；键与 `parseGlossary` 的 `en` 逐字相同；`parseGlossary` 的返回形状与结果不变（TA1 原用例不动） | 给 `parseGlossary` 加字段，涟及二十多条既有断言 | unit/termbase.test.mjs "TB1-"（TB1-1 至 TB1-5） |
+| TB2 | 回传解析：`English :: 译法` 解析；`#`（含缩进）与空行忽略；取第一个 `::`；`zh` 里的 `\|` 不拆别名；缺 `::`、一侧为空进 `bad`（trim 后照录）；同文件重复键照收；null → 空台账 | 坏行被静默吞掉，自定译法无声丢失 | unit/termbase.test.mjs "TB2-"（TB2-1 至 TB2-4） |
+| TB3 | 归并判定：`stale` / `unmerged` / `conflict` 三种结果各有正反例；单向归并（表里 `Agents` 不归并回传 `agent`）；规则 ① ② ③ 各有"只在这一处"的用例；`zh` 不在译文里优先判 `stale`；null 入参不抛；`returned` 的元素是英文小写（不经 `annoKey`），回传 `Agents` 不让 ignored `agent` 免报；coverage 动词 CLI 也传 returns | 空理由绕过；入表后别的 chunk 译法不同却一字不报；回传走 ignored 被 coverage 反复报 | unit/termbase.test.mjs "TB3-"（TB3-1 至 TB3-8） |
+| TB4 | 投影义项行：条目下一行 `# 语境：`（位置钉死，不是文件末尾汇总）；不传 `contexts` 时与旧版逐字节相同；折叠空白先于截断、超 120 截断加 `…`；**真 `runHandoff` 落盘的文件里有义项的条目下一行恰是 `# 语境：c`、没义项的条目后没有**（既有断言全是 `includes()`，钉不住"忘了传 contexts"）；**真 `runHandoff` 生成的投影跑终检 → 无"投影不一致"WARN，换成旧格式投影 → 有**；`parseProjection` 忽略义项行 | 无义项的条目字节变了；实现者忘了在 `runHandoff` 或终检传 `contexts` 而测试全绿 | unit/handoff.test.mjs "TB4-"（TB4-1 至 TB4-6：renderProjection、clip、parseProjection、真 `runHandoff` 落盘）；unit/final-gate.test.mjs "TB4-7"（真 `runHandoff` 的投影跑终检：含义项行无 WARN、旧格式有）——编号跨文件连续，用例名全局唯一 |
+| TB5 | 机械校验的回传检查：`returns` 缺省与空台账都零检查（INHERITED 对照夹具不触发）；三种 `why` 各一条 FAIL，文案与 `detail` 钉死；先 `return-format` 后 `return-merged`；旧形态 keepList（没有 `ignored` / `scoped` 键）与 null glossary 不抛；只有登记类 FAIL 时不写 `reject` 事件（对照：混有译文类 FAIL 照写） | 自定译法没有着落就放行；新检查把 fork 对照用例带红；登记问题白占打回额度 | unit/verify-mech.test.mjs "TB5-"（TB5-1 至 TB5-5） |
+| TB6 | CLI 与记录：自动读回传件 / 术语表 / 登记表（`--keep-list` 显式优先；没传时回传检查用自动读到的）；记录的 `projectionSha` 等于 `sha12(projectionBody(projection))`，不带投影与非 handoff 格式的头都为 null 且不抛；锚行变、正文不变 → `projectionSha` 不变；投影头 sha 等于 `sha12(术语表文本)` → 无 WARN，术语表改一字 → WARN 而 `passed` 不变 | 漏传 `--keep-list` 时成批假 FAIL；拿重渲染文本算 sha，WARN 永远清不掉；术语表一改全部 chunk 都被当成变了 | unit/verify-mech.test.mjs "TB6-"（TB6-1 至 TB6-3）；另 unit/termbase.test.mjs "TB6-T1"（`projectionBody`）、"TB6-T2"（`findGlossaryFile`）——前缀归 TB6，编号带 T 标明所在文件 |
+| TB7 | status：未归并 → ⚠ 汇总行与 `--json` 的 `returns`（含 `bad` 与不合规文件）；与表不一致、不在译文里、坏行、不合规文件 → 各有 ⚠；`projectionSha` 为 null → 一条"没带投影"⚠；投影未重生成 → ⚠；投影正文变了 → 阶段回 `verify`（在本来是 done 的夹具上断言）而 residue 不被覆盖；旧记录（无该键）与没有术语表的目录 → 没有新增 ⚠；keep-list JSON 损坏不崩；指纹含术语表 sha 与回传摘要；`retranslate` / `restart` 清掉回传件 | 主 agent 到终检才知道有回传没归并；术语表改了阶段不动；`null` 被当成"已变更"常驻 ⚠ | unit/status.test.mjs "TB7-"（TB7-1 至 TB7-12） |
+| TB8 | 终检：与 Step 5 同参——未归并、坏行按违规 chunk FAIL，`{ scope, check }` 字面是 `return-merged` / `return-format`，4 条以上逐条列出不截断；只有登记类 FAIL 时摘要 / 菜单写"登记类：…不作废译文、不重审"，混有其它 FAIL 时照旧（既有文案用例不动）；2.5 段传 returns（回传词在 ignored 里时不报"ignored 非候选"）；回传件缺失按空台账、不抛 | 台账互相矛盾仍交付；处置者按摘要白走一轮 Step 6/7；`term-coverage` 的摘要与 message 打架（HANDOFF §10 #19） | unit/final-gate.test.mjs "TB8-"（TB8-1 至 TB8-10；TB8-9 不合规回传件只 WARN 不 FAIL、TB8-10 keep-list 解析失败时回传不下判定） |
+| TB9 | 审校包预算：投影预算常量 4,300、附件预算 ≤6,700、包 ≤40,000（夹具口径，估数） | 预算估数与真实投影脱节（plan-v1 §10 第 3 条） | unit/sizes.test.mjs 档 3b（不要求具名用例） |
+| TB10 | 基线与字节门：run.sh 串行全绿；346 只增不减；SKILL.md ≤20,000B；references 单件 ≤6,000B；判据登记 | 回归；字节门失守 | unit/sizes.test.mjs 三档 + run.sh 运行时计数（不要求具名用例） |
+
+用例实际所在（各卡完成时登记，按卡面核对）：TB1-1 至 TB1-5、TB2-1 至 TB2-4、TB3-1 至 TB3-8 与 TB6-T1 / TB6-T2 在 termbase.test.mjs（TC-B-01）；TB4-1 至 TB4-6 在 handoff.test.mjs、TB4-7 在 final-gate.test.mjs，编号跨文件连续（TC-B-02）；TB5-1 至 TB5-5、TB6-1 至 TB6-3 在 verify-mech.test.mjs（TC-B-03）；TB7-1 至 TB7-12 在 status.test.mjs（TC-B-04）；TB8-1 至 TB8-10 在 final-gate.test.mjs（TC-B-05）；TB9 是 sizes.test.mjs 档 3b（TC-B-02）；TB10 不要求具名用例。批 B 没有新增测试文件（目录结构树不变），没有新增 CLI（GR5 不变）。
 
 ## 维护规约
 
