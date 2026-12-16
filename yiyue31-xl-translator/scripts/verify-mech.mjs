@@ -20,6 +20,10 @@
 //      （handoff.mjs 生成，格式 `English :: 中文 [| 别名]`，# 注释/空行忽略）的既定译名或
 //      登记别名未在译文出现即打回（别名放宽防变体写法误伤）。无投影输入（--projection
 //      缺省/文件不存在）→ 跳过——投影属逐 chunk 阶段产物，未生成时本判不空转。
+//  10.5 译者回传台账格式（新，S19）：回传件 termbase/return-chunk-<NN>.md（S17，译者交稿时写）里解析不了的行每条 FAIL。
+//       CLI 在译文位于 translated-chunks/ 下时自动读它（NN 取自译文文件名）；没有回传件 / 空台账 → 跳过
+//  10.6 译者回传归并（新，S19）：每条回传按 S18 判三种结果，互斥——未归并 / 与术语表不一致 / 译法不在译文里，每条 FAIL。
+//       处置是补登记或改台账、不动译文：这类登记类 FAIL 不写 reject 事件（D17），不占"同 chunk 打回 ≤2"的额度
 //
 // 单次判定语义：本脚本只做一次判定 + 明确退出码（0=过 / 1=打回+FAIL 清单）。
 // 「同 chunk 机械打回 ≤2 次升级」的计数归 status.mjs（M1b），本脚本不读不写计数。
@@ -28,6 +32,14 @@
 //
 // 结果落盘：译文位于 */translated-chunks/ 下时，每次运行追加一条记录到上级 verify-results.json。
 //   ⚠ 该文件是流水缓存非事实源：终检（final-gate）不信任它，会对最终译文重跑本脚本。
+//   记录带 projectionSha = 投影正文（去掉源锚行）的 sha（S19 / D19）：status 据此判"这个 chunk 的投影在它校验之后变没变"——
+//   锚行带着术语表的 sha，术语表每改一次每个 chunk 的投影文件都会变，去掉它正文只在本 chunk 的条目变了时才变。
+//
+// 自动读（译文位于 */translated-chunks/ 下时，S19 / D18）：回传件 termbase/return-chunk-<NN>.md、术语表（目录序第一个 glossary-*）、
+//   回传检查用的登记表（--keep-list 优先，否则目录序第一个 keep-list-*.json）。为什么要自动读登记表：SKILL.md Step 5 的调用行
+//   没有 --keep-list，不读的话 keep-list 与 ignored 里已登记的回传会被成批误报"未归并"。既有 keep-list 检查的输入不变（仍只在
+//   --keep-list 时才有）。另有一条 CLI 层 WARN：投影头的 glossary sha ≠ 现行术语表的 sha → "投影早于现行术语表"——只 WARN 不 FAIL，
+//   登记与流程问题不占译文的打回计数（status 会拦）。
 //
 // CLI: node verify-mech.mjs <original.md> <translated.md> [--keep-list <path>] [--brief <path>] [--max-annotations N] [--json]
 // Module: import { verify } from "./verify-mech.mjs"
@@ -38,6 +50,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
 import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors } from "./termbase.mjs";
+import { findGlossaryFile, loadRegistry, parseGlossary, parseReturnLedger, projectionBody, resolveReturns, sha12 } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // ---------- 文本抽取（fork 源继承，行为不回归） ----------
@@ -148,6 +161,8 @@ export function subsetDiff(originals, translations) {
 
 // ---------- keep-list 校验（fork 源继承） ----------
 
+// 只保留四键的旧读法。CLI 自 S19 起改用 termbase 的 loadRegistry（四键逐式相同、多读一个 ignored）；这个导出留给
+// termbase.test.mjs 对照 loadRegistry 的四键与失败文案，不在本模块内调用。
 export function loadKeepList(p) {
   if (!p) return null;
   let raw;
@@ -563,6 +578,34 @@ export function verify(originalText, translatedText, opts = {}) {
     }
   }
 
+  // 10.5 / 10.6 译者回传（S19）：returns 是 S17 parseReturnLedger 的结果 { entries, bad }；缺省 / null 整段跳过（既有调用方不受影响），
+  //      空台账零检查。先 return-format（坏行每条 FAIL，文件内行序）后 return-merged（resolveReturns 的三张问题表，按 S19 的顺序
+  //      未归并 → 与表不一致 → 不在译文里，各表内文件内行序；message 按 why 三选一，文案逐字）。
+  //      处置是补登记或改台账、不动译文：appendResultLog 不为这类 FAIL 写 reject 事件（D17）。
+  const returns = opts.returns ?? null;
+  if (returns && typeof returns === "object") {
+    const badLines = Array.isArray(returns.bad) ? returns.bad : [];
+    const entries = Array.isArray(returns.entries) ? returns.entries : [];
+    if (badLines.length || entries.length) {
+      for (const line of badLines) {
+        fails.push({ check: "return-format", message: `译者回传台账有解析不了的行：${line}——每行写成 \`English :: 译法\`（# 起头是注释）`, detail: { line } });
+      }
+      // registry 缺省用 keepList（显式 null = 没有登记表，不回落）；glossary / registry 为 null 时对应的规则跳过（S18）——
+      // 没有表就没有终态，回传落未归并。
+      const registry = opts.registry === undefined ? keepList : opts.registry;
+      const { unmerged, conflict, stale } = resolveReturns([{ nn: chunkNn, entries, text: translatedText }], opts.glossary ?? null, registry);
+      for (const r of [...unmerged, ...conflict, ...stale]) {
+        const message =
+          r.why === "与表不一致"
+            ? `译者回传与术语表不一致：「${r.en}」已登记为「${r.zhMain}」，本 chunk 译「${r.zh}」——改译文；或把「${r.zh}」加为别名并复检其它 chunk`
+            : r.why === "不在译文里"
+              ? `译者回传的译法不在译文里：「${r.en}」译「${r.zh}」——回传件是译文的台账，改了译文就同步改它`
+              : `译者回传未归并：「${r.en}」本 chunk 译「${r.zh}」${r.why === "ignored 理由为空" ? "（ignored 理由为空）" : ""}——入 glossary 行 / keep-list 条目 / ignored 带理由后重跑（译文不作废）`;
+        fails.push({ check: "return-merged", message, detail: { en: r.en, zh: r.zh, why: r.why } });
+      }
+    }
+  }
+
   // 11. 注释密度（仅 WARN，不硬判）
   //    计数无法区分"金句原文括注 / 引用 / 专名括注 / 数据列表"与真正的"词级 spam"；
   //    能机械硬判的已在上面的 FAIL；过注与否的硬判留给语义层（审校 + 阶段B）。
@@ -627,15 +670,31 @@ function preview(s) {
 
 // ---------- 结果落盘 ----------
 
+// 译文位于 */translated-chunks/ 下 → { root: 运行目录, nn: 从译文文件名解析的 chunk 号（translated-chunk-NN.md；不合 → null） }；否则 null。
+// 落盘（appendResultLog）与 CLI 自动读三样（runCli）共用这一处判法，两边的 root / nn 才不会各算各的。
+function runLocation(translatedPath) {
+  const dir = path.dirname(translatedPath);
+  if (path.basename(dir) !== "translated-chunks") return null;
+  const nnM = path.basename(translatedPath).match(/chunk-(\d+)\.md$/);
+  return { root: path.resolve(dir, ".."), nn: nnM ? Number(nnM[1]) : null };
+}
+
+// 登记类 FAIL（S19 / D17）：return-format / return-merged——处置是补登记或改台账，不动译文。
+const REGISTRY_CLASS_CHECKS = new Set(["return-merged", "return-format"]);
+
+// handoff 投影的源锚行（renderProjection 的第二行）里的 glossary sha：`# 源锚：glossary sha <12 位> × chunk …`。
+// 行首缩进的也算（与 projectionBody 同口径）；取不到（不是 handoff 格式）就不比、projectionSha 也记 null。
+const PROJECTION_HEAD_RE = /^[ \t]*# 源锚：glossary sha ([0-9a-f]{12}) /m;
+
 // 追加一条运行记录到 translation 根目录的 verify-results.json。
 // 格式 = { results: [...] } 包装（M1b status.mjs 冻结接口：按 nn 取每 chunk 末条为"最新"）；
 // M1a 旧裸数组格式读入时收编为 results（向后兼容）。nn 从译文文件名解析（translated-chunk-NN.md）。
 // 仅当译文位于 */translated-chunks/ 下时生效；任何异常静默跳过（落盘是旁路功能，不能拖垮校验）。
 function appendResultLog(translatedPath, record) {
   try {
-    const dir = path.dirname(translatedPath);
-    if (path.basename(dir) !== "translated-chunks") return null;
-    const root = path.resolve(dir, "..");
+    const loc = runLocation(translatedPath);
+    if (!loc) return null;
+    const { root, nn } = loc;
     const logPath = path.join(root, "verify-results.json");
     let data = { results: [] };
     try {
@@ -645,14 +704,15 @@ function appendResultLog(translatedPath, record) {
     } catch (_e) {
       data = { results: [] }; // 不存在或损坏 → 重建
     }
-    const nnM = path.basename(translatedPath).match(/chunk-(\d+)\.md$/);
-    const nn = nnM ? Number(nnM[1]) : null;
     data.results.push(nn != null ? { ...record, nn } : record);
     fs.writeFileSync(logPath, JSON.stringify(data, null, 2));
     // S2④：verify 环节进事件流（reject/verify-pass——status.mjs 计数器事实源：机械打回 ≤2
     // 由 reject 事件派生；final-gate 终检走 verify() 纯函数重执行，不产事件、不污染计数器）。
     // best-effort：事件落流失败不拖垮校验主流程（与落盘同为旁路）。
-    if (nn != null) {
+    // 登记类 FAIL 不写 reject（D17）：reject 数的是译文被打回的次数，回传在归并前必 FAIL 一次，
+    // 占"同 chunk 打回 ≤2"的额度没有意义——记录照写（上面已落盘），只是不进事件流。
+    const registryClassOnly = !record.passed && (record.failChecks ?? []).length > 0 && record.failChecks.every((c) => REGISTRY_CLASS_CHECKS.has(c));
+    if (nn != null && !registryClassOnly) {
       try {
         appendEvents(root, { ev: record.passed ? "verify-pass" : "reject", nn, detail: `failChecks:${(record.failChecks ?? []).join(",") || "-"}` });
       } catch (_e2) { /* 旁路静默 */ }
@@ -701,11 +761,16 @@ function printHelp() {
   8. 中英间距：中文与 ASCII 字母/数字间须有空格
   9. 防空洞化：段落计数比 < 0.6 或散文长度比 < 0.35（brief 可调）
   10. 术语兑现（R8-c）：投影条目（--projection，handoff.mjs 生成）既定译名/别名未出现即打回；缺省跳过
+  10.5 译者回传台账格式：termbase/return-chunk-<NN>.md 里解析不了的行每条 FAIL（译文在 */translated-chunks/ 下时自动读；没有则跳过）
+  10.6 译者回传归并：每条回传判未归并 / 与术语表不一致 / 译法不在译文里，每条 FAIL（登记类 FAIL 不写 reject 事件）
   11. （英文）注释密度超阈值 → 仅 WARN
 
 输入: chunk 原文 + 译文 + keep-list + brief（阈值来源；优先级 CLI > brief > 默认）
-输出: 退出码 0=过 / 1=打回；--json 出完整结果；译文在 */translated-chunks/ 下时追加 verify-results.json
+      译文在 */translated-chunks/ 下时自动读三样：回传件 termbase/return-chunk-<NN>.md（NN 取自译文文件名）、术语表（目录序第一个
+      glossary-*）、回传检查用的登记表（--keep-list 优先，否则目录序第一个 keep-list-*.json；既有 keep-list 检查仍只在 --keep-list 时才有）
+输出: 退出码 0=过 / 1=打回；--json 出完整结果；译文在 */translated-chunks/ 下时追加 verify-results.json（记录带 projectionSha）
       （终检不信任该文件，会对最终译文重跑）
+      WARN：投影头的 glossary sha ≠ 现行术语表的 sha → 投影早于现行术语表（先重跑 handoff.mjs 再校验）；只 WARN 不 FAIL
 退出码补充: 4 = 经 symlink 调用防呆拒绝（S3⑤——CLI 守卫前置，先于上列判定）
 
 升级计数（同 chunk ≤2 次打回）归 status.mjs（M1b），本脚本不计数。`);
@@ -725,15 +790,18 @@ export function runCli(args) {
     console.error(`❌ 文件读取失败：${e.message}`);
     process.exit(1);
   }
-  let keepList = null;
+  // 登记表按 loadRegistry 读（keepList 四键之外多读 ignored——回传归并判定要用）；既有 keep-list 检查的输入不变：
+  // 仍只在给了 --keep-list 时才有（四键逐式相同，所以同一个对象直接当 keepList 传）。
+  let registry = null;
   if (opts.keepListPath) {
     try {
-      keepList = loadKeepList(opts.keepListPath);
+      registry = loadRegistry(opts.keepListPath);
     } catch (e) {
       console.error(`❌ ${e.message}`);
       process.exit(1);
     }
   }
+  const keepList = opts.keepListPath ? registry : null;
   let briefTh = {};
   if (opts.briefPath) {
     try {
@@ -754,11 +822,51 @@ export function runCli(args) {
       process.exit(1);
     }
   }
-  const result = verify(originalText, translatedText, { keepList, projectionText, chunkNn: opts.chunkNn ?? null, waivers: opts.waivers ?? null, ...briefTh });
+  // 自动读三样（S19 / D18）：译文在 translated-chunks/ 下时从 root 读，不存在的按缺省——回传件（NN 取自译文文件名、两位补零，
+  // --chunk-nn 不参与）、术语表、回传检查用的登记表（给了 --keep-list 就用它，否则目录序第一个 keep-list-*.json，与 findGlossaryFile
+  // 同一种目录序）。为什么要自动读登记表：SKILL.md Step 5 的调用行没有 --keep-list，靠它的话 keep-list 与 ignored 里已登记的回传
+  // 会被成批误报"未归并"。读得出但解析不了（keep-list JSON 损坏）按 --keep-list 同样处理：报错退出 1——静默按空表判会把回传成批误判。
+  const loc = runLocation(pos[1]);
+  let glossary = null;
+  let glossaryText = null;
+  let returns = null;
+  if (loc) {
+    try {
+      if (loc.nn != null) {
+        const returnPath = path.join(loc.root, "termbase", `return-chunk-${String(loc.nn).padStart(2, "0")}.md`);
+        if (fs.existsSync(returnPath)) returns = parseReturnLedger(fs.readFileSync(returnPath, "utf-8"));
+      }
+      const glossaryPath = findGlossaryFile(loc.root);
+      if (glossaryPath) {
+        glossaryText = fs.readFileSync(glossaryPath, "utf-8");
+        glossary = parseGlossary(glossaryText);
+      }
+      if (!registry) {
+        const keepName = fs.readdirSync(loc.root).find((f) => /^keep-list-.*\.json$/.test(f));
+        if (keepName !== undefined) registry = loadRegistry(path.join(loc.root, keepName));
+      }
+    } catch (e) {
+      console.error(`❌ 自动读取失败（回传件 / 术语表 / 登记表）：${e.message}`);
+      process.exit(1);
+    }
+  }
+  const result = verify(originalText, translatedText, { keepList, glossary, registry, returns, projectionText, chunkNn: opts.chunkNn ?? null, waivers: opts.waivers ?? null, ...briefTh });
+  // 投影早于现行术语表（S19，CLI 层——verify() 手里没有现行术语表的 sha）：投影头的 glossary sha 与术语表文件文本的 sha12
+  // （与 handoff.mjs renderProjection 写进锚行的那一个同算法同值）不等 → 只 WARN 不 FAIL：登记与流程问题不该占译文的打回计数，
+  // status 会拦。取不到就不比：投影没有源锚行、或没有术语表。
+  const projGlossarySha = projectionText != null ? projectionText.match(PROJECTION_HEAD_RE)?.[1] ?? null : null;
+  const currentGlossarySha = glossaryText !== null ? sha12(glossaryText) : null;
+  if (projGlossarySha !== null && currentGlossarySha !== null && projGlossarySha !== currentGlossarySha) {
+    result.warns.push(`投影早于现行术语表（投影 ${projGlossarySha}，现行 ${currentGlossarySha}）——先重跑 handoff.mjs 再校验`);
+  }
   // 节级 sha 表（S2① 三脚本同源锚）：与 status.mjs sectionSlices 同推导——机械校验判据仍以
   // 整 chunk translationSha 为闸（数字/代码等检查是 chunk 全局语义，不随节放宽），节表供
   // 下游 delta 队列与对账消费。
   const sectionTable = sectionSlices(translatedText).map(({ id, title, sha }) => ({ id, title, sha }));
+  // 投影正文（去掉锚行）的 sha（S19 / D19）：status 拿它比的是落盘的 handoff 投影，锚行带着术语表 sha，术语表每改一次每个 chunk 的
+  // 投影文件都会变，去掉它正文只在本 chunk 的条目变了时才变。不带投影为 null；不是 handoff 格式的投影（没有源锚行）同样记 null——
+  // status 把 null 当"没带投影"提示，而它的正文永远对不上落盘投影，记 sha 只会让阶段无谓地回到 verify。
+  const projectionSha = projectionText != null && PROJECTION_HEAD_RE.test(projectionText) ? sha12(projectionBody(projectionText)) : null;
   appendResultLog(pos[1], {
     time: new Date().toISOString(),
     original: path.basename(pos[0]),
@@ -767,6 +875,7 @@ export function runCli(args) {
     // 字段名 = status/merge/handoff 三消费方的冻结契约（M3 首跑实测漂移：曾误写 translatedSha1，
     // verify 永远判 stale，chunk 卡死在 verify 阶段——生产者自测断言同错故隔离测试不暴露）。
     translationSha: crypto.createHash("sha1").update(translatedText).digest("hex").slice(0, 12),
+    projectionSha,
     sections: sectionTable,
     passed: result.passed,
     failChecks: [...new Set(result.fails.map((f) => f.check))],

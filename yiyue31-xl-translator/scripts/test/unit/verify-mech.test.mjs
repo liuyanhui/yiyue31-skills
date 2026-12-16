@@ -18,6 +18,7 @@ import { createRequire } from "node:module";
 
 import { verify, parseBrief, parseProjection, numberVariants, extractNumbers, englishRuns, spacingViolations, paragraphUnits, stripMechanical, stripHeadingAnchors, fenceAwareAnnotationMatches, checkKeepList, parseWaivers, extractCode, duplicateAnnotations } from "../../verify-mech.mjs";
 import { findDuplicateKeeps, isExemptAnnotation, parseLedger, parseSpecialPhrases, stripHeadingAnchors as stripHeadingAnchorsFromTermbase } from "../../termbase.mjs";
+import { parseGlossary, parseReturnLedger, projectionBody, sha12 } from "../../termbase.mjs";
 
 const require = createRequire(import.meta.url);
 // fork 源只读引用（对照测试用；绝不回写）。路径：scripts/ → 上两级到 skills 根 → 兄弟 skill
@@ -743,4 +744,376 @@ test("TA10 stripHeadingAnchors 抽取：stripMechanical 对五个夹具（带锚
   assert.equal(stripHeadingAnchors("para\n\n*B*\n\n# A\nnot italic"), "para\n\n*B*\n\n# A\nnot italic", "非标题后的斜体行、标题后的非斜体行：都不动");
   assert.equal(stripHeadingAnchors("####### Seven\n*B*"), "####### Seven\n*B*", "7 个 # 不算标题");
   assert.equal(stripHeadingAnchors(""), "");
+});
+
+// ---------- TB5 / TB6：译者回传两项检查、CLI 自动读与记录（S19；TC-B-03） ----------
+// 夹具：原文不含回传的英文——第 4 项 keep-list 不参与，结果里只有回传两项；译文没有 ASCII，其余各项干净。
+
+const TB5_O = "The plant opens next year.";
+const TB5_T = "千兆工厂明年投产。";
+const TB5_T_STALE = "工厂明年投产。";
+const TB5_LEDGER = { entries: [{ en: "gigafactory", zh: "千兆工厂" }], bad: [] };
+const TB5_GLOSSARY = parseGlossary("| English | 中文 |\n|---|---|\n| agent | 智能体 |\n| harness | 外壳 | 客户端 |\n");
+const TB5_GLOSSARY_GF = parseGlossary("| English | 中文 |\n|---|---|\n| gigafactory | 超级工厂 |\n");
+const TB5_REG = { keep: [], properNouns: [], abbreviations: [], scoped: {}, ignored: [] };
+const TB5_UNMERGED = {
+  check: "return-merged",
+  message: "译者回传未归并：「gigafactory」本 chunk 译「千兆工厂」——入 glossary 行 / keep-list 条目 / ignored 带理由后重跑（译文不作废）",
+  detail: { en: "gigafactory", zh: "千兆工厂", why: "未归并" },
+};
+
+test("TB5-1 returns 缺省与空台账都零检查：缺省 / null / 空台账 / 只写 `# 无表外术语` 的解析结果，结果与改前（ac1bc24）实取的 JSON 逐字节相同；INHERITED 对照夹具带空台账仍与 fork 源一致、不出回传类 FAIL", () => {
+  // 改前实取（HEAD ac1bc24 的 verify() 对同一夹具的 JSON.stringify）：returns 缺省时输出逐字节不变
+  const NOKEEP_PINNED = '{"passed":true,"fails":[],"warns":[],"stats":{"annotationCount":0,"maxAnnotations":10,"originalNumbers":2,"missingNumbers":0,"enWords":1,"latinRatio":0.04,"spacingViolations":0,"oParas":3,"tParas":3,"paraRatio":1,"proseBytesO":184,"proseBytesT":156,"lenRatio":0.85},"thresholds":{"maxAnnotations":10,"maxEnRun":6,"minParaRatio":0.6,"minLenRatio":0.35,"maxSpacing":0,"paraAbsTol":3,"lenFloor":800}}';
+  const KEEP_PINNED = '{"passed":false,"fails":[{"check":"keep-list","message":"keep-list 条目被改写（应原样保留英文）：IDs","detail":"IDs"}],"warns":[],"stats":{"annotationCount":0,"maxAnnotations":10,"originalNumbers":2,"missingNumbers":0,"enWords":1,"latinRatio":0.04,"spacingViolations":0,"oParas":3,"tParas":3,"paraRatio":1,"proseBytesO":182,"proseBytesT":156,"lenRatio":0.86},"thresholds":{"maxAnnotations":10,"maxEnRun":6,"minParaRatio":0.6,"minLenRatio":0.35,"maxSpacing":0,"paraAbsTol":3,"lenFloor":800}}';
+  assert.equal(JSON.stringify(verify(O_BASE, T_BASE)), NOKEEP_PINNED, "缺省（不传 opts.returns）与改前逐字节相同");
+  for (const returns of [undefined, null, { entries: [], bad: [] }, parseReturnLedger("# 无表外术语\n")]) {
+    const label = `returns=${JSON.stringify(returns)}`;
+    assert.equal(JSON.stringify(verify(O_BASE, T_BASE, { returns })), NOKEEP_PINNED, `${label}：与改前逐字节相同`);
+    assert.equal(JSON.stringify(verify(O_BASE, T_BASE, { keepList: KEEP, returns })), KEEP_PINNED, `${label}（带 keepList）：与改前逐字节相同`);
+  }
+  // 对照：INHERITED 夹具里唯一带 keepList 的那条，带空台账 → 继承项仍与 fork 一致，且没有回传类 FAIL
+  const r = assertForkAgrees("TB5-1", O_BASE, T_BASE, { keepList: KEEP, returns: { entries: [], bad: [] } });
+  assert.deepEqual(checksOf(r), ["keep-list"]);
+  // 对照：同一夹具给一条回传 → 新检查出 FAIL（上面的零检查是因为台账为空，不是检查没接上）；译法不在译文里
+  const hit = verify(O_BASE, T_BASE, { keepList: KEEP, returns: { entries: [{ en: "gigafactory", zh: "千兆工厂" }], bad: [] } });
+  assert.equal(hit.passed, false);
+  assert.deepEqual(checksOf(hit), ["keep-list", "return-merged"]);
+});
+
+test("TB5-2 三种结果各一条 return-merged FAIL，message 与 detail 逐字照 S19（未归并 / ignored 理由为空 / 与表不一致 / 不在译文里）；已归并的四种落位零 FAIL（对照）", () => {
+  // 未归并：表里、三列表、ignored 都没有它
+  const un = verify(TB5_O, TB5_T, { returns: TB5_LEDGER, glossary: TB5_GLOSSARY, registry: TB5_REG });
+  assert.equal(un.passed, false);
+  assert.deepEqual(un.fails, [TB5_UNMERGED]);
+  // 未归并——只有空理由的 ignored 条目：带那个括注，why = ignored 理由为空
+  const emptyReason = verify(TB5_O, TB5_T, { returns: TB5_LEDGER, glossary: TB5_GLOSSARY, registry: { ...TB5_REG, ignored: [{ term: "Gigafactory", reason: "  " }] } });
+  assert.deepEqual(emptyReason.fails, [{
+    check: "return-merged",
+    message: "译者回传未归并：「gigafactory」本 chunk 译「千兆工厂」（ignored 理由为空）——入 glossary 行 / keep-list 条目 / ignored 带理由后重跑（译文不作废）",
+    detail: { en: "gigafactory", zh: "千兆工厂", why: "ignored 理由为空" },
+  }]);
+  // 与表不一致：glossary 登记为「超级工厂」，本 chunk 译「千兆工厂」
+  const conflict = verify(TB5_O, TB5_T, { returns: TB5_LEDGER, glossary: TB5_GLOSSARY_GF, registry: TB5_REG });
+  assert.deepEqual(conflict.fails, [{
+    check: "return-merged",
+    message: "译者回传与术语表不一致：「gigafactory」已登记为「超级工厂」，本 chunk 译「千兆工厂」——改译文；或把「千兆工厂」加为别名并复检其它 chunk",
+    detail: { en: "gigafactory", zh: "千兆工厂", why: "与表不一致" },
+  }]);
+  // 不在译文里：译文没有这个译法；它优先于与表不一致（同一术语在表里、译法也不同，只报 stale）
+  const stale = verify(TB5_O, TB5_T_STALE, { returns: TB5_LEDGER, glossary: TB5_GLOSSARY_GF, registry: TB5_REG });
+  assert.deepEqual(stale.fails, [{
+    check: "return-merged",
+    message: "译者回传的译法不在译文里：「gigafactory」译「千兆工厂」——回传件是译文的台账，改了译文就同步改它",
+    detail: { en: "gigafactory", zh: "千兆工厂", why: "不在译文里" },
+  }]);
+  // 对照：四种落位 → 零 FAIL、整份通过
+  const ok = (label, opts) => {
+    const r = verify(TB5_O, TB5_T, { returns: TB5_LEDGER, ...opts });
+    assert.deepEqual(r.fails, [], `${label}：${JSON.stringify(r.fails)}`);
+    assert.equal(r.passed, true, label);
+  };
+  ok("glossary 主译名", { glossary: parseGlossary("| English | 中文 |\n|---|---|\n| gigafactory | 千兆工厂 |\n"), registry: TB5_REG });
+  ok("glossary 别名（第二列按 / 拆）", { glossary: parseGlossary("| English | 中文 |\n|---|---|\n| gigafactory | 超级工厂/千兆工厂 |\n"), registry: TB5_REG });
+  ok("keep-list 三列表（大小写不敏感）", { glossary: null, registry: { ...TB5_REG, keep: ["Gigafactory"] } });
+  ok("ignored 带理由", { glossary: null, registry: { ...TB5_REG, ignored: [{ term: "gigafactory", reason: "主 agent 判为普通词组" }] } });
+});
+
+test("TB5-3 顺序：return-format 在前（坏行按文件内行序）、return-merged 在后（未归并 → 与表不一致 → 不在译文里，各表内按文件内行序）；两项都排在 R8-c 的 term-fidelity 之后；坏行文案与 detail 逐字照 S19", () => {
+  const o = "The gigafactory runs the agent harness through pipelines.";
+  const t = "千兆工厂运行代理。"; // 没有外壳 → 不在译文里；agent 译「代理」→ 与表不一致；没有管线 → term-fidelity
+  const glossary = parseGlossary("| English | 中文 |\n|---|---|\n| agent | 智能体 |\n| harness | 外壳 |\n| pipeline | 管线 |\n");
+  const returns = parseReturnLedger(["# 译者回传", "坏行甲（没有分隔符）", "harness :: 外壳", "gigafactory :: 千兆工厂", "坏行乙 ::", "agent :: 代理"].join("\n"));
+  assert.deepEqual(returns.bad, ["坏行甲（没有分隔符）", "坏行乙 ::"]);
+  const r = verify(o, t, { returns, glossary, registry: TB5_REG, projectionText: "pipeline :: 管线\n" });
+  assert.equal(r.passed, false);
+  assert.deepEqual(r.fails.map((f) => f.check), ["term-fidelity", "return-format", "return-format", "return-merged", "return-merged", "return-merged"]);
+  assert.deepEqual(r.fails.slice(1), [
+    { check: "return-format", message: "译者回传台账有解析不了的行：坏行甲（没有分隔符）——每行写成 `English :: 译法`（# 起头是注释）", detail: { line: "坏行甲（没有分隔符）" } },
+    { check: "return-format", message: "译者回传台账有解析不了的行：坏行乙 ::——每行写成 `English :: 译法`（# 起头是注释）", detail: { line: "坏行乙 ::" } },
+    { check: "return-merged", message: "译者回传未归并：「gigafactory」本 chunk 译「千兆工厂」——入 glossary 行 / keep-list 条目 / ignored 带理由后重跑（译文不作废）", detail: { en: "gigafactory", zh: "千兆工厂", why: "未归并" } },
+    { check: "return-merged", message: "译者回传与术语表不一致：「agent」已登记为「智能体」，本 chunk 译「代理」——改译文；或把「代理」加为别名并复检其它 chunk", detail: { en: "agent", zh: "代理", why: "与表不一致" } },
+    { check: "return-merged", message: "译者回传的译法不在译文里：「harness」译「外壳」——回传件是译文的台账，改了译文就同步改它", detail: { en: "harness", zh: "外壳", why: "不在译文里" } },
+  ]);
+  // 对照：只有坏行、没有回传条目 → 只有 return-format（坏行与条目各判各的）
+  const onlyBad = verify(TB5_O, TB5_T, { returns: { entries: [], bad: ["坏行"] }, glossary: TB5_GLOSSARY, registry: TB5_REG });
+  assert.deepEqual(onlyBad.fails.map((f) => f.check), ["return-format"]);
+});
+
+test("TB5-4 旧形态 keepList（没有 ignored / scoped 键）当缺省登记表、glossary 为 null：不抛；三列表里有它 → 归并不报，没有 → 未归并（不是与表不一致）；显式 registry: null 不回落 keepList；显式给了登记表就不看 keepList", () => {
+  const oldKl = { keep: ["gigafactory"], properNouns: [], abbreviations: [] };
+  assert.equal("ignored" in oldKl || "scoped" in oldKl, false, "夹具须是旧形态");
+  const merged = verify(TB5_O, TB5_T, { keepList: oldKl, glossary: null, returns: TB5_LEDGER });
+  assert.deepEqual(merged.fails, []);
+  assert.equal(merged.passed, true);
+  const un = verify(TB5_O, TB5_T, { keepList: { keep: [], properNouns: [], abbreviations: [] }, glossary: null, returns: TB5_LEDGER });
+  assert.deepEqual(un.fails, [TB5_UNMERGED], "没有 glossary 就没有「与表不一致」，只有未归并");
+  // 显式 null：登记表规则跳过，不回落 keepList（CLI 在没有 keep-list 文件时就是这一态）
+  const explicitNull = verify(TB5_O, TB5_T, { keepList: oldKl, registry: null, glossary: null, returns: TB5_LEDGER });
+  assert.deepEqual(explicitNull.fails, [TB5_UNMERGED]);
+  // 显式登记表：keepList 缺省（null）也归并
+  const explicitReg = verify(TB5_O, TB5_T, { registry: { ...TB5_REG, keep: ["gigafactory"] }, glossary: null, returns: TB5_LEDGER });
+  assert.deepEqual(explicitReg.fails, []);
+  assert.equal(explicitReg.passed, true);
+});
+
+// CLI 夹具：译文在 <root>/translated-chunks/ 下，root 里按需放 termbase/return-chunk-<NN>.md、glossary-*.md、keep-list-*.json
+function tbCliRoot(prefix) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const root = path.join(tmp, "run");
+  const chunkDir = path.join(root, "translated-chunks");
+  fs.mkdirSync(path.join(root, "termbase"), { recursive: true });
+  fs.mkdirSync(chunkDir, { recursive: true });
+  return { tmp, root, chunkDir };
+}
+function tbCli(o, t, extra = []) {
+  const { spawnSync } = require("node:child_process");
+  const run = spawnSync(process.execPath, [SCRIPT, o, t, "--json", ...extra], { encoding: "utf-8" });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr, json: () => JSON.parse(run.stdout) };
+}
+function tbRecords(root) {
+  return JSON.parse(fs.readFileSync(path.join(root, "verify-results.json"), "utf-8")).results;
+}
+function tbEvents(root) {
+  const p = path.join(root, "events.jsonl");
+  return fs.existsSync(p) ? fs.readFileSync(p, "utf-8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+}
+
+test("TB5-5 登记类 FAIL 不写 reject 事件（D17）：只有 return-merged / 只有 return-format → 记录照写（passed=false、failChecks 如实）、events.jsonl 不多 reject；对照：混有译文类 FAIL（number-fidelity）照写 reject；通过照写 verify-pass", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-tb5-");
+  try {
+    const o = path.join(root, "chunk-01-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-01.md");
+    const returnPath = path.join(root, "termbase", "return-chunk-01.md");
+    fs.writeFileSync(o, "The plant opens next year. It costs 42 dollars.");
+    const T_PASS = "千兆工厂明年投产。耗资 42 美元。";
+    const T_NONUM = "千兆工厂明年投产。"; // 丢数字 42 → number-fidelity（译文类 FAIL）
+    const run = (translated, returnText) => {
+      fs.writeFileSync(t, translated);
+      if (returnText == null) fs.rmSync(returnPath, { force: true });
+      else fs.writeFileSync(returnPath, returnText);
+      return tbCli(o, t);
+    };
+    // ① 只有 return-merged：记录写了、事件没有
+    let r = run(T_PASS, "gigafactory :: 千兆工厂\n");
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.json().fails.map((f) => f.check), ["return-merged"]);
+    assert.equal(tbRecords(root).at(-1).passed, false);
+    assert.deepEqual(tbRecords(root).at(-1).failChecks, ["return-merged"]);
+    assert.deepEqual(tbEvents(root), [], "登记类 FAIL 不写 reject（也不写 verify-pass）");
+    // ② 只有 return-format
+    r = run(T_PASS, "# 回传\n没有分隔符的坏行\n");
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.json().fails.map((f) => f.check), ["return-format"]);
+    assert.deepEqual(tbRecords(root).at(-1).failChecks, ["return-format"]);
+    assert.deepEqual(tbEvents(root), []);
+    assert.equal(tbRecords(root).length, 2, "记录照写：两次都落盘");
+    // ③ 对照：混有译文类 FAIL → 照写 reject，detail 带两项
+    r = run(T_NONUM, "gigafactory :: 千兆工厂\n");
+    assert.equal(r.status, 1);
+    assert.deepEqual(tbRecords(root).at(-1).failChecks, ["number-fidelity", "return-merged"]);
+    const evs = tbEvents(root);
+    assert.equal(evs.length, 1);
+    assert.equal(evs[0].ev, "reject");
+    assert.equal(evs[0].nn, 1);
+    assert.equal(evs[0].detail, "failChecks:number-fidelity,return-merged");
+    // ④ 对照：通过 → verify-pass 照写
+    r = run(T_PASS, null);
+    assert.equal(r.status, 0);
+    assert.equal(tbEvents(root).at(-1).ev, "verify-pass");
+    assert.equal(tbEvents(root).at(-1).nn, 1);
+    assert.equal(tbRecords(root).length, 4);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TB6-1 CLI 自动读三样（译文在 translated-chunks/ 下）：回传件 termbase/return-chunk-<NN>.md（NN 取自译文文件名两位补零，--chunk-nn 不参与）、术语表（findGlossaryFile）、登记表（目录序第一个 keep-list-*.json；--keep-list 显式优先）；没有回传件 / 只写 `# 无表外术语` / 译文不在 translated-chunks/ 下 → 不触发", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-tb6a-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const returnPath = path.join(root, "termbase", "return-chunk-03.md");
+    const glossaryPath = path.join(root, "glossary-demo.md");
+    const keepPath = path.join(root, "keep-list-demo.json");
+    const G_PLAIN = "| English | 中文 |\n|---|---|\n| agent | 智能体 |\n";
+    const G_GF = "| English | 中文 |\n|---|---|\n| gigafactory | 超级工厂 |\n";
+    const REG_IGNORED = { ...TB5_REG, ignored: [{ term: "gigafactory", reason: "主 agent 判为普通词组" }] };
+    fs.writeFileSync(o, TB5_O);
+    fs.writeFileSync(t, TB5_T);
+    fs.writeFileSync(glossaryPath, G_PLAIN);
+    fs.writeFileSync(keepPath, JSON.stringify(TB5_REG));
+    const run = (extra = []) => tbCli(o, t, extra);
+    const checks = (r) => r.json().fails.map((f) => f.check);
+    // 没有回传件 → 不触发
+    let r = run();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, []);
+    // 只写注释（无表外术语）→ 不触发
+    fs.writeFileSync(returnPath, "# 无表外术语\n");
+    r = run();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, []);
+    // 回传件读到了：术语表与登记表都自动读到、都没有它 → 未归并（文案与 verify() 一致）
+    fs.writeFileSync(returnPath, "gigafactory :: 千兆工厂\n");
+    r = run();
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, [TB5_UNMERGED]);
+    // --chunk-nn 不参与：给 5 仍读译文文件名里的 03
+    r = run(["--chunk-nn", "5"]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.deepEqual(checks(r), ["return-merged"]);
+    // 术语表自动读到了：表里登记为「超级工厂」→ 与表不一致
+    fs.writeFileSync(glossaryPath, G_GF);
+    r = run();
+    assert.equal(checks(r).join(), "return-merged");
+    assert.equal(r.json().fails[0].message, "译者回传与术语表不一致：「gigafactory」已登记为「超级工厂」，本 chunk 译「千兆工厂」——改译文；或把「千兆工厂」加为别名并复检其它 chunk");
+    // 登记表自动读到了（没传 --keep-list）：ignored 带理由 → 归并、零 FAIL
+    fs.writeFileSync(glossaryPath, G_PLAIN);
+    fs.writeFileSync(keepPath, JSON.stringify(REG_IGNORED));
+    r = run();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, []);
+    // --keep-list 显式优先：显式给的文件没有它 → 仍 FAIL（目录里自动读到的那个有它）
+    const explicit = path.join(tmp, "explicit-keep-list.json");
+    fs.writeFileSync(explicit, JSON.stringify(TB5_REG));
+    r = run(["--keep-list", explicit]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, [TB5_UNMERGED]);
+    // 反过来：显式给的文件有它、目录里的没有 → 过
+    fs.writeFileSync(keepPath, JSON.stringify(TB5_REG));
+    fs.writeFileSync(explicit, JSON.stringify(REG_IGNORED));
+    r = run(["--keep-list", explicit]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, []);
+    // 目录序第一个 keep-list-*.json：两份，谁在前按 readdirSync 的顺序（与 findGlossaryFile 同一种目录序）
+    fs.rmSync(keepPath);
+    fs.writeFileSync(path.join(root, "keep-list-a.json"), JSON.stringify(REG_IGNORED));
+    fs.writeFileSync(path.join(root, "keep-list-b.json"), JSON.stringify(TB5_REG));
+    const first = fs.readdirSync(root).find((f) => /^keep-list-.*\.json$/.test(f));
+    assert.ok(first === "keep-list-a.json" || first === "keep-list-b.json", `夹具：目录里恰有这两份（${first}）`);
+    r = run();
+    assert.equal(r.status, first === "keep-list-a.json" ? 0 : 1, `目录序第一个是 ${first}：${r.stdout}${r.stderr}`);
+    assert.deepEqual(checks(r), first === "keep-list-a.json" ? [] : ["return-merged"]);
+    // 对照：译文不在 translated-chunks/ 下 → 三样都不自动读（登记表清空、回传件在，也不报）
+    fs.rmSync(path.join(root, "keep-list-a.json"));
+    fs.rmSync(path.join(root, "keep-list-b.json"));
+    const tOutside = path.join(root, "translated-chunk-03.md");
+    fs.writeFileSync(tOutside, TB5_T);
+    r = tbCli(o, tOutside);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// handoff 格式的投影（renderProjection 的头：两行 # 注释，第二行是源锚）
+function tbProjection(glossarySha, chunkSha, nn = 3, body = "agent :: 智能体\nharness :: 外壳\n") {
+  return `# 机器生成（handoff.mjs）——勿手改；重跑覆盖\n# 源锚：glossary sha ${glossarySha} × chunk ${String(nn).padStart(2, "0")} 原文 sha ${chunkSha}\n${body}`;
+}
+const TB6_O = "The agent harness opens.";
+const TB6_T = "智能体外壳启用。";
+const TB6_G1 = "| English | 中文 |\n|---|---|\n| agent | 智能体 |\n| harness | 外壳 |\n";
+
+test("TB6-2 记录的 projectionSha：handoff 格式的投影 = sha12(projectionBody(投影))（锚行不计入——不等于整份文本的 sha；锚行变、正文不变 → 值不变）；不带投影 → null（键在）；非 handoff 格式的头 → null、不抛", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-tb6b-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    fs.writeFileSync(o, TB6_O);
+    fs.writeFileSync(t, TB6_T);
+    fs.writeFileSync(path.join(root, "glossary-demo.md"), TB6_G1);
+    const projA = path.join(root, "projection-a.md");
+    const projB = path.join(root, "projection-b.md");
+    const textA = tbProjection("aaaaaaaaaaaa", "0123456789ab");
+    const textB = tbProjection("bbbbbbbbbbbb", "ba9876543210", 7); // 锚行三处都不同，正文相同
+    fs.writeFileSync(projA, textA);
+    fs.writeFileSync(projB, textB);
+    // handoff 格式：= sha12(projectionBody(text))；锚行不计入
+    let r = tbCli(o, t, ["--projection", projA]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const recA = tbRecords(root).at(-1);
+    assert.equal(recA.projectionSha, sha12(projectionBody(textA)));
+    assert.match(recA.projectionSha, /^[0-9a-f]{12}$/);
+    assert.notEqual(recA.projectionSha, sha12(textA), "锚行不计入：不等于整份投影文本的 sha");
+    assert.equal(projectionBody(textA), projectionBody(textB), "夹具：两份投影正文相同");
+    // 锚行变、正文不变 → 值不变
+    r = tbCli(o, t, ["--projection", projB]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const recB = tbRecords(root).at(-1);
+    assert.equal(recB.projectionSha, recA.projectionSha);
+    // 不带投影 → null，键在
+    r = tbCli(o, t);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const recNone = tbRecords(root).at(-1);
+    assert.equal(Object.hasOwn(recNone, "projectionSha"), true);
+    assert.equal(recNone.projectionSha, null);
+    // 非 handoff 格式的头（# 投影）→ null、不抛；记录照写
+    const projPlain = path.join(root, "projection-plain.md");
+    const textPlain = "# 投影\nagent :: 智能体\nharness :: 外壳\n";
+    fs.writeFileSync(projPlain, textPlain);
+    r = tbCli(o, t, ["--projection", projPlain]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const recPlain = tbRecords(root).at(-1);
+    assert.equal(recPlain.projectionSha, null);
+    assert.equal(tbRecords(root).length, 4);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TB6-3 投影早于现行术语表（CLI 层 WARN，只 WARN 不 FAIL）：投影头 glossary sha = sha12(术语表文本) → 无 WARN；术语表改一字 → WARN 文案逐字（投影 …，现行 …）、passed 不变、退出码 0；非 handoff 格式的头 / 没有术语表 → 不比、不出 WARN", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-tb6c-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const glossaryPath = path.join(root, "glossary-demo.md");
+    fs.writeFileSync(o, TB6_O);
+    fs.writeFileSync(t, TB6_T);
+    const G2 = TB6_G1.replace("| harness | 外壳 |", "| harness | 外殻 |"); // 改一字
+    assert.notEqual(sha12(G2), sha12(TB6_G1));
+    fs.writeFileSync(glossaryPath, TB6_G1);
+    const projPath = path.join(root, "projection-chunk-03.md");
+    fs.writeFileSync(projPath, tbProjection(sha12(TB6_G1), sha12(TB6_O)));
+    const WARN_RE = /投影早于现行术语表/;
+    // 投影头的 sha = 现行术语表的 sha → 无 WARN
+    let r = tbCli(o, t, ["--projection", projPath]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.json().passed, true);
+    assert.equal(r.json().warns.some((w) => WARN_RE.test(w)), false);
+    // 术语表改一字 → WARN（文案逐字）；passed 不变、退出码 0；记录的 warnCount 计它
+    fs.writeFileSync(glossaryPath, G2);
+    const expected = `投影早于现行术语表（投影 ${sha12(TB6_G1)}，现行 ${sha12(G2)}）——先重跑 handoff.mjs 再校验`;
+    r = tbCli(o, t, ["--projection", projPath]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.json().passed, true, "只 WARN 不 FAIL");
+    assert.deepEqual(r.json().fails, []);
+    assert.deepEqual(r.json().warns, [expected]);
+    assert.equal(tbRecords(root).at(-1).warnCount, 1);
+    assert.equal(tbRecords(root).at(-1).passed, true);
+    // 非 --json：按既有 WARN 的样式打印
+    const { spawnSync } = require("node:child_process");
+    const plain = spawnSync(process.execPath, [SCRIPT, o, t, "--projection", projPath], { encoding: "utf-8" });
+    assert.equal(plain.status, 0);
+    assert.ok(plain.stdout.includes(`  ⚠ ${expected}`), plain.stdout);
+    // 重跑 handoff（锚行换成现行 sha）→ WARN 消
+    fs.writeFileSync(projPath, tbProjection(sha12(G2), sha12(TB6_O)));
+    r = tbCli(o, t, ["--projection", projPath]);
+    assert.equal(r.json().warns.some((w) => WARN_RE.test(w)), false);
+    // 取不到就不比 ①：非 handoff 格式的头
+    const projPlain = path.join(root, "projection-plain.md");
+    fs.writeFileSync(projPlain, "# 投影\nagent :: 智能体\nharness :: 外壳\n");
+    r = tbCli(o, t, ["--projection", projPlain]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.json().warns.some((w) => WARN_RE.test(w)), false);
+    // 取不到就不比 ②：没有术语表（投影头的 sha 还在）
+    fs.rmSync(glossaryPath);
+    fs.writeFileSync(projPath, tbProjection(sha12(TB6_G1), sha12(TB6_O)));
+    r = tbCli(o, t, ["--projection", projPath]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.json().warns.some((w) => WARN_RE.test(w)), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
