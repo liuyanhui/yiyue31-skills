@@ -16,6 +16,9 @@
 //     （glossary 行 / keep 条目 / ignored 带理由）→ PASS；keep-list 解析失败不下判定
 //   - 终检重推导带义项（批 B TB4，S15）：真 runHandoff 落盘的投影（含义项行）跑终检无"投影文件与重推导不一致"WARN；
 //     换成不含义项行的旧格式 → 有该 WARN、只报该 chunk、判定仍 PASS（纯函数那一半在 handoff.test.mjs TB4-1…6）
+//   - 终检接入译者回传（批 B TB8，S21）：与 Step 5 同参——未归并 / 坏行按违规 chunk FAIL（return-merged / return-format 逐条拆开、
+//     不截断）；只有登记类 FAIL 时三处文案走第三档「登记类：…不作废译文、不重审」，混有其它 FAIL 照旧；2.5 段传 returns；
+//     回传件缺失按空台账；不合规的回传件只 WARN；keep-list 解析失败时回传不下判定
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -34,6 +37,8 @@ import { runDerive } from "../../derive-bilingual.mjs";
 import { generate } from "../../probe.mjs";
 import { sectionSlices, appendEvents } from "../../status.mjs";
 import { runHandoff } from "../../handoff.mjs";
+import { verify } from "../../verify-mech.mjs";
+import { loadRegistry, parseGlossary, parseReturnLedger } from "../../termbase.mjs";
 import {
   runGate,
   parseLedger,
@@ -1387,6 +1392,376 @@ test("工作目录异常 → 退出码 2；PASS 后再跑（幂等重入）按�
   } finally {
     fs.rmSync(truthFile, { force: true });
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- 批 B TB8：终检接入译者回传（S21；TC-B-05） ----------
+// 夹具：默认 3 chunk 规格（无 termbase/、无 keep-list 文件），回传件按 S17 命名写进 termbase/return-chunk-<NN>.md。
+// chunk 02 译文含「贝塔工作流」「引用」「命中率」「贝塔注记」，原文没有频次 ≥3 的候选——写回传不牵动别的检查。
+// 三处登记类文案（S21 / §1.7 #17）同一句，这里用一个常量钉死。
+
+const REG_RADIUS = "登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审";
+const glossaryPathOf = (dir) => path.join(dir, "glossary-fintest.md");
+const writeReturn = (dir, n, text) => {
+  fs.mkdirSync(path.join(dir, "termbase"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "termbase", `return-chunk-${nn2(n)}.md`), text, "utf-8");
+};
+const reportOf = (dir) => fs.readFileSync(path.join(dir, "REPORT.md"), "utf-8");
+const pendingOf = (dir) => fs.readFileSync(path.join(dir, "pending.md"), "utf-8");
+const retFails = (r) => r.fails.filter((f) => f.check === "return-merged" || f.check === "return-format");
+const UNMERGED = (en, zh) => `译者回传未归并：「${en}」本 chunk 译「${zh}」——入 glossary 行 / keep-list 条目 / ignored 带理由后重跑（译文不作废）`;
+
+// Step 5（verify-mech.mjs CLI）对同一个 chunk 会给的回传入参（S19 / D18：术语表 findGlossaryFile、登记表 keep-list-*.json、回传件按
+// 文件名）——这里直接调 verify() 同源，只比 check + message（终检的 fails 元素就是 { scope, check, message }；投影与回传检查无关，不传）。
+function step5Returns(g, n, returnText) {
+  const keepName = fs.readdirSync(g.dir).find((f) => /^keep-list-.*\.json$/.test(f));
+  const r = verify(
+    fs.readFileSync(path.join(g.dir, "chunks", g.names[n]), "utf-8"),
+    fs.readFileSync(path.join(g.dir, "translated-chunks", `translated-chunk-${nn2(n)}.md`), "utf-8"),
+    {
+      glossary: parseGlossary(fs.readFileSync(glossaryPathOf(g.dir), "utf-8")),
+      registry: keepName ? loadRegistry(path.join(g.dir, keepName)) : null,
+      returns: parseReturnLedger(returnText),
+      chunkNn: n,
+    }
+  );
+  assert.equal(r.passed, false, "Step 5 同参也应打回（否则下面的对照是空对空）");
+  assert.ok(r.fails.every((f) => f.check === "return-merged" || f.check === "return-format"), `Step 5 同参下只有登记类 FAIL：${JSON.stringify(r.fails)}`);
+  return r.fails.map((f) => [f.check, f.message]);
+}
+
+test("TB8-1 与 Step 5 同参：未归并的回传 → { scope: <chunk>, check: \"return-merged\" } 一条（不再另合成 verify 行），与 verify() 按 Step 5 入参跑出的 FAIL 逐条相同；补登记（glossary 行）→ 回传判已归并、整检 PASS", () => {
+  const g = greenDir();
+  try {
+    assert.ok(!fs.existsSync(path.join(g.dir, "termbase")), "前置：夹具没有 termbase/");
+    const text = "# 回传 02\nBeta workflow :: 贝塔工作流\n";
+    writeReturn(g.dir, 2, text);
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    const EXPECT = [{ scope: 2, check: "return-merged", message: UNMERGED("Beta workflow", "贝塔工作流") }];
+    assert.deepEqual(r.fails, EXPECT, failLines(r));
+    assert.ok(!r.fails.some((f) => f.check === "verify"), "登记类 FAIL 逐条拆开——不再另有一条合成的 verify");
+    assert.deepEqual(retFails(r).map((f) => [f.check, f.message]), step5Returns(g, 2, text), "与 Step 5 同参：check + message 逐条相同");
+    assert.equal(r.exitCode, 3, "scope 是 chunk → 退出码照旧 3");
+    assert.equal(r.radius, "scoped");
+    assert.deepEqual(r.scopedChunks, [2]);
+    assert.ok(reportOf(g.dir).includes(`- [return-merged]（半径：chunk 02）${EXPECT[0].message}`), "REPORT 的 FAIL 清单逐条列出");
+    // 反例：补登记（glossary 行；译文含「贝塔工作流」→ R8-c 兑现）→ 已归并、整检 PASS；回传件仍在场
+    fs.appendFileSync(glossaryPathOf(g.dir), "| Beta workflow | 贝塔工作流 | 语境 |\n", "utf-8");
+    const fixed = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(fixed.fails, [], failLines(fixed));
+    assert.equal(fixed.exitCode, 0);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TB8-2 坏行 → { scope: <chunk>, check: \"return-format\" }，message 逐字同 Step 5；同一行改成注释（# 起头）或留空行 → 空台账零检查、整检 PASS", () => {
+  const g = greenDir();
+  try {
+    const BAD = "Beta workflow 贝塔工作流（缺分隔符）";
+    const text = `# 回传 02\n${BAD}\n`;
+    writeReturn(g.dir, 2, text);
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    const EXPECT = [{ scope: 2, check: "return-format", message: `译者回传台账有解析不了的行：${BAD}——每行写成 \`English :: 译法\`（# 起头是注释）` }];
+    assert.deepEqual(r.fails, EXPECT, failLines(r));
+    assert.deepEqual(retFails(r).map((f) => [f.check, f.message]), step5Returns(g, 2, text), "与 Step 5 同参：check + message 逐条相同");
+    assert.equal(r.exitCode, 3);
+    // 反例：坏行注释掉 + 空行 → 不计
+    writeReturn(g.dir, 2, `# 回传 02\n# ${BAD}\n\n`);
+    const fixed = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(fixed.fails, [], failLines(fixed));
+    assert.equal(fixed.exitCode, 0);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+// chunk 02 译文多写一处「命中比率」：术语表 hit rate → 命中比率 的 R8-c 兑现成立，回传「命中率」才是"与表不一致"而不是 term-fidelity
+const C2_TRANS_HIT = C2_TRANS.replace("85% 命中率。", "85% 命中率（按命中比率口径）。");
+const specHit = [DEFAULT_CHUNKS[0], { ...DEFAULT_CHUNKS[1], trans: C2_TRANS_HIT }, DEFAULT_CHUNKS[2]];
+
+test("TB8-3 与表不一致 / 不在译文里两种回传 → 都是 { scope: <chunk>, check: \"return-merged\" }，message 按 why 逐字同 Step 5（先与表不一致、后不在译文里）；加别名 + 入表 → 两条都消、整检 PASS", () => {
+  const g = greenDirWith(specHit);
+  try {
+    fs.appendFileSync(glossaryPathOf(g.dir), "| hit rate | 命中比率 | 语境 |\n", "utf-8");
+    const text = "# 回传 02\nhit rate :: 命中率\nBeta workflow :: 贝塔流程\n";
+    writeReturn(g.dir, 2, text);
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    const EXPECT = [
+      { scope: 2, check: "return-merged", message: "译者回传与术语表不一致：「hit rate」已登记为「命中比率」，本 chunk 译「命中率」——改译文；或把「命中率」加为别名并复检其它 chunk" },
+      { scope: 2, check: "return-merged", message: "译者回传的译法不在译文里：「Beta workflow」译「贝塔流程」——回传件是译文的台账，改了译文就同步改它" },
+    ];
+    assert.deepEqual(r.fails, EXPECT, failLines(r));
+    assert.deepEqual(retFails(r).map((f) => [f.check, f.message]), step5Returns(g, 2, text), "与 Step 5 同参：check + message 逐条相同");
+    assert.equal(r.exitCode, 3);
+    // 反例：「命中率」加为别名、Beta workflow 入表、回传件同步成译文的写法 → 两条都判已归并
+    fs.writeFileSync(glossaryPathOf(g.dir), `${fs.readFileSync(glossaryPathOf(g.dir), "utf-8").replace("| hit rate | 命中比率 | 语境 |", "| hit rate | 命中比率 / 命中率 | 语境 |")}| Beta workflow | 贝塔工作流 | 语境 |\n`, "utf-8");
+    writeReturn(g.dir, 2, "# 回传 02\nhit rate :: 命中率\nBeta workflow :: 贝塔工作流\n");
+    const fixed = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(fixed.fails, [], failLines(fixed));
+    assert.equal(fixed.exitCode, 0);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TB8-4 一个 chunk 5 条未归并 → fails 里 5 条 return-merged 逐条列出、不截断（没有「…」、没有合成的 verify 行、REPORT 5 行都在）；对照：同一个 chunk 5 条非登记类 FAIL 仍合成今天那一条 verify（列前 3 条 + …）", () => {
+  const a = greenDir();
+  try {
+    const text = ["# 回传 02", "Beta workflow :: 贝塔工作流", "hit rate :: 命中率", "beta :: 贝塔工作流", "notes :: 引用", "Beta Notes :: 贝塔注记", ""].join("\n");
+    writeReturn(a.dir, 2, text);
+    const r = runGate(a.dir, { probeTruth: a.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), Array.from({ length: 5 }, () => [2, "return-merged"]), failLines(r));
+    assert.deepEqual(r.fails.map((f) => f.message), [UNMERGED("Beta workflow", "贝塔工作流"), UNMERGED("hit rate", "命中率"), UNMERGED("beta", "贝塔工作流"), UNMERGED("notes", "引用"), UNMERGED("Beta Notes", "贝塔注记")], failLines(r));
+    assert.ok(!r.fails.some((f) => f.check === "verify"), "不另合成 verify 行");
+    assert.ok(r.summary.includes("终检 FAIL（5 项"), r.summary);
+    assert.deepEqual(retFails(r).map((f) => [f.check, f.message]), step5Returns(a, 2, text), "与 Step 5 同参：check + message 逐条相同");
+    const rep = reportOf(a.dir);
+    for (const f of r.fails) assert.ok(rep.includes(`- [return-merged]（半径：chunk 02）${f.message}`), `REPORT 逐条列出：${f.message}`);
+    assert.equal(rep.split("- [return-merged]").length - 1, 5, "REPORT 的 FAIL 清单 5 行都在");
+  } finally {
+    rmGreen(a);
+  }
+  // 反例：5 条 term-fidelity（投影条目译名都未兑现）→ 仍是一条 verify、只列前 3 条
+  const b = greenDir();
+  try {
+    fs.appendFileSync(glossaryPathOf(b.dir), "| Beta workflow | 贝塔流程甲 | 语境 |\n| hit rate | 命中比率乙 | 语境 |\n| Beta Notes | 贝塔注记丙 | 语境 |\n| 30 days | 三十天丁 | 语境 |\n| across | 横跨戊 | 语境 |\n", "utf-8");
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [[2, "verify"]], failLines(r));
+    const m = r.fails[0].message;
+    assert.ok(m.startsWith("chunk 02 机械校验重跑未过（5 项）：[term-fidelity] 术语兑现缺失（R8-c）：投影条目 Beta workflow → 「贝塔流程甲」未在译文出现；[term-fidelity] "), m);
+    assert.equal(m.split("[term-fidelity]").length - 1, 3, `只列前 3 条：${m}`);
+    assert.ok(m.endsWith(" …"), m);
+    assert.ok(!m.includes("三十天丁") && !m.includes("横跨戊"), `第 4、5 条不列（今天的行为不变）：${m}`);
+  } finally {
+    rmGreen(b);
+  }
+});
+
+test("TB8-5 只有登记类 FAIL → 摘要 / REPORT 结论 / pending.md 菜单都写「登记类：…不作废译文、不重审」：回传类单独（exit 3）、term-coverage 单独（radius 仍 global、exit 4 照旧）、两者并存；连续 FAIL ≥3 照旧转挂起", () => {
+  // a. 回传类单独（scope 是 chunk）
+  const a = greenDir();
+  try {
+    writeReturn(a.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    let r;
+    for (let i = 0; i < 3; i++) r = runGate(a.dir, { probeTruth: a.truthFile }); // 第 3 次连续 FAIL → pending.md
+    assert.equal(r.exitCode, 3);
+    assert.ok(r.summary.includes(`半径：${REG_RADIUS}`), r.summary);
+    assert.ok(!r.summary.includes("回退 Step 6/7"), r.summary);
+    const rep = reportOf(a.dir);
+    assert.ok(rep.includes(`半径分级（C-7）：${REG_RADIUS}`), rep.split("\n")[2]);
+    assert.ok(!rep.includes("scoped 重做"), "不出 scoped 档的结论");
+    const pending = pendingOf(a.dir);
+    assert.ok(pending.includes(`按半径分级重走：${REG_RADIUS}）`), pending);
+    assert.ok(!pending.includes("回退 Step 6/7"), pending);
+    assert.ok(pending.includes("pending-user") && pending.includes("连续 FAIL"), "连续 FAIL 计数照旧");
+  } finally {
+    rmGreen(a);
+  }
+  // b. term-coverage 单独（scope 是 global，但同属登记类）
+  const b = greenDirWith(specWombat());
+  try {
+    let r;
+    for (let i = 0; i < 3; i++) r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.deepEqual(r.fails, [WOMBAT_FAIL], failLines(r));
+    assert.equal(r.exitCode, 4, "退出码照旧");
+    assert.equal(r.radius, "global", "radius 字段照旧");
+    assert.ok(r.summary.includes(`半径：${REG_RADIUS}`), r.summary);
+    assert.ok(!r.summary.includes("全局作废重走"), r.summary);
+    const rep = reportOf(b.dir);
+    assert.ok(rep.includes(`半径分级（C-7）：${REG_RADIUS}`), rep.split("\n")[2]);
+    assert.ok(!rep.includes("全局性根因"), "不出 global 档的结论");
+    const pending = pendingOf(b.dir);
+    assert.ok(pending.includes(`按半径分级重走：${REG_RADIUS}）`), pending);
+    assert.ok(!pending.includes("全局阶段作废重走"), pending);
+  } finally {
+    rmGreen(b);
+  }
+  // c. 两者并存——fails 全是登记类检查，仍走这一档
+  const c = greenDirWith(specWombat());
+  try {
+    writeReturn(c.dir, 3, "Wombat :: 袋熊\n");
+    const r = runGate(c.dir, { probeTruth: c.truthFile });
+    // 顺序 = 终检各段的先后：第 2 段（逐 chunk 回传）在 2.5 段（term-coverage）之前
+    assert.deepEqual(r.fails, [{ scope: 3, check: "return-merged", message: UNMERGED("Wombat", "袋熊") }, WOMBAT_FAIL], failLines(r));
+    assert.equal(r.exitCode, 4);
+    assert.ok(r.summary.includes(`半径：${REG_RADIUS}`), r.summary);
+    assert.ok(!r.summary.includes("全局作废重走"), r.summary);
+    assert.ok(reportOf(c.dir).includes(`半径分级（C-7）：${REG_RADIUS}`));
+  } finally {
+    rmGreen(c);
+  }
+});
+
+test("TB8-6 混有其它 FAIL 时照旧（两档文案与判法不动）：回传 FAIL + 缺报告 → scoped 原文（chunk 02, 03 回退 Step 6/7 + 接缝复查 + pm-review 重生成），三处都不出「登记类」；term-coverage + 缺冷读 → 全局作废重走", () => {
+  const a = greenDir();
+  try {
+    writeReturn(a.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    fs.rmSync(path.join(a.dir, "reviews", "review-accuracy-chunk-03.md"));
+    let r;
+    for (let i = 0; i < 3; i++) r = runGate(a.dir, { probeTruth: a.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [[2, "return-merged"], [3, "completeness"]], failLines(r));
+    assert.equal(r.exitCode, 3);
+    assert.equal(r.radius, "scoped");
+    assert.deepEqual(r.scopedChunks, [2, 3]);
+    assert.ok(r.summary.includes("半径：scoped chunk 02, 03 回退 Step 6/7 + 接缝复查 + pm-review 重生成"), r.summary);
+    assert.ok(!r.summary.includes("登记类"), r.summary);
+    const rep = reportOf(a.dir);
+    assert.ok(rep.includes("根因限单 chunk 集（02, 03）——scoped 重做：该 chunk 回退 Step 6/7 + 接缝复查 + pm-review 重生成"), rep.split("\n")[2]);
+    assert.ok(!rep.includes("登记类："), "不出登记类档的结论");
+    const pending = pendingOf(a.dir);
+    assert.ok(pending.includes("scoped chunk 02,03 回退 Step 6/7"), pending);
+    assert.ok(!pending.includes("登记类："), pending);
+  } finally {
+    rmGreen(a);
+  }
+  const b = greenDirWith(specWombat());
+  try {
+    fs.rmSync(path.join(b.dir, "cold-read-fintest.md"));
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [["global", "term-coverage"], ["global", "g4"]], failLines(r));
+    assert.equal(r.exitCode, 4);
+    assert.equal(r.radius, "global");
+    assert.ok(r.summary.includes("半径：全局作废重走"), r.summary);
+    assert.ok(!r.summary.includes("登记类"), r.summary);
+    const rep = reportOf(b.dir);
+    assert.ok(rep.includes("半径分级（C-7）：全局性根因——全局阶段作废重走"), rep.split("\n")[2]);
+    assert.ok(!rep.includes("登记类："), "不出登记类档的结论");
+  } finally {
+    rmGreen(b);
+  }
+});
+
+test("TB8-7 2.5 段传 returns：回传过的英文落在 ignored（带理由）→ 回传判已归并、不出「ignored 非候选」WARN、整检 PASS；对照：删掉回传件 → 同一份登记表出「ignored 非候选：Beta workflow」（WARN 仍在、判定不受影响）", () => {
+  const keep = { keep: [], properNouns: [], abbreviations: [], scoped: {}, ignored: [{ term: "Beta workflow", reason: "全文统一译作贝塔工作流，不进术语表（夹具）" }] };
+  const a = greenDir();
+  try {
+    writeKeep(a.dir, keep);
+    writeReturn(a.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    const r = runGate(a.dir, { probeTruth: a.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+    assert.ok(!r.warns.includes("ignored 非候选：Beta workflow"), `回传过的英文不报非候选：${JSON.stringify(r.warns)}`);
+    assert.ok(!reportOf(a.dir).includes("ignored 非候选：Beta workflow"), "REPORT 的遗留 WARN 也没有该行");
+  } finally {
+    rmGreen(a);
+  }
+  const b = greenDir();
+  try {
+    writeKeep(b.dir, keep);
+    assert.ok(!fs.existsSync(path.join(b.dir, "termbase")), "前置：没有回传件");
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0, "WARN 不拦交付");
+    assert.ok(r.warns.includes("ignored 非候选：Beta workflow"), `对照：没有回传件时该 WARN 照出——${JSON.stringify(r.warns)}`);
+  } finally {
+    rmGreen(b);
+  }
+});
+
+test("TB8-8 回传件缺失 / 空文件 / 只有注释与空白 → 按空台账、不抛、零 return-* FAIL、整检 PASS；同一路径写入一条未归并 → 被判（证明不是没读）", () => {
+  const a = greenDir();
+  try {
+    assert.ok(!fs.existsSync(path.join(a.dir, "termbase")), "前置：夹具没有 termbase/");
+    let r;
+    assert.doesNotThrow(() => {
+      r = runGate(a.dir, { probeTruth: a.truthFile });
+    });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+    assert.ok(!r.warns.some((w) => w.includes("回传件")), JSON.stringify(r.warns));
+  } finally {
+    rmGreen(a);
+  }
+  const b = greenDir();
+  try {
+    writeReturn(b.dir, 2, "");
+    writeReturn(b.dir, 3, "# 只有注释\n\n   \n");
+    let r;
+    assert.doesNotThrow(() => {
+      r = runGate(b.dir, { probeTruth: b.truthFile });
+    });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+    assert.ok(!r.warns.some((w) => w.includes("回传件")), JSON.stringify(r.warns));
+  } finally {
+    rmGreen(b);
+  }
+  // 反例：同一路径（termbase/return-chunk-02.md）写入一条 → 判
+  const c = greenDir();
+  try {
+    writeReturn(c.dir, 2, "");
+    writeReturn(c.dir, 3, "# 只有注释\n");
+    writeReturn(c.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    const r = runGate(c.dir, { probeTruth: c.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [[2, "return-merged"]], failLines(r));
+    assert.equal(r.exitCode, 3);
+  } finally {
+    rmGreen(c);
+  }
+});
+
+const STRAY_WARN = (file, why) => `回传件 termbase/${file} 不合规（${why}）——终检没有按它判，改名或删除`;
+
+test("TB8-9 不合规的回传件 → 只 WARN 不 FAIL：命名不是两位补零（return-chunk-2.md，里面有未归并条目也不判）、NN 不在 manifest（return-chunk-09.md）、chunk 还没有译文（return-chunk-03.md）；合规命名与候选件 candidates-* 不出这条 WARN", () => {
+  const a = greenDir();
+  try {
+    fs.mkdirSync(path.join(a.dir, "termbase"), { recursive: true });
+    fs.writeFileSync(path.join(a.dir, "termbase", "return-chunk-2.md"), "Beta workflow :: 贝塔工作流\n", "utf-8");
+    fs.writeFileSync(path.join(a.dir, "termbase", "return-chunk-09.md"), "Zebra :: 斑马\n", "utf-8");
+    let r;
+    assert.doesNotThrow(() => {
+      r = runGate(a.dir, { probeTruth: a.truthFile });
+    });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0, "WARN 不拦交付");
+    // 顺序 = scanWorkdir 的文件名序（确定输出）：return-chunk-0… 排在 return-chunk-2… 之前
+    const EXPECT = [STRAY_WARN("return-chunk-09.md", "NN 不在 manifest 里"), STRAY_WARN("return-chunk-2.md", "命名不是 return-chunk-<NN>.md 的两位补零规范形")];
+    assert.deepEqual(r.warns.filter((w) => w.includes("不合规")), EXPECT, JSON.stringify(r.warns));
+    for (const w of EXPECT) assert.ok(reportOf(a.dir).includes(`- ${w}`), `REPORT 的遗留 WARN 带该行：${w}`);
+  } finally {
+    rmGreen(a);
+  }
+  const b = greenDir();
+  try {
+    writeReturn(b.dir, 3, "Gamma :: 伽马\n");
+    fs.rmSync(path.join(b.dir, "translated-chunks", "translated-chunk-03.md"));
+    let r;
+    assert.doesNotThrow(() => {
+      r = runGate(b.dir, { probeTruth: b.truthFile });
+    });
+    assert.deepEqual(r.warns.filter((w) => w.includes("不合规")), [STRAY_WARN("return-chunk-03.md", "该 chunk 还没有译文")], JSON.stringify(r.warns));
+  } finally {
+    rmGreen(b);
+  }
+  // 反例：合规命名的照判、候选件不算回传件
+  const c = greenDir();
+  try {
+    writeReturn(c.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    fs.writeFileSync(path.join(c.dir, "termbase", "candidates-fintest.md"), "# 候选件（termbase/ 的另一合法住户）\n", "utf-8");
+    const r = runGate(c.dir, { probeTruth: c.truthFile });
+    assert.ok(!r.warns.some((w) => w.includes("不合规")), JSON.stringify(r.warns));
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [[2, "return-merged"]], failLines(r));
+  } finally {
+    rmGreen(c);
+  }
+});
+
+test("TB8-10 keep-list JSON 解析失败 → 回传不下判定（登记表未知，同 2.5 段）：关于登记表的只有既有的 params 一条、没有 return-merged；换成合法空表 → 同一回传按未归并报", () => {
+  const g = greenDir();
+  try {
+    writeReturn(g.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    fs.writeFileSync(keepPathOf(g.dir), "{ keep: [", "utf-8");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [["global", "params"]], failLines(r));
+    assert.equal(r.exitCode, 4);
+    assert.ok(!r.summary.includes("登记类"), "params 不是登记类检查——仍按全局档");
+    writeKeep(g.dir, {});
+    const fixed = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(fixed.fails.map((f) => [f.scope, f.check]), [[2, "return-merged"]], failLines(fixed));
+    assert.equal(fixed.exitCode, 3);
+  } finally {
+    rmGreen(g);
   }
 });
 
