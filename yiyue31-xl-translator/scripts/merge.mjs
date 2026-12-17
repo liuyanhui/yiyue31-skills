@@ -153,6 +153,9 @@ export function runMerge(dir, opts = {}) {
   appendEvents(dir, {
     ev: "merge",
     included,
+    // S23（TC-C-01）：收录 chunk 当时的译文 sha（与 collectSet 比对记录用的是同一个值）——status 据此在 merged / consistency
+    // 阶段提示"合并之后译文改过、merged-draft.md 还是旧的"。产物是确定性组装（M5），重跑不丢东西，所以提示的做法是重跑而非手改。
+    chunkShas: included.map((nn) => ({ nn, sha: inv.translated[nn].sha })),
     excluded: excluded.map((e) => ({ nn: e.nn, reason: e.reason })),
     clearedMarkers: cleared,
     mergedSha,

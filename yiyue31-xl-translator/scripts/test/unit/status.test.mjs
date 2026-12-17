@@ -50,6 +50,7 @@ import {
   parseGuardEnv,
 } from "../../status.mjs";
 import { symlinkCliGuard } from "../../cli-guard.mjs";
+import { runMerge } from "../../merge.mjs";
 import { runGate } from "../../final-gate.mjs";
 import { renderProjection } from "../../handoff.mjs";
 import { projectionBody } from "../../termbase.mjs";
@@ -2268,6 +2269,355 @@ test("TB7-14 合并后括注重复的回退进队列（TC-B-09；批 A 评估 §
     assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "没有重复后都回 done");
     assert.equal(r.queue.action.step, "consistency", "没有回退的 chunk → 全局那一步");
     assert.ok(r.statusText.includes("全部 3 chunk 过审，当前全局阶段：merged"), "人话行回到原样");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TC-C-01（S23）：合并后的补审队列、人话行、合并稿过期提示（TC1- / TC2- / TC3-）----------
+//
+// 夹具：三 chunk 全 done（译文 3 节 + 裁定 + 校验通过 + 4 维首审报告全 fresh）→ 真实 runMerge（merge 事件 + merged-draft.md）→ 全局阶段 merged。
+// "合并后的回退与修复"：改 chunk 的第 2 节、校验记录按新 sha 对齐（过了 Step 5）、审校报告不重写 → 节 s2 stale → re-review
+//（要造"过了 Step 5、报告没重写"的 re-review 只改记录的 translationSha，不调 reVerify——它会重写报告）。
+
+const MERGE_STALE_W = (list) => `chunk ${list} 的译文在合并之后改过，merged-draft.md 还是旧的——重跑 merge.mjs（chunk 译文的确定性组装，重跑不丢东西），再重扫 consistency`;
+const mergeStale = (state) => state.warnings.filter((w) => w.includes("的译文在合并之后改过"));
+const TC1_Q = (nn) => DIMS.map((dim) => ({ dim, nn, sec: "s2", kind: "real" })); // 变化节 s2 × 4 维（维按 DIMS 序）
+function seedMerged(dir) {
+  for (const n of [1, 2, 3]) {
+    pushThroughVerify(dir, n);
+    writeReviews(dir, n);
+  }
+  const mr = runMerge(dir);
+  assert.equal(mr.exitCode, 0, "夹具 merge 应成功：" + JSON.stringify(mr.errors));
+  assert.deepEqual(mr.included, [1, 2, 3]);
+}
+// 改 chunk n 的第 2 节 + 校验记录按新 sha 对齐；审校报告不重写 → s2 stale
+function editTranslation(dir, n) {
+  const p = transPath(dir, n);
+  const old = fs.readFileSync(p, "utf-8");
+  const neu = old.replace("段二：数字 42", "段二：数字 42（修复补充说明）");
+  assert.notEqual(neu, old, "夹具应实际改动节 2");
+  fs.writeFileSync(p, neu, "utf-8");
+  setRecord(dir, n, { translationSha: sha12Of(p) });
+}
+// 校验记录对齐到现行译文（= Step 5 重过；报告不动）
+const alignTranslation = (dir, n) => setRecord(dir, n, { translationSha: sha12Of(transPath(dir, n)) });
+
+test("TC1-1 合并后的补审队列（S23）：merged 阶段、chunk 03 的译文改了（校验记录对齐、报告没重写 → s2 stale）→ queue.q 恰 4 个单元（4 维 × s2）、action 为 null；全局标签仍 merged；--json 里 chunk 03 是 re-review；没有待补审的 chunk 时动作照旧是全局那一步", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    let r = run(dir, {});
+    assert.equal(r.state.global, "merged", "前置：合并之后");
+    assert.deepEqual([r.queue.q, r.queue.action], [[], { step: "consistency", inputs: ["merged-draft.md"], outputs: ["consistency-testdoc.md"] }], "前置：没有待补审的 chunk 时动作是全局那一步（今天的行为不变）");
+    editTranslation(dir, 3);
+    r = run(dir, {});
+    assert.equal(r.state.global, "merged", "全局标签不变");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "re-review"], "阶段由 deriveState 判");
+    assert.deepEqual(r.queue.q, TC1_Q(3), "4 维 × 变化节 s2，维按 DIMS 序");
+    assert.equal(r.queue.action, null, "有单元 → action 为 null");
+    assert.equal(jsonState(dir).chunks[2].stage, "re-review", "--json 通道同源");
+    assert.ok(r.statusText.includes("step: review  # 本轮送审 4 个单元"), "动作指令段按队列渲染");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC1-2 首审缺席给整 chunk 单元（S23）：删掉 chunk 03 某一维的整 chunk 首审报告 → 那一维是 sec: null 的整 chunk 单元、其余维仍是 s2 单元；报告重写后（全部 fresh）都回 done，动作回到 step: consistency（TC1-7）", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    fs.rmSync(path.join(dir, "reviews", "review-ai-tone-chunk-03.md"));
+    let r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "re-review"], "缺首审的维不算 stale，但 s2 的三维 stale → re-review");
+    assert.deepEqual(r.queue.q, [...TC1_Q(3).slice(0, 2), { dim: "ai-tone", nn: 3, sec: null, kind: "real" }, ...TC1_Q(3).slice(3)], "ai-tone 给整 chunk 单元（sec: null），其余维仍是 s2");
+    assert.equal(r.queue.action, null);
+    // 首审报告补回来（按当前译文重写 → 全 fresh）→ 都回 done，动作回到全局那一步
+    reVerify(dir, 3);
+    r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "全部 fresh → done");
+    assert.deepEqual([r.queue.q, r.queue.action.step], [[], "consistency"], "TC1-7：动作回到全局那一步");
+    assert.ok(r.statusText.includes("全部 3 chunk 过审，当前全局阶段：merged"), "人话行回到原样");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC1-3 多个 chunk 都进队列（S23）：chunk 01 与 chunk 03 都在 re-review → 都进队列，chunk 号升序、每个 chunk 的单元连在一起；chunk 01 的报告重写后只剩它的 4 个", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    editTranslation(dir, 1);
+    let r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["re-review", "done", "re-review"]);
+    assert.deepEqual(r.queue.q, [...TC1_Q(1), ...TC1_Q(3)], "8 个单元：chunk 01 的 4 个在前、chunk 03 的 4 个在后");
+    assert.equal(r.queue.action, null);
+    reVerify(dir, 1);
+    r = run(dir, {});
+    assert.deepEqual(r.queue.q, TC1_Q(3), "chunk 01 回 done → 只剩 chunk 03 的 4 个");
+    assert.equal(r.queue.action, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC1-4 回退更先（S23）：同时有回退 chunk（verify）与 re-review chunk → 动作是回退 chunk 的 verify、队列为空；回退 chunk 复检对齐后才轮到补审队列", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    setRecord(dir, 2, { translationSha: "000000000000" }); // 记录 sha 过期 → verify
+    let r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "verify", "re-review"]);
+    assert.deepEqual(r.queue.action, { step: "verify", inputs: [`chunks/${r.inv.chunks[1].name}`, "brief.md"], outputs: ["verify-results.json"] }, "动作是回退 chunk 的 verify");
+    assert.deepEqual(r.queue.q, [], "队列为空——回退更先，补审单元不排");
+    alignTranslation(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual([r.state.chunks[1].stage, r.queue.action, r.queue.q.length], ["done", null, 4], "复检对齐后轮到补审队列");
+    assert.deepEqual(r.queue.q, TC1_Q(3));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC1-5 consistency 阶段照旧不排（S23）：同一状态（re-review chunk）→ 动作是 step: cold-read、队列为空，人话仍是「全部 3 chunk 过审，当前全局阶段：consistency」——统稿替换类以 consistency 重扫代替重审，status 分不出它与修复类", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    fs.writeFileSync(path.join(dir, "consistency-testdoc.md"), "# 统稿清单\n", "utf-8");
+    const r = run(dir, {});
+    assert.equal(r.state.global, "consistency", "前置：统稿清单在场");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "re-review"], "阶段照样判 re-review");
+    assert.deepEqual(r.queue.action, { step: "cold-read", inputs: ["merged-draft.md"], outputs: ["cold-read-testdoc.md"] }, "动作是全局那一步");
+    assert.deepEqual(r.queue.q, [], "consistency 阶段不排补审队列");
+    assert.ok(r.statusText.includes("全部 3 chunk 过审，当前全局阶段：consistency"), "人话行照旧");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC1-6 merged 阶段派发不记补审轮、不受硬门约束（S23）：dispatch 物化 4 个单元、追加 4 条 dispatch 事件、没有 freeze-round；事件流里补审轮已到上限（两条 freeze-round）时也照样派发、退出码 0", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    let r = run(dir, { verb: "dispatch" });
+    assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+    assert.equal(r.queue.dispatch.length, 4, "物化 4 个单元");
+    assert.deepEqual(fs.readdirSync(path.join(dir, "staging")).sort(), ["review-accuracy-unit-001.md", "review-ai-tone-unit-003.md", "review-readability-unit-004.md", "review-translationese-unit-002.md"]);
+    let evs = scanWorkdir(dir).events;
+    const disp = evs.filter((e) => e.ev === "dispatch");
+    assert.equal(disp.length, 4, "追加 4 条 dispatch 事件");
+    assert.deepEqual(disp.map((e) => [e.nn, e.dim, e.sec]), DIMS.map((dim) => [3, dim, "s2"]));
+    assert.equal(evs.filter((e) => e.ev === "freeze-round").length, 0, "merged 阶段派发不记 freeze-round");
+    assert.ok(!fs.existsSync(path.join(dir, "pending.md")), "没有硬门挂起");
+    // 补审轮已到上限（事件流事实）→ 照样派发：inFreeze 只认 FREEZE_STAGES，merged 不在窗内
+    appendEvents(dir, [{ ev: "freeze-round", units: 4 }, { ev: "freeze-round", units: 4 }]);
+    r = run(dir, { verb: "dispatch" });
+    assert.equal(r.exitCode, 0, "硬门不套：" + JSON.stringify(r.errors));
+    evs = scanWorkdir(dir).events;
+    assert.equal(evs.filter((e) => e.ev === "dispatch").length, 8, "又派 4 条");
+    assert.equal(evs.filter((e) => e.ev === "freeze-round").length, 2, "freeze-round 仍是预放的两条");
+    assert.equal(r.state.counters.freezeRounds, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC2-1 冻结窗里排着补审队列的人话行（S23）：cold-read 阶段 → 列出该 chunk 与阶段、带「已完成 X/N」、不含「全部 N chunk 过审」；冻结窗提示行仍在；人话自检为空；报告重写后回到原样", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    fs.writeFileSync(path.join(dir, "consistency-testdoc.md"), "# 统稿清单\n", "utf-8");
+    fs.writeFileSync(path.join(dir, "cold-read-testdoc.md"), "# 冷读台账\n", "utf-8");
+    editTranslation(dir, 1);
+    const r = run(dir, {});
+    assert.equal(r.state.global, "cold-read", "前置：冻结窗");
+    assert.deepEqual([r.state.chunks[0].stage, r.queue.q.length, r.queue.action], ["re-review", 4, null], "前置：冻结窗补审队列照排");
+    assert.deepEqual(r.queue.q, TC1_Q(1));
+    const expect = "当前全局阶段：cold-read，已完成 2/3：chunk 01「重审中（节 stale）」——先做这些（见动作指令），再继续全局阶段。下次对我说：继续翻译 testdoc。";
+    assert.ok(r.statusText.includes(expect), `人话行：${r.statusText.split("\n").filter((l) => l.includes("全局阶段")).join(" | ")}`);
+    assert.ok(!r.statusText.includes("全部 3 chunk 过审"), "不含全部过审");
+    assert.ok(r.statusText.includes("内容冻结窗已开启（统稿完成后）：pm-review 类发现只登记不修（用户点名才修）；补审轮 0/2（项目级硬门）。"), "冻结窗提示行仍在");
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), [], "人话自检自洽");
+    reVerify(dir, 1);
+    const r2 = run(dir, {});
+    assert.deepEqual([r2.queue.q.length, r2.queue.action.step], [0, "pm-review"], "报告重写 → 队列清空");
+    assert.ok(r2.statusText.includes("全部 3 chunk 过审，当前全局阶段：cold-read"), "人话行回到原样");
+    assert.ok(!r2.statusText.includes("先做这些"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC2-2 consistency 阶段有 re-review chunk 的人话行（S23）：不进队列 → 人话仍写「全部 3 chunk 过审，当前全局阶段：consistency」，不把它列成「先做这些」；人话自检为空", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    fs.writeFileSync(path.join(dir, "consistency-testdoc.md"), "# 统稿清单\n", "utf-8");
+    const r = run(dir, {});
+    assert.equal(r.state.global, "consistency");
+    assert.deepEqual([r.state.chunks[2].stage, r.queue.q.length], ["re-review", 0], "前置：re-review 但不进队列");
+    assert.match(r.statusText, /^全部 3 chunk 过审，当前全局阶段：consistency，已耗时 [\d.]+h。下次对我说：继续翻译 testdoc。$/m);
+    assert.ok(!r.statusText.includes("先做这些"), "不列成先做这些");
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC2-3 回退 chunk 与队列里有单元的 chunk 合成一行（S23）：按号升序、各出现一次（一个 chunk 的 4 个单元只列一次）。buildQueue 今天遇回退 chunk 即返回（TC1-4），这里直接给 plainLines 一个两源并存的队列，钉住人话行按队列定义", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    setRecord(dir, 2, { translationSha: "000000000000" });
+    const r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "verify", "re-review"], "前置：chunk 02 回退 verify、chunk 03 re-review");
+    assert.deepEqual([r.queue.q.length, r.queue.action.step], [0, "verify"], "前置：buildQueue 给回退 chunk 的 verify");
+    const queue = { q: TC1_Q(3), action: r.queue.action, dispatch: [] }; // 两源并存：回退 chunk 02 的动作 + chunk 03 的 4 个真单元
+    const lines = plainLines(dir, r.inv, r.state, queue, {});
+    assert.equal(lines[0], "当前全局阶段：merged，已完成 1/3：chunk 02「待机械校验」、chunk 03「重审中（节 stale）」——先做这些（见动作指令），再继续全局阶段。下次对我说：继续翻译 testdoc。");
+    assert.equal(lines[0].split("chunk 03").length - 1, 1, "chunk 03 只出现一次");
+    assert.deepEqual(plainSelfCheck(lines, r.state), [], "人话自检自洽");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC2-4 全部 done 时人话行逐字不变（S23）：merged 阶段、没有待处理的 chunk → 「全部 3 chunk 过审，当前全局阶段：merged，已耗时 …」与改前相同，不出「先做这些」", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    const r = run(dir, {});
+    assert.deepEqual([r.state.global, r.queue.q.length, r.queue.action.step], ["merged", 0, "consistency"]);
+    const m = r.statusText.match(/^全部 3 chunk 过审，当前全局阶段：merged，已耗时 ([\d.]+)h。下次对我说：继续翻译 testdoc。$/m);
+    assert.ok(m, `人话行：${r.statusText.split("\n").filter((l) => l.includes("全局阶段")).join(" | ")}`);
+    assert.equal(m[1], ((Date.now() - Date.parse(r.inv.events[0].t)) / 3600000).toFixed(1), "已耗时与 viewStats 同源");
+    assert.ok(!r.statusText.includes("先做这些"));
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC3-1 合并稿过期提示（S23）：merge 后改 chunk 03 译文（记录对齐）→ 恰一条 ⚠（单 chunk 文案逐字）、statusText 有这一行、排在 deriveState 的 warnings 末尾；state.global 仍是 merged、阶段不受影响；--json 通道同源", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    let r = run(dir, {});
+    assert.deepEqual(mergeStale(r.state), [], "前置：译文没动 → 没有 ⚠");
+    editTranslation(dir, 3);
+    r = run(dir, {});
+    assert.deepEqual(mergeStale(r.state), [MERGE_STALE_W("03")], "恰一条 ⚠，单 chunk 形式");
+    assert.ok(r.statusText.includes(`⚠ ${MERGE_STALE_W("03")}`), "人话段有这一行");
+    assert.equal(deriveState(scanWorkdir(dir)).warnings.at(-1), MERGE_STALE_W("03"), "排在 deriveState 的 warnings 末尾");
+    assert.equal(r.state.global, "merged", "全局标签仍是 merged");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "re-review"], "阶段不受影响（re-review 由 deriveState 判，与 ⚠ 无关）");
+    assert.deepEqual(mergeStale(jsonState(dir)), [MERGE_STALE_W("03")], "--json 通道同源");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC3-2 重跑 merge 后提示消失（S23）：再跑一次 runMerge → 新 merge 事件带现行 sha → 不出 ⚠（inv.merge 取最后一条事件）", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    let r = run(dir, {});
+    assert.deepEqual(mergeStale(r.state), [MERGE_STALE_W("03")], "前置：⚠ 在场");
+    const mr = runMerge(dir);
+    assert.equal(mr.exitCode, 0, JSON.stringify(mr.errors));
+    assert.deepEqual(mr.included, [1, 2, 3]);
+    r = run(dir, {});
+    assert.deepEqual(mergeStale(r.state), [], "⚠ 消失");
+    assert.ok(!r.statusText.includes("merged-draft.md 还是旧的"));
+    assert.deepEqual(r.inv.merge.chunkShas.map((x) => [x.nn, x.sha]), [1, 2, 3].map((n) => [n, sha12Of(transPath(dir, n))]), "inv.merge = 最后一条事件，带现行 sha");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC3-3 多个 chunk 合成一条 ⚠（S23）：改 chunk 02、03 → 一条「chunk 02、03」（升序），没改的 chunk 01 不列；译文文件被删的 chunk 跳过（不抛、不列）", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    editTranslation(dir, 2);
+    let r = run(dir, {});
+    assert.deepEqual(mergeStale(r.state), [MERGE_STALE_W("02、03")], "一条 ⚠、升序");
+    assert.ok(!mergeStale(r.state)[0].includes("01"), "没改的 chunk 不列");
+    assert.ok(r.statusText.includes(`⚠ ${MERGE_STALE_W("02、03")}`));
+    fs.rmSync(transPath(dir, 3));
+    r = run(dir, {});
+    assert.equal(r.exitCode, 0, "不抛：" + JSON.stringify(r.errors));
+    assert.deepEqual(mergeStale(r.state), [MERGE_STALE_W("02")], "译文文件不在的 chunk 03 跳过、不列");
+    assert.equal(r.state.chunks[2].stage, "translate", "（删了译文的 chunk 本身回 translate，与 ⚠ 无关）");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC3-4 事件不带 chunkShas 不判（S23）：只有 merged-draft.md、没有 merge 事件（既有夹具的写法）→ inv.merge 为 null、不出 ⚠；手写的 merge 事件不带 chunkShas → inv.merge.chunkShas 为 null、不出 ⚠", () => {
+  const dir = makeWorkdir3();
+  try {
+    for (const n of [1, 2, 3]) {
+      pushThroughVerify(dir, n);
+      writeReviews(dir, n);
+    }
+    fs.writeFileSync(path.join(dir, "merged-draft.md"), "# merged\n", "utf-8");
+    editTranslation(dir, 3);
+    let r = run(dir, {});
+    assert.equal(r.state.global, "merged", "前置：合并之后");
+    assert.equal(r.inv.merge, null, "没有 merge 事件 → null");
+    assert.deepEqual(mergeStale(r.state), [], "不出 ⚠");
+    appendEvents(dir, { ev: "merge", included: [1, 2, 3], excluded: [], clearedMarkers: 0, mergedSha: "000000000000", bytes: 8 });
+    r = run(dir, {});
+    assert.deepEqual([r.inv.merge.chunkShas, r.inv.merge.t !== null], [null, true], "事件不带 chunkShas → null");
+    assert.deepEqual(mergeStale(r.state), [], "不判、不提示");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC3-5 / TC3-7 只在 merged / consistency 阶段提示（S23）：consistency 阶段里改了译文 → 出 ⚠（提示里带「再重扫 consistency」）；cold-read 阶段、同一改动 → 不出 ⚠；delivered 阶段 → 不出", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    editTranslation(dir, 3);
+    fs.writeFileSync(path.join(dir, "consistency-testdoc.md"), "# 统稿清单\n", "utf-8");
+    let r = run(dir, {});
+    assert.equal(r.state.global, "consistency");
+    assert.deepEqual(mergeStale(r.state), [MERGE_STALE_W("03")], "TC3-7：consistency 阶段照出");
+    assert.ok(mergeStale(r.state)[0].endsWith("再重扫 consistency"), "提示里带再重扫 consistency");
+    fs.writeFileSync(path.join(dir, "cold-read-testdoc.md"), "# 冷读台账\n", "utf-8");
+    r = run(dir, {});
+    assert.equal(r.state.global, "cold-read", "前置：冻结窗");
+    assert.deepEqual(mergeStale(r.state), [], "cold-read 不出 ⚠");
+    fs.writeFileSync(path.join(dir, "translated-testdoc-zh.md"), "# 交付\n", "utf-8");
+    r = run(dir, {});
+    assert.equal(r.state.global, "delivered", "前置：已交付");
+    assert.deepEqual(mergeStale(r.state), [], "delivered 不出 ⚠");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TC3-6 译文没动、只重写了校验记录 → 不出 ⚠（S23）：⚠ 比的是译文 sha，不是记录", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedMerged(dir);
+    setRecord(dir, 3, { thresholds: { placeholders: 0 } }); // 只动 verify-results.json
+    const r = run(dir, {});
+    assert.equal(r.inv.verify[3].thresholds.placeholders, 0, "前置：记录已重写");
+    assert.deepEqual(mergeStale(r.state), []);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

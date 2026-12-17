@@ -338,6 +338,49 @@ test("partial：部分未过审 → 只收 passed 且披露排除理由（M2 行
   }
 });
 
+// ---------- TC-C-01（S23）：merge 事件带收录 chunk 的译文 sha（status 据此提示合并稿过期） ----------
+
+test("TC3-M merge 事件带 chunkShas（S23）：恰为收录 chunk 当时的译文 sha（与 scanWorkdir(dir).translated[nn].sha 同值）、被排除的 chunk 不列；included / excluded / clearedMarkers / mergedSha / bytes 既有字段不变；scanWorkdir 取最后一条 merge 事件 → inv.merge = { t, chunkShas }", () => {
+  const dir = makeDir(3, { 2: "stale" });
+  try {
+    const readEv = () => fs.readFileSync(path.join(dir, "events.jsonl"), "utf-8").trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(scanWorkdir(dir).merge, null, "没有 merge 事件 → inv.merge 为 null");
+    const r = runMerge(dir);
+    assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+    assert.deepEqual(r.included, [1, 3]);
+    const evs = readEv();
+    assert.equal(evs.length, 1);
+    const mergeEv = evs[0];
+    const inv = scanWorkdir(dir);
+    assert.deepEqual(mergeEv.chunkShas, [1, 3].map((nn) => ({ nn, sha: inv.translated[nn].sha })), "chunkShas = 收录 chunk 当时的译文 sha");
+    assert.deepEqual(mergeEv.chunkShas.map((x) => x.nn), [1, 3], "被排除的 chunk 02 不列");
+    assert.equal(mergeEv.chunkShas[0].sha, sha12(fs.readFileSync(path.join(dir, "translated-chunks", "translated-chunk-01.md"), "utf-8")), "与译文文件字节同算法同值");
+    // 既有字段不变
+    assert.deepEqual(mergeEv.included, [1, 3]);
+    assert.deepEqual(mergeEv.excluded, [{ nn: 2, reason: "校验 sha 与当前译文不符（修复后未重验）" }]);
+    assert.equal(mergeEv.clearedMarkers, 0);
+    assert.equal(mergeEv.mergedSha, r.mergedSha);
+    assert.equal(mergeEv.bytes, Buffer.byteLength(fs.readFileSync(path.join(dir, "merged-draft.md"))));
+    assert.deepEqual(Object.keys(mergeEv).sort(), ["bytes", "chunkShas", "clearedMarkers", "ev", "excluded", "included", "mergedSha", "t"], "事件字段 = 既有六个 + t + chunkShas，别无其它");
+    // status 侧：scanWorkdir 取最后一条 merge 事件 → inv.merge = { t, chunkShas }
+    assert.deepEqual(inv.merge, { t: mergeEv.t, chunkShas: mergeEv.chunkShas });
+    // 改 chunk 01 译文并按新 sha 重过校验 → 重跑 merge：新事件带现行 sha；inv.merge 取的是最后一条
+    const tp = path.join(dir, "translated-chunks", "translated-chunk-01.md");
+    fs.writeFileSync(tp, fs.readFileSync(tp, "utf-8") + "补充一句。\n", "utf-8");
+    const vr = JSON.parse(fs.readFileSync(path.join(dir, "verify-results.json"), "utf-8"));
+    vr.results.find((x) => x.nn === 1).translationSha = sha12(fs.readFileSync(tp, "utf-8"));
+    fs.writeFileSync(path.join(dir, "verify-results.json"), JSON.stringify(vr), "utf-8");
+    const r2 = runMerge(dir);
+    assert.equal(r2.exitCode, 0, JSON.stringify(r2.errors));
+    const evs2 = readEv();
+    assert.equal(evs2.length, 2);
+    assert.deepEqual(evs2[1].chunkShas, [{ nn: 1, sha: sha12(fs.readFileSync(tp, "utf-8")) }, { nn: 3, sha: inv.translated[3].sha }], "新事件带现行 sha");
+    assert.deepEqual(scanWorkdir(dir).merge, { t: evs2[1].t, chunkShas: evs2[1].chunkShas }, "取最后一条");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ---------- CLI 冒烟（守卫真实性：Windows 下 new URL().pathname 坑曾使入口静默空转） ----------
 
 test("CLI：真实执行（产物落盘 + stdout 结论），非静默空转", () => {

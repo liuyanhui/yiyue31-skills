@@ -478,6 +478,10 @@ export function scanWorkdir(dir) {
     console.error(healed.warn);
     if (healed.pendingType) inv.pending = healed.pendingType;
   }
+  // S23（TC-C-01）合并稿过期提示的推导输入：最后一条 merge 事件（merge.mjs 写；取最后一条——重跑 merge 后新事件带现行 sha）。
+  // 事件不带 chunkShas → null，deriveState 不判不提示（不为升级前的事件留分支）；没有 merge 事件 → inv.merge 为 null。
+  const mergeEv = inv.events.filter((e) => e.ev === "merge").at(-1) ?? null;
+  inv.merge = mergeEv ? { t: mergeEv.t ?? null, chunkShas: Array.isArray(mergeEv.chunkShas) ? mergeEv.chunkShas : null } : null;
 
   // S20（TC-B-04）回传聚合与投影变更提示的推导输入——全部只读，缺件按空 / null（既有夹具与已交付运行没有这些件 → 零新增 ⚠）。
   // 回传件：termbase/ 下文件名合规（S17 正则，且 NN 是两位补零的规范形——verify-mech / 终检按规范形读，这里读到了就会与它们
@@ -717,6 +721,23 @@ export function deriveState(inv) {
   st.overLimit = st.chunks
     .filter((c) => (st.counters.mechanicalRejects[c.nn] ?? 0) > 2 || (st.counters.escalations[c.nn] ?? 0) >= 2)
     .map((c) => c.nn);
+
+  // S23（TC-C-01）合并稿过期提示：merged / consistency 阶段，收录 chunk 的现行译文 sha ≠ merge 事件记下的 sha → merged-draft.md
+  // 还是旧的。只提示不改动作、不改阶段（用户裁定）：merged-draft.md 是 chunk 译文的确定性组装（merge.mjs M5），终检第 3 段
+  // 硬判它必须等于重导出的组装——手改它会判"merged 本体被改动"，所以做法是重跑 merge.mjs（不丢东西）再重扫 consistency。
+  // 事件不带 chunkShas 不判；译文文件不在的 chunk 跳过；不等的多半来自合并后的回退与修复，号升序合成一条，排在 warnings 末尾
+  //（st.global 算出来之后才判）。
+  if ((st.global === "merged" || st.global === "consistency") && inv.merge?.chunkShas?.length) {
+    const changed = [];
+    for (const { nn, sha } of inv.merge.chunkShas) {
+      const cur = inv.translated[nn]?.sha;
+      if (cur != null && cur !== sha) changed.push(nn);
+    }
+    if (changed.length) {
+      changed.sort((a, b) => a - b);
+      st.warnings.push(`chunk ${changed.map(nn2).join("、")} 的译文在合并之后改过，merged-draft.md 还是旧的——重跑 merge.mjs（chunk 译文的确定性组装，重跑不丢东西），再重扫 consistency`);
+    }
+  }
   return st;
 }
 
@@ -760,15 +781,46 @@ function backStepAction(c) {
     outputs: [step === "translate" ? `translated-chunks/translated-chunk-${pad}.md` : step === "adjudicate" ? `adjudications/adjudication-chunk-${pad}.md` : "verify-results.json"],
   };
 }
+// review / re-review 的补审单元（S2① 节级锚 + S2② delta 队列 = 变化节 × 4 维差集）：
+// 首审缺席（该维无 whole 报告）→ 整 chunk 单元（首审全量四维、整 chunk 粒度——§8 选型）；
+// 首审在但存在不 fresh 节 → 仅该维的变化节 delta 单节单元（未变节豁免）。
+// per-chunk 分支与 merged 阶段的合并后补审队列（S23）共用——两处同判，禁再拷贝。
+function reviewUnits(inv, c) {
+  const units = [];
+  for (const dim of DIMS) {
+    const slot = inv.reviews[c.nn]?.[dim];
+    if (!slot?.whole) {
+      units.push({ dim, nn: c.nn, sec: null, kind: "real" });
+      continue;
+    }
+    for (const sec of c.sections) {
+      if (secFresh(slot, sec)) continue; // ARCH-B 单点谓词（S3④）
+      units.push({ dim, nn: c.nn, sec: sec.id, kind: "real" });
+    }
+  }
+  return units;
+}
 export function buildQueue(state, inv, opts = {}) {
   const q = [];
   if (state.needsResegment) return { q, action: { step: "resegment", inputs: ["original-" + state.title + ".md"], outputs: ["manifest.md"] } };
   if (inv.pending) return { q, action: null };
   if (state.global !== "per-chunk") {
-    // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（冻结窗补审队列与全局动作都在它后面）；
-    // review / re-review 的 chunk 不在此列——冻结窗由补审队列管，统稿替换类以 consistency 重扫代替重审（unify.md）
+    // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（合并后补审队列、冻结窗补审队列与全局动作都在它后面）；
+    // review / re-review 的 chunk 不在此列——merged 阶段见下方 S23 的合并后补审队列，冻结窗由补审队列管，consistency 阶段的统稿替换类以 consistency 重扫代替重审（unify.md）
     const back = state.chunks.find(inBackStage);
     if (back) return { q, action: backStepAction(back) };
+    // S23（TC-C-01）合并后补审队列：merged 阶段里 review / re-review 的 chunk 进队列——合并后的回退与修复留下的欠审
+    //（回退 chunk 复检对齐后落在 re-review，此前动作位仍是全局那一步，欠审只剩一行 ⚠）。排在回退 chunk 之后、冻结窗补审队列
+    // 之前；residue 停修 chunk 不回队；不注入探针单元（同冻结窗补审队列的先例）；派发不记补审轮（inFreeze 只认 FREEZE_STAGES）。
+    // 为什么只限 merged：统稿三段式从清单扫描开始，consistency 文件在场（阶段 consistency）之后落到 re-review 的 chunk 多半是
+    // 统稿替换类——unify.md 规定它以 consistency 重扫代替四维重审，而 status 分不出统稿替换类与修复类，那一段照旧不排。
+    if (state.global === "merged") {
+      const mq = [];
+      for (const c of state.chunks) {
+        if (c.stage === "review" || c.stage === "re-review") mq.push(...reviewUnits(inv, c));
+      }
+      if (mq.length) return { q: mq, action: null };
+    }
     // S2③ 冻结窗补审队列：统稿完成后（冷读/PM 通读/终检）存在节 stale（用户点名修复的复欠）
     // → 变化节 × 4 维 delta 补审单元优先于全局阶段动作；residue 停修 chunk 不回队。
     if (FREEZE_STAGES.includes(state.global)) {
@@ -801,20 +853,7 @@ export function buildQueue(state, inv, opts = {}) {
   const c = state.chunks.find((x) => x.stage !== "done" && x.stage !== "residue"); // S2④：residue 停修 chunk 跳过，项目不停
   if (!c) return { q, action: { step: "merge", inputs: ["manifest.md"], outputs: ["merged-draft.md"] } };
   if (inBackStage(c)) return { q, action: backStepAction(c) };
-  // review / re-review（S2① 节级锚 + S2② delta 队列 = 变化节 × 4 维差集）：
-  // 首审缺席（该维无 whole 报告）→ 整 chunk 单元（首审全量四维、整 chunk 粒度——§8 选型）；
-  // 首审在但存在不 fresh 节 → 仅该维的变化节 delta 单节单元（未变节豁免）。
-  for (const dim of DIMS) {
-    const slot = inv.reviews[c.nn]?.[dim];
-    if (!slot?.whole) {
-      q.push({ dim, nn: c.nn, sec: null, kind: "real" });
-      continue;
-    }
-    for (const sec of c.sections) {
-      if (secFresh(slot, sec)) continue; // ARCH-B 单点谓词（S3④）
-      q.push({ dim, nn: c.nn, sec: sec.id, kind: "real" });
-    }
-  }
+  q.push(...reviewUnits(inv, c));
   // 探针注入（源侧 truth 存在时）：混排在真单元之后，命名同构；text 随行携带（M1c 起
   // probe.mjs 生成的真实样本文本经 staging 物化派发，缺陷只存源侧 truth）
   // C2 fresh 探针去重（2026-09-14 M3 回写）：探针报告头 sha 与当前探针文本相符即不入队——
@@ -1022,10 +1061,13 @@ export function plainLines(dir, inv, state, queue, opts = {}) {
       L.push(`双语版：已过期（交付物已更新）——重说"双语对照 ${state.title}"再生成。`);
     }
   } else if (state.global !== "per-chunk") {
-    // 全局阶段里有 chunk 退回到 per-chunk 阶段时不能写"全部过审"（TC-B-09）：队列已把它的动作排在全局动作之前，人话要说同一件事
-    const backs = state.chunks.filter(inBackStage);
-    if (backs.length) {
-      L.push(`当前全局阶段：${state.global}，已完成 ${done}/${total}：${backs.map((c) => `chunk ${nn2(c.nn)}「${stageCn(c.stage)}」`).join("、")}——回退的 chunk 先做（见动作指令），再继续全局阶段。下次对我说：继续翻译 ${state.title}。`);
+    // 全局阶段里有队列会处理的 chunk 时不能写"全部过审"（TC-B-09 回退 chunk；S23 合并后补审队列 / 冻结窗补审队列）：队列已把它
+    // 排在全局动作之前，人话要说同一件事。以队列为准而不看阶段 re-review 本身：统稿替换类的 chunk 在 consistency 阶段是
+    // re-review 但按规则不补审（unify.md），列成"先做这些"就与规则相悖——人话只说队列真会做的事。
+    const queued = new Set((queue.q ?? []).filter((u) => u.kind === "real").map((u) => u.nn));
+    const todo = state.chunks.filter((c) => inBackStage(c) || queued.has(c.nn));
+    if (todo.length) {
+      L.push(`当前全局阶段：${state.global}，已完成 ${done}/${total}：${todo.map((c) => `chunk ${nn2(c.nn)}「${stageCn(c.stage)}」`).join("、")}——先做这些（见动作指令），再继续全局阶段。下次对我说：继续翻译 ${state.title}。`);
     } else {
       L.push(`全部 ${total} chunk 过审，当前全局阶段：${state.global}，已耗时 ${elapsedH}h。下次对我说：继续翻译 ${state.title}。`);
     }
