@@ -10,13 +10,13 @@
 
 1. **清单扫描**：`consistency.mjs` 对 merged 全量扫描——术语一致性 / 注释密度离群 / 标题译法 / 中英间距 / 接缝 / 文风遵从，产出发现清单（机器件）。
 2. **决策 subagent ×1**（只读清单下结论）：逐条 采纳/不采纳 + 一句理由——决策**当场落 analysis-notes**（SKILL.md 决策落盘纪律）。
-3. **机械应用**：主 agent 按决策清单应用修改 → 受影响 chunk 重跑 Step 5（机械校验）。
+3. **机械应用**：主 agent 按决策清单应用修改 → 受影响 chunk 重跑 Step 5（机械校验）→ 重跑 `merge.mjs`（合并稿是 chunk 译文的组装，status 会提示）。
 
 ## 变更 stale 分类
 
 | 变更类型 | stale 处置 |
 |---|---|
-| 修复类（Step 7 修复闭环产生） | 相关维度报告 stale，走 delta 重审（sha 变化节 × 4 维，`status.mjs` 差集派生） |
+| 修复类（Step 7 修复闭环产生） | 相关维度报告 stale，走 delta 重审（sha 变化节 × 4 维，`status.mjs` 差集派生——合并前与 `merged` 阶段进队列；`consistency` 阶段不进，它分不出统稿替换类；冻结窗走补审队列） |
 | 统稿替换类（术语统一/标题译法对齐等） | 逐条 diff 清单落盘 + `consistency.mjs` 重扫**代替**四维重审（REPORT 披露） |
 | 句式级改写（非机械替换） | 仍走四维 delta 重审 |
 

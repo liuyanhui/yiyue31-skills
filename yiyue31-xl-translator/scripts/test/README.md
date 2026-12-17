@@ -321,6 +321,18 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 
 用例实际所在（各卡完成时登记，按卡面核对）：TB1-1 至 TB1-5、TB2-1 至 TB2-4、TB3-1 至 TB3-8 与 TB6-T1 / TB6-T2 在 termbase.test.mjs（TC-B-01）；TB4-1 至 TB4-6 在 handoff.test.mjs、TB4-7 在 final-gate.test.mjs，编号跨文件连续（TC-B-02）；TB5-1 至 TB5-5、TB6-1 至 TB6-3 在 verify-mech.test.mjs（TC-B-03）；TB7-1 至 TB7-12 在 status.test.mjs（TC-B-04；TB7-9 于 2026-12-17 按裁定 HANDOFF §1.8 #18 改写——TC-B-08），TB7-13 至 TB7-14 同文件（TC-B-09）；TB8-1 至 TB8-10 在 final-gate.test.mjs（TC-B-05）；TB9 是 sizes.test.mjs 档 3b（TC-B-02）；TB10 不要求具名用例。批 B 没有新增测试文件（目录结构树不变），没有新增 CLI（GR5 不变）。
 
+## TC-C 判据（暂名：合并后的补审队列、人话行、合并稿过期提示——冻结窗判据与 TC-B-09 的后续）
+
+实现分布：`scripts/status.mjs`（`buildQueue` 在 `merged` 阶段的补审队列、`plainLines` 的人话行、合并稿过期提示）与 `scripts/merge.mjs`（merge 事件的 `chunkShas`）；细则见 `references/unify.md` 三段式第 3 步。改判据 = 改实现 + 本表 + 对应用例，三处同步。与冻结窗判据的边界：`FREEZE_STAGES` 里的补审队列、轮次与硬门不变；`merged` 阶段的补审不记 `freeze-round`、不受 ≤2 硬门约束（HANDOFF §1.9 #21 ①）。`consistency` 阶段照旧不排补审——统稿替换类以 consistency 重扫代替四维重审，status 分不出它和修复类（HANDOFF §10 #36）。
+
+| # | 判据 | 防什么 | 钉死用例 |
+|---|---|---|---|
+| TC1 | `merged` 阶段：review / re-review 的 chunk 进补审队列——逐维看，没有整 chunk 首审报告 → 整 chunk 单元，否则不 fresh 的节各一单元（与合并前同一个判法）；多个 chunk 一起、按号升序；回退 chunk 仍排在它前面；`consistency` 阶段与冻结窗照旧；派发不记 `freeze-round`、不受补审轮硬门约束 | 合并后的修复补审断在半路（HANDOFF §10 #35）；统稿替换类被误排补审 | unit/status.test.mjs "TC1-" |
+| TC2 | 人话行以队列为準：有队列会处理的 chunk（回退的、队列里有它的真单元的）时不写"全部 N chunk 过审"，列出 chunk 与阶段、带"已完成 X/N"，自检自洽；没有时逐字不变——含 `consistency` 阶段的 re-review chunk（不进队列，照旧写"全部过审"） | 人话与队列说的不是一件事；把不补审的统稿替换类列成"先做这些" | unit/status.test.mjs "TC2-" |
+| TC3 | 合并稿过期：merge 事件带 `chunkShas`（收录的 chunk 当时的译文 sha）；`merged` / `consistency` 阶段里收录的 chunk 译文 sha 变了 → 一条 ⚠（chunk 号升序，做法是重跑 merge.mjs），重跑后消失；没有 merge 事件、或事件不带 `chunkShas` → 不判；`cold-read` 及之后、`delivered` → 不出；译文没动只重验 → 不出 | 改了 chunk 译文却带着旧合并稿往下走，拖到终检才报；提示人手改合并稿（终检第 3 段会判"merged 本体被改动"） | unit/merge.test.mjs "TC3-M"（merge 事件的 `chunkShas`）；unit/status.test.mjs "TC3-"（过期提示）——前缀归 TC3，带 M 标明所在文件 |
+
+用例实际所在（2026-12-18）：TC1-1 至 TC1-6、TC2-1 至 TC2-4、TC3-1 至 TC3-6 在 unit/status.test.mjs（TC3-5 兼 TC3-7；TC2-3 直接给 `plainLines` 一个"回退 chunk 的动作 + 另一个 chunk 的真单元"并存的队列——`buildQueue` 遇回退 chunk 即返回，产不出这种队列）；TC3-M 在 unit/merge.test.mjs。基线：run.sh 421/421（批 B 收官时 404 + 本卡 17：status 72 → 88、merge 18 → 19）。没有新增测试文件，没有新增 CLI。
+
 ## 维护规约
 
 1. 新脚本的测试进对应层：算法行为 → `unit/<模块>.test.mjs`；真实文档回归按被测对象选型——**尺寸角色型**（segment 类）→ `regression/fixtures/<类>/<类>-NN.md` 单文件夹具；**行为场景型**（merge/final-gate 类）→ `regression/fixtures/<模块>/<场景>/case-NN/` 工作目录快照夹具。两者都目录自动发现、固定判据表先登记后编码（首个场景型 = merge，M1-M7，见上节）。
