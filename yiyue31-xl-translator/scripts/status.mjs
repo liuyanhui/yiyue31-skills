@@ -646,12 +646,13 @@ export function deriveState(inv) {
     // S9 ① ② 的阶段回落：违规方或本 chunk 有重复 → 回 adjudicate。residue 不被覆盖（更强的停修信号）；
     // 必须在下方全局阶段推导之前——allDone 才跟着变，全局不会带着重复括注进 merge。
     if (s.stage !== "residue" && (violatorSet.has(c.nn) || dups.length)) s.stage = "adjudicate";
-    // S20 投影三条（TC-B-04）：只对记录带 projectionSha 键的 chunk 判——升级前的旧记录一律不判。null = 这次校验没带投影（汇总一条）；
-    // 缺落盘投影只提示；正文 sha ≠ 记录 → 阶段回到 verify——只在阶段已过 verify 时，residue 不被覆盖，位置同上方括注重复的先例
+    // S20 投影三条（TC-B-04）：null = 这次校验没带投影（汇总一条）；记录里没有 projectionSha 键的同样按 null 处理（TC-B-08，
+    // §1.8 #18——不为升级前的旧记录留分支：提示带 --projection 重跑，重跑后三条生效）；缺落盘投影只提示；
+    // 正文 sha ≠ 记录 → 阶段回到 verify——只在阶段已过 verify 时，residue 不被覆盖，位置同上方括注重复的先例
     //（必须在全局阶段推导之前，allDone 才跟着变）。为什么回退：术语表一改，这个 chunk 的校验记录就不再代表当前判定，不回退要
     // 带着旧表走完审校、统稿、冷读、pm-review，终检才报 term-fidelity；精确到"正文变了的 chunk"是为了不让每次归并回传都把
     // 全部 chunk 打回去。
-    if (v != null && Object.prototype.hasOwnProperty.call(v, "projectionSha")) {
+    if (v != null) {
       if (v.projectionSha == null) noProj.push(c.nn);
       else {
         const proj = inv.projections?.[c.nn] ?? null;
@@ -742,11 +743,32 @@ export function chapterMap(inv) {
 
 // 队列元素：{ dim, nn(真实或虚拟), sec: 节id|null(null=整 chunk 首审), kind: real|probe, text(仅 probe) }
 // probe 元素来自源侧 truth 文件（{ dim, text, ... }[]）——工作区不落任何真假映射。
+
+// 退回到 per-chunk 阶段的 chunk（待翻译 / 待裁定 / 待机械校验）——S2④ 的 residue 不在其中。
+// 为什么全局阶段也要找它们（TC-B-09，§1.8 #19）：术语表变更后的投影复检（S20）、括注重复（S9 / D5）会把已过审的 chunk
+// 退回 verify / adjudicate；合并之后全局标签由全局产物决定、不再回 per-chunk，不在这里找的话动作位仍是全局那一步，
+// 回退只剩一行 ⚠——只提示不拦截会拖到终检才暴露，与这两条规则"往前拦"的理由相悖。
+const BACK_STAGES = ["translate", "adjudicate", "verify"];
+const inBackStage = (c) => BACK_STAGES.includes(c.stage);
+// 这类 chunk 的单步动作（per-chunk 分支与全局阶段共用同一映射）
+function backStepAction(c) {
+  const step = c.stage === "translate" ? "translate" : c.stage === "adjudicate" ? "adjudicate" : "verify";
+  const pad = String(c.nn).padStart(2, "0");
+  return {
+    step,
+    inputs: [`chunks/${c.name}`, "brief.md"],
+    outputs: [step === "translate" ? `translated-chunks/translated-chunk-${pad}.md` : step === "adjudicate" ? `adjudications/adjudication-chunk-${pad}.md` : "verify-results.json"],
+  };
+}
 export function buildQueue(state, inv, opts = {}) {
   const q = [];
   if (state.needsResegment) return { q, action: { step: "resegment", inputs: ["original-" + state.title + ".md"], outputs: ["manifest.md"] } };
   if (inv.pending) return { q, action: null };
   if (state.global !== "per-chunk") {
+    // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（冻结窗补审队列与全局动作都在它后面）；
+    // review / re-review 的 chunk 不在此列——冻结窗由补审队列管，统稿替换类以 consistency 重扫代替重审（unify.md）
+    const back = state.chunks.find(inBackStage);
+    if (back) return { q, action: backStepAction(back) };
     // S2③ 冻结窗补审队列：统稿完成后（冷读/PM 通读/终检）存在节 stale（用户点名修复的复欠）
     // → 变化节 × 4 维 delta 补审单元优先于全局阶段动作；residue 停修 chunk 不回队。
     if (FREEZE_STAGES.includes(state.global)) {
@@ -778,10 +800,7 @@ export function buildQueue(state, inv, opts = {}) {
   }
   const c = state.chunks.find((x) => x.stage !== "done" && x.stage !== "residue"); // S2④：residue 停修 chunk 跳过，项目不停
   if (!c) return { q, action: { step: "merge", inputs: ["manifest.md"], outputs: ["merged-draft.md"] } };
-  if (c.stage === "translate" || c.stage === "adjudicate" || c.stage === "verify") {
-    const step = c.stage === "translate" ? "translate" : c.stage === "adjudicate" ? "adjudicate" : "verify";
-    return { q, action: { step, inputs: [`chunks/${c.name}`, "brief.md"], outputs: [step === "translate" ? `translated-chunks/translated-chunk-${String(c.nn).padStart(2, "0")}.md` : step === "adjudicate" ? `adjudications/adjudication-chunk-${String(c.nn).padStart(2, "0")}.md` : "verify-results.json"] } };
-  }
+  if (inBackStage(c)) return { q, action: backStepAction(c) };
   // review / re-review（S2① 节级锚 + S2② delta 队列 = 变化节 × 4 维差集）：
   // 首审缺席（该维无 whole 报告）→ 整 chunk 单元（首审全量四维、整 chunk 粒度——§8 选型）；
   // 首审在但存在不 fresh 节 → 仅该维的变化节 delta 单节单元（未变节豁免）。
@@ -1003,7 +1022,13 @@ export function plainLines(dir, inv, state, queue, opts = {}) {
       L.push(`双语版：已过期（交付物已更新）——重说"双语对照 ${state.title}"再生成。`);
     }
   } else if (state.global !== "per-chunk") {
-    L.push(`全部 ${total} chunk 过审，当前全局阶段：${state.global}，已耗时 ${elapsedH}h。下次对我说：继续翻译 ${state.title}。`);
+    // 全局阶段里有 chunk 退回到 per-chunk 阶段时不能写"全部过审"（TC-B-09）：队列已把它的动作排在全局动作之前，人话要说同一件事
+    const backs = state.chunks.filter(inBackStage);
+    if (backs.length) {
+      L.push(`当前全局阶段：${state.global}，已完成 ${done}/${total}：${backs.map((c) => `chunk ${nn2(c.nn)}「${stageCn(c.stage)}」`).join("、")}——回退的 chunk 先做（见动作指令），再继续全局阶段。下次对我说：继续翻译 ${state.title}。`);
+    } else {
+      L.push(`全部 ${total} chunk 过审，当前全局阶段：${state.global}，已耗时 ${elapsedH}h。下次对我说：继续翻译 ${state.title}。`);
+    }
     if (FREEZE_STAGES.includes(state.global)) L.push(`内容冻结窗已开启（统稿完成后）：pm-review 类发现只登记不修（用户点名才修）；补审轮 ${state.counters.freezeRounds}/${FREEZE_ROUND_MAX}（项目级硬门）。`);
   } else if (cur) {
     L.push(`第 ${cur.nn}/${total} chunk（${stageCn(cur.stage)}），已完成 ${done}/${total}，已耗时 ${elapsedH}h，预计剩余 ~${remainUnits} 单元（M3 前基线 ${UNITS_PER_CHUNK} 单元/chunk）。下次对我说：继续翻译 ${state.title}。`);

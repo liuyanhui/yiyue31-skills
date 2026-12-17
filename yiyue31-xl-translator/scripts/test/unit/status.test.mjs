@@ -2012,19 +2012,36 @@ test("TB7-8 投影正文变了 → 该 chunk 阶段回 verify（done 夹具）�
   }
 });
 
-test("TB7-9 旧记录（无 projectionSha 键）→ 投影三条零 ⚠（哪怕投影旧 / 正文变 / 缺件）；没有术语表的目录 → 投影三条零 ⚠、回传全落未归并；既有夹具 → returns 空、新读到的都是空 / null", () => {
-  // a. 升级前的旧记录：一律不判
+test("TB7-9 缺键按 null（TC-B-08；裁定 §1.8 #18）：记录没有 projectionSha 键 → 与值为 null 同样出一条「没带投影」汇总 ⚠——不当成'已变更'（阶段不动、无逐条行），也不比投影头；复检对齐后消失；没有术语表的目录 → 投影头没得比、回传全落未归并；既有夹具（记录没有该键）→ 只多这一条，其余零新增 ⚠", () => {
+  // a. 升级前的旧记录（没有 projectionSha 键）：按 null 处理
   const dir = makeWorkdir3();
   try {
     seedTb7(dir);
     for (const n of [1, 2, 3]) setRecord(dir, n, { projectionSha: undefined });
-    writeProjection(dir, 1, { glossarySha: "deadbeef0001" });
-    writeProjection(dir, 2, { entries: [...PROJ_ENTRIES, ["widget", "小部件"]] });
-    fs.rmSync(projPath(dir, 3), { force: true });
-    const r = run(dir, {});
-    assert.deepEqual(s20(r.state), [], "旧记录不判投影三条");
-    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+    let r = run(dir, {});
+    assert.deepEqual(s20(r.state), [NO_PROJ_W("01、02、03")], "缺键 → 一条「没带投影」汇总，与值为 null 同");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "不当成已变更：阶段不动");
     assert.equal(r.state.global, "ready-merge");
+    assert.ok(r.statusText.includes(`⚠ ${NO_PROJ_W("01、02、03")}`), "人话段 ⚠ 行");
+    // 不比投影头：落盘投影的锚行是另一个术语表的 sha，也不出「投影未重生成」
+    writeProjection(dir, 1, { glossarySha: "deadbeef0001" });
+    // 不比正文：chunk 02 的投影正文变了，也不出「投影在它校验之后变了」
+    writeProjection(dir, 2, { entries: [...PROJ_ENTRIES, ["widget", "小部件"]] });
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [NO_PROJ_W("01、02、03")], "缺键的 chunk 只出汇总那一条");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+    // 复检对齐后：列表缩短；三个都带 sha 之后，锚行旧的 chunk 01 让「投影未重生成」出来；按现行表重渲染并复检后清零
+    alignRecord(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [NO_PROJ_W("01、03")]);
+    alignRecord(dir, 3);
+    alignRecord(dir, 1);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [GLOSSARY_STALE_W], "三个都带 sha 之后，锚行旧的 chunk 01 让「投影未重生成」出来");
+    writeProjection(dir, 1);
+    alignRecord(dir, 1);
+    r = run(dir, {});
+    assert.deepEqual(s20(r.state), [], "按现行表重渲染并复检后清零");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -2044,7 +2061,7 @@ test("TB7-9 旧记录（无 projectionSha 键）→ 投影三条零 ⚠（哪怕
   } finally {
     fs.rmSync(dir2, { recursive: true, force: true });
   }
-  // c. 既有夹具（没有 termbase/、没有术语表、记录没有 projectionSha 键）
+  // c. 既有夹具（没有 termbase/、没有术语表、记录没有 projectionSha 键）：只多一条「没带投影」，其余零新增
   const dir3 = makeWorkdir();
   try {
     pushThroughVerify(dir3, 1);
@@ -2059,8 +2076,8 @@ test("TB7-9 旧记录（无 projectionSha 键）→ 投影三条零 ⚠（哪怕
     assert.equal(inv.returnsDigest, "-");
     const st = deriveState(inv);
     assert.deepEqual(st.returns, EMPTY_RETURNS);
-    assert.deepEqual(s20(st), []);
-    assert.deepEqual(st.warnings, run(dir3, {}).state.warnings, "既有夹具的 warnings 与 run() 同源（零新增）");
+    assert.deepEqual(s20(st), [NO_PROJ_W("01")], "手写的记录没有该键 → 按没带投影提示（TC-B-08）");
+    assert.deepEqual(st.warnings, run(dir3, {}).state.warnings, "既有夹具的 warnings 与 run() 同源");
   } finally {
     fs.rmSync(dir3, { recursive: true, force: true });
   }
@@ -2170,6 +2187,87 @@ test("TB7-12 retranslate / restart 清掉回传件（D20），候选件留着：
     assert.ok(fs.existsSync(tb("candidates-testdoc.md")), "候选件留着");
     assert.ok(fs.existsSync(path.join(dir, "termbase")), "termbase/ 目录本身保留");
     assert.deepEqual(scanWorkdir(dir).returns, {});
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-13 合并后回退的 chunk 进队列（TC-B-09；裁定 §1.8 #19）：全局阶段里阶段回到 verify 的 chunk → 队列动作是它的 verify（先于冻结窗补审队列与全局动作），人话行不再写「全部过审」；全局标签不变；residue 不回队；复检对齐后动作回到全局那一步", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTb7(dir);
+    // 合并之后：merged-draft 在场，全局标签由全局产物决定，不再回 per-chunk
+    fs.writeFileSync(path.join(dir, "merged-draft.md"), "# merged\n", "utf-8");
+    let r = run(dir, {});
+    assert.equal(r.state.global, "merged", "前置：合并之后");
+    assert.equal(r.queue.action.step, "consistency", "前置：没有回退的 chunk 时动作是全局那一步（今天的行为不变）");
+    assert.ok(r.statusText.includes("全部 3 chunk 过审，当前全局阶段：merged"), "前置：人话行不变");
+    // 术语表变更 → chunk 02 的投影正文变了 → 阶段回 verify
+    writeProjection(dir, 2, { entries: [...PROJ_ENTRIES, ["widget", "小部件"]] });
+    r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "verify", "done"], "阶段回 verify");
+    assert.equal(r.state.global, "merged", "全局标签由全局产物决定，不变");
+    assert.equal(r.queue.action.step, "verify", "队列先给回退 chunk 的 verify，不是全局的 consistency");
+    assert.deepEqual(r.queue.action.inputs, [`chunks/${r.inv.chunks.find((c) => c.nn === 2).name}`, "brief.md"]);
+    assert.deepEqual(r.queue.action.outputs, ["verify-results.json"]);
+    assert.deepEqual(r.queue.q, []);
+    assert.ok(!r.statusText.includes("全部 3 chunk 过审"), "人话行不再写全部过审");
+    assert.ok(r.statusText.includes("已完成 2/3") && r.statusText.includes("chunk 02") && r.statusText.includes("待机械校验"), `人话行如实写已完成 2/3 与回退的 chunk：${r.statusText.split("\n").filter((l) => l.includes("已完成")).join(" | ")}`);
+    assert.ok(r.statusText.includes(`⚠ ${CHANGED_W("02")}`), "⚠ 行照出");
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), [], "人话自检自洽");
+    assert.deepEqual(jsonState(dir).chunks.map((c) => c.stage), ["done", "verify", "done"], "--json 通道同源");
+    // residue 不回队：chunk 03 登 residue 后动作仍是 chunk 02 的 verify；chunk 02 复检对齐后动作回到全局那一步
+    appendEvents(dir, { ev: "residue", nn: 3, detail: "fix-loop 3/3 超限——停修登记" });
+    r = run(dir, {});
+    assert.equal(r.queue.action.step, "verify", "residue chunk 不抢动作位");
+    alignRecord(dir, 2);
+    r = run(dir, {});
+    assert.equal(r.queue.action.step, "consistency", "没有回退的 chunk（residue 不算）→ 全局那一步");
+    assert.ok(r.statusText.includes("全部 3 chunk 过审，当前全局阶段：merged"), "人话行回到原样");
+    // 冻结窗阶段（cold-read）：回退的 chunk 仍排在补审队列之前——chunk 02 的投影再变、译文也改了（节 stale、校验记录 stale）
+    fs.writeFileSync(path.join(dir, "consistency-testdoc.md"), "# 统稿清单\n", "utf-8");
+    fs.writeFileSync(path.join(dir, "cold-read-testdoc.md"), "# 冷读台账\n", "utf-8");
+    writeProjection(dir, 2, { entries: [...PROJ_ENTRIES, ["widget", "小部件"], ["gizmo", "小玩意"]] });
+    fs.writeFileSync(transPath(dir, 2), fs.readFileSync(transPath(dir, 2), "utf-8").replace("结尾。", "结尾（点名修复）。"));
+    r = run(dir, {});
+    assert.equal(r.state.global, "cold-read", "前置：冻结窗（冷读阶段）");
+    assert.equal(r.state.chunks[1].stage, "verify", "前置：chunk 02 在 verify");
+    assert.equal(r.queue.action.step, "verify", "冻结窗里也先给 verify：机械校验先于补审");
+    assert.deepEqual(r.queue.q, [], "补审队列让位（校验过了之后才轮到它）");
+    assert.ok(r.statusText.includes("内容冻结窗已开启"), "冻结窗提示照出");
+    assert.ok(!r.statusText.includes("全部 3 chunk 过审"));
+    // 修复环走完（译文按新 sha 重过校验、报告重写）+ 投影对齐 → 阶段回 done，动作回到全局那一步（cold-read → pm-review）
+    reVerify(dir, 2);
+    alignRecord(dir, 2);
+    r = run(dir, {});
+    assert.deepEqual([r.state.chunks[1].stage, r.queue.q.length, r.queue.action.step], ["done", 0, "pm-review"]);
+    assert.ok(r.statusText.includes("全部 3 chunk 过审，当前全局阶段：cold-read"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TB7-14 合并后括注重复的回退进队列（TC-B-09；批 A 评估 §3.4 第 1 条的缺口）：全局阶段里阶段回到 adjudicate 的 chunk → 队列动作是它的 adjudicate（先于全局动作），人话行不再写「全部过审」；改掉违规方后动作回到全局那一步", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedAnnotationDups(dir);
+    fs.writeFileSync(path.join(dir, "merged-draft.md"), "# merged\n", "utf-8");
+    let r = run(dir, {});
+    assert.equal(r.state.global, "merged", "全局标签不变（合并之后）");
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "adjudicate", "adjudicate"], "违规方照样回 adjudicate");
+    assert.equal(r.queue.action.step, "adjudicate", "队列先给回退 chunk 的 adjudicate，不是全局的 consistency");
+    assert.deepEqual(r.queue.action.outputs, ["adjudications/adjudication-chunk-02.md"], "动作位给第一个回退的 chunk");
+    assert.ok(!r.statusText.includes("全部 3 chunk 过审"), "人话行不再写全部过审");
+    assert.ok(r.statusText.includes("已完成 1/3") && r.statusText.includes("chunk 02「待裁定」、chunk 03「待裁定」"), `人话行列出两个回退的 chunk：${r.statusText.split("\n").filter((l) => l.includes("已完成")).join(" | ")}`);
+    assert.deepEqual(plainSelfCheck(plainLines(dir, r.inv, r.state, r.queue, {}), r.state), [], "人话自检自洽");
+    // 改掉违规方：chunk 02 的台账不再保留重复键，chunk 03 的译文只留一处括注（按新 sha 重过校验、报告重写）
+    writeLedger(dir, 2, "- «alpha-2» → 保留");
+    fs.writeFileSync(transPath(dir, 3), annText(3, "beta"));
+    reVerify(dir, 3);
+    r = run(dir, {});
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "没有重复后都回 done");
+    assert.equal(r.queue.action.step, "consistency", "没有回退的 chunk → 全局那一步");
+    assert.ok(r.statusText.includes("全部 3 chunk 过审，当前全局阶段：merged"), "人话行回到原样");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
