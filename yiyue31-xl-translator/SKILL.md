@@ -1,7 +1,7 @@
 ---
 name: yiyue31-xl-translator
 description: 翻译大英文文档（>40KB）为中文时启用。触发词：翻译大文档、大文档翻译、继续翻译、resume、翻译进度、翻到哪了、停止翻译、重翻第 N 章、重新翻译、双语对照、先翻第 N 章、出样张、审计翻译、查翻译质量。小于 40KB 的文章请用 yiyue31-translator。
-version: 0.5.0
+version: 0.6.0
 author: Yiyue31
 ---
 
