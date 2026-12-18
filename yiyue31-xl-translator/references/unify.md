@@ -10,15 +10,19 @@
 
 1. **清单扫描**：`consistency.mjs` 对 merged 全量扫描——术语一致性 / 注释密度离群 / 标题译法 / 中英间距 / 接缝 / 文风遵从，产出发现清单（机器件）。
 2. **决策 subagent ×1**（只读清单下结论）：逐条 采纳/不采纳 + 一句理由——决策**当场落 analysis-notes**（SKILL.md 决策落盘纪律）。
-3. **机械应用**：主 agent 按决策清单应用修改 → 受影响 chunk 重跑 Step 5（机械校验）→ 重跑 `merge.mjs`（合并稿是 chunk 译文的组装；没重跑时 status 的动作位就是 `merge`，补审队列排完才轮到它）。
+3. **机械应用**：主 agent 按决策清单应用修改 → 受影响 chunk 重跑 Step 5（机械校验）→ 跑 status：它把变化节 × 4 维的 delta 补审排进队列（重锚——让报告 sha 对上新译文；不占冻结窗补审轮）→ 补审后动作位是 `merge`（合并稿过期）→ 重跑 `merge.mjs`（合并稿是 chunk 译文的组装）→ `consistency.mjs` 重扫。
 
 ## 变更 stale 分类
 
+合并之后（`merged` / `consistency` 阶段）凡译文 sha 变了的节，`status.mjs` 都排变化节 × 4 维的 delta 补审——**机械替换也不例外**：终检的完备性矩阵要求每一节在四个维度都有对得上 sha 的报告，没有豁免，重扫代替不了它。
+
 | 变更类型 | stale 处置 |
 |---|---|
-| 修复类（Step 7 修复闭环产生） | 相关维度报告 stale，走 delta 重审（sha 变化节 × 4 维，`status.mjs` 差集派生——合并前与 `merged` 阶段进队列；`consistency` 阶段不进，它分不出统稿替换类；冻结窗走补审队列） |
-| 统稿替换类（术语统一/标题译法对齐等） | 逐条 diff 清单落盘 + `consistency.mjs` 重扫**代替**四维重审（REPORT 披露） |
-| 句式级改写（非机械替换） | 仍走四维 delta 重审 |
+| 修复类（Step 7 修复闭环产生） | 相关维度报告 stale，走 delta 重审（sha 变化节 × 4 维，`status.mjs` 差集派生——合并前、`merged` 与 `consistency` 阶段进队列；冻结窗走补审队列，占补审轮） |
+| 统稿替换类（术语统一/标题译法对齐等） | 逐条 diff 清单落盘；变化节 × 4 维 delta 补审（重锚）+ `consistency.mjs` 重扫 |
+| 句式级改写（非机械替换） | 四维 delta 重审 |
+
+交付后的术语统一轻命令（SKILL.md"交付后"一条）同理：已交付阶段 status 不排队列，变化节 × 4 维的 delta 报告要手工派齐，再重入终检。
 
 ## 计数器（与 S2③ 双计数器的边界）
 

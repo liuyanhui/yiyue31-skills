@@ -323,16 +323,17 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 
 ## TC-C 判据（暂名：合并后的补审队列、人话行、合并稿过期提示——冻结窗判据与 TC-B-09 的后续）
 
-实现分布：`scripts/status.mjs`（`buildQueue` 在 `merged` 阶段的补审队列、`plainLines` 的人话行、合并稿过期提示）与 `scripts/merge.mjs`（merge 事件的 `chunkShas`）；细则见 `references/unify.md` 三段式第 3 步。改判据 = 改实现 + 本表 + 对应用例，三处同步。与冻结窗判据的边界：`FREEZE_STAGES` 里的补审队列、轮次与硬门不变；`merged` 阶段的补审不记 `freeze-round`、不受 ≤2 硬门约束（HANDOFF §1.9 #21 ①）。`consistency` 阶段照旧不排补审——统稿替换类以 consistency 重扫代替四维重审，status 分不出它和修复类（HANDOFF §10 #36）。
+实现分布：`scripts/status.mjs`（`buildQueue` 在 `merged` / `consistency` 阶段的补审队列、`plainLines` 的人话行、合并稿过期提示与 `merge` 动作）与 `scripts/merge.mjs`（merge 事件的 `chunkShas`）；细则见 `references/unify.md` 三段式第 3 步与 stale 分类表。改判据 = 改实现 + 本表 + 对应用例，三处同步。与冻结窗判据的边界：`FREEZE_STAGES` 里的补审队列、轮次与硬门不变；`merged` / `consistency` 阶段的补审不记 `freeze-round`、不受 ≤2 硬门约束（HANDOFF §1.9 #21 ①）。`consistency` 阶段自 TC-C-03 起也排——机械替换后的节同样要重锚（终检的完备性矩阵没有替换类豁免），不排只是把派发挪给了手工（HANDOFF §1.10 #23、§10 #40）。
 
 | # | 判据 | 防什么 | 钉死用例 |
 |---|---|---|---|
-| TC1 | `merged` 阶段：review / re-review 的 chunk 进补审队列——逐维看，没有整 chunk 首审报告 → 整 chunk 单元，否则不 fresh 的节各一单元（与合并前同一个判法）；多个 chunk 一起、按号升序；回退 chunk 仍排在它前面；`consistency` 阶段与冻结窗照旧；派发不记 `freeze-round`、不受补审轮硬门约束 | 合并后的修复补审断在半路（HANDOFF §10 #35）；统稿替换类被误排补审 | unit/status.test.mjs "TC1-" |
-| TC2 | 人话行以队列为準：有队列会处理的 chunk（回退的、队列里有它的真单元的）时不写"全部 N chunk 过审"，列出 chunk 与阶段、带"已完成 X/N"，自检自洽；没有时逐字不变——含 `consistency` 阶段的 re-review chunk（不进队列，照旧写"全部过审"） | 人话与队列说的不是一件事；把不补审的统稿替换类列成"先做这些" | unit/status.test.mjs "TC2-" |
+| TC1 | `merged` 阶段：review / re-review 的 chunk 进补审队列——逐维看，没有整 chunk 首审报告 → 整 chunk 单元，否则不 fresh 的节各一单元（与合并前同一个判法）；多个 chunk 一起、按号升序；回退 chunk 仍排在它前面；冻结窗照旧；派发不记 `freeze-round`、不受补审轮硬门约束 | 合并后的修复补审断在半路（HANDOFF §10 #35） | unit/status.test.mjs "TC1-"（TC1-5 自 TC-C-03 起按"`consistency` 阶段也排"改写） |
+| TC2 | 人话行以队列为準：有队列会处理的 chunk（回退的、队列里有它的真单元的）时不写"全部 N chunk 过审"，列出 chunk 与阶段、带"已完成 X/N"，自检自洽；没有时逐字不变 | 人话与队列说的不是一件事 | unit/status.test.mjs "TC2-"（TC2-2 自 TC-C-03 起按"`consistency` 阶段进队列"改写） |
 | TC3 | 合并稿过期：merge 事件带 `chunkShas`（收录的 chunk 当时的译文 sha）；`merged` / `consistency` 阶段里收录的 chunk 译文 sha 变了 → 一条 ⚠（chunk 号升序，做法是重跑 merge.mjs），重跑后消失；没有 merge 事件、或事件不带 `chunkShas` → 不判；`cold-read` 及之后、`delivered` → 不出；译文没动只重验 → 不出 | 改了 chunk 译文却带着旧合并稿往下走，拖到终检才报；提示人手改合并稿（终检第 3 段会判"merged 本体被改动"） | unit/merge.test.mjs "TC3-M"（merge 事件的 `chunkShas`）；unit/status.test.mjs "TC3-"（过期提示）——前缀归 TC3，带 M 标明所在文件 |
 | TC4 | 合并稿过期 → 动作位给 `merge`（TC-C-02，HANDOFF §1.10 #22）：`merged` / `consistency` 阶段里，收录的 chunk 译文在合并后改过（`changed`），或合并时被排除的 chunk 现已过审、合并稿里没有它（`missing`——与 merge.mjs 的收录口径相同）→ ⚠ + `merge` 动作，排在回退 chunk 与合并后补审队列之后、全局动作之前；重跑 merge.mjs 后回到全局那一步；不过期、事件不带 `chunkShas`、冻结窗及之后 → 动作不变 | 靠主 agent 读到 ⚠ 才去重跑 merge，漏看要拖到终检才报、且是全局作废（终检第 3 段）；部分合并后被排除的 chunk 修好了没人提醒，对着缺块的合并稿往下做 | unit/status.test.mjs "TC4-" |
+| TC5 | `consistency` 阶段也排补审（TC-C-03，HANDOFF §1.10 #23）：阶段是 review / re-review 的 chunk 进合并后补审队列（判法、次序同 `merged` 阶段：回退 chunk 先、队列先于过期的 `merge` 动作）；派发不记 `freeze-round`、不受硬门约束；多个 chunk 按号升序；没有待补审的 chunk 时动作与人话照旧 | 统稿阶段改了译文却没人派补审——终检的完备性矩阵不豁免替换后的节，漏派要拖到终检或占用冻结窗补审轮；`consistency` 阶段的人话写"全部过审"而 chunk 其实在 re-review | unit/status.test.mjs "TC5-"（另：TC1-5、TC2-2 按本条改写） |
 
-用例实际所在（2026-12-18）：TC1-1 至 TC1-6、TC2-1 至 TC2-4、TC3-1 至 TC3-6 在 unit/status.test.mjs（TC3-5 兼 TC3-7；TC2-3 直接给 `plainLines` 一个"回退 chunk 的动作 + 另一个 chunk 的真单元"并存的队列——`buildQueue` 遇回退 chunk 即返回，产不出这种队列）；TC3-M 在 unit/merge.test.mjs；TC4-1 至 TC4-6 同在 unit/status.test.mjs（TC-C-02；TC1-2 / TC1-5 的夹具各多一行 `runMerge`——合并后改过译文时动作位先是 `merge`，这两条钉的是补审队列，所以先刷新合并稿）。基线：run.sh 421/421（批 B 收官时 404 + TC-C-01 的 17：status 72 → 88、merge 18 → 19）；TC-C-02 之后 427/427（status 88 → 94）。没有新增测试文件，没有新增 CLI。
+用例实际所在（2026-12-18）：TC1-1 至 TC1-6、TC2-1 至 TC2-4、TC3-1 至 TC3-6 在 unit/status.test.mjs（TC3-5 兼 TC3-7；TC2-3 直接给 `plainLines` 一个"回退 chunk 的动作 + 另一个 chunk 的真单元"并存的队列——`buildQueue` 遇回退 chunk 即返回，产不出这种队列）；TC3-M 在 unit/merge.test.mjs；TC4-1 至 TC4-6 同在 unit/status.test.mjs（TC-C-02；TC1-2 / TC1-5 的夹具各多一行 `runMerge`——合并后改过译文时动作位先是 `merge`，这两条钉的是补审队列，所以先刷新合并稿）。基线：run.sh 421/421（批 B 收官时 404 + TC-C-01 的 17：status 72 → 88、merge 18 → 19）；TC-C-02 之后 427/427（status 88 → 94）；TC5-1 至 TC5-4 同在 unit/status.test.mjs（TC-C-03；连同按新规则原位改写的 TC1-5、TC2-2），TC-C-03 之后 431/431（status 94 → 98）。没有新增测试文件，没有新增 CLI。
 
 ## 维护规约
 
