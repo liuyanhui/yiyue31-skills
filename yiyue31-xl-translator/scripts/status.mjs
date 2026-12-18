@@ -479,7 +479,7 @@ export function scanWorkdir(dir) {
     if (healed.pendingType) inv.pending = healed.pendingType;
   }
   // S23（TC-C-01）合并稿过期提示的推导输入：最后一条 merge 事件（merge.mjs 写；取最后一条——重跑 merge 后新事件带现行 sha）。
-  // 事件不带 chunkShas → null，deriveState 不判不提示（不为升级前的事件留分支）；没有 merge 事件 → inv.merge 为 null。
+  // 事件不带 chunkShas → null，deriveState 不判不提示、buildQueue 不给 merge 动作（不为升级前的事件留分支）；没有 merge 事件 → inv.merge 为 null。
   const mergeEv = inv.events.filter((e) => e.ev === "merge").at(-1) ?? null;
   inv.merge = mergeEv ? { t: mergeEv.t ?? null, chunkShas: Array.isArray(mergeEv.chunkShas) ? mergeEv.chunkShas : null } : null;
 
@@ -722,21 +722,16 @@ export function deriveState(inv) {
     .filter((c) => (st.counters.mechanicalRejects[c.nn] ?? 0) > 2 || (st.counters.escalations[c.nn] ?? 0) >= 2)
     .map((c) => c.nn);
 
-  // S23（TC-C-01）合并稿过期提示：merged / consistency 阶段，收录 chunk 的现行译文 sha ≠ merge 事件记下的 sha → merged-draft.md
-  // 还是旧的。只提示不改动作、不改阶段（用户裁定）：merged-draft.md 是 chunk 译文的确定性组装（merge.mjs M5），终检第 3 段
-  // 硬判它必须等于重导出的组装——手改它会判"merged 本体被改动"，所以做法是重跑 merge.mjs（不丢东西）再重扫 consistency。
-  // 事件不带 chunkShas 不判；译文文件不在的 chunk 跳过；不等的多半来自合并后的回退与修复，号升序合成一条，排在 warnings 末尾
+  // S23（TC-C-01）/ S24（TC-C-02）合并稿过期提示：判法在 mergeStaleChunks（与 buildQueue 的动作位共用一处——提示与动作同出同没）。
+  // merged-draft.md 是 chunk 译文的确定性组装（merge.mjs M5），终检第 3 段硬判它必须等于重导出的组装——手改它会判"merged 本体
+  // 被改动"，所以做法是重跑 merge.mjs（不丢东西）再重扫 consistency。两类各合成一条、号升序（changed 在前），排在 warnings 末尾
   //（st.global 算出来之后才判）。
-  if ((st.global === "merged" || st.global === "consistency") && inv.merge?.chunkShas?.length) {
-    const changed = [];
-    for (const { nn, sha } of inv.merge.chunkShas) {
-      const cur = inv.translated[nn]?.sha;
-      if (cur != null && cur !== sha) changed.push(nn);
-    }
-    if (changed.length) {
-      changed.sort((a, b) => a - b);
-      st.warnings.push(`chunk ${changed.map(nn2).join("、")} 的译文在合并之后改过，merged-draft.md 还是旧的——重跑 merge.mjs（chunk 译文的确定性组装，重跑不丢东西），再重扫 consistency`);
-    }
+  const ms = mergeStaleChunks(inv, st.global);
+  if (ms.changed.length) {
+    st.warnings.push(`chunk ${ms.changed.map(nn2).join("、")} 的译文在合并之后改过，merged-draft.md 还是旧的——重跑 merge.mjs（chunk 译文的确定性组装，重跑不丢东西），再重扫 consistency`);
+  }
+  if (ms.missing.length) {
+    st.warnings.push(`chunk ${ms.missing.map(nn2).join("、")} 合并时被排除，现在已过审——merged-draft.md 里没有${ms.missing.length > 1 ? "它们" : "它"}，重跑 merge.mjs（chunk 译文的确定性组装，重跑不丢东西），再重扫 consistency`);
   }
   return st;
 }
@@ -800,12 +795,41 @@ function reviewUnits(inv, c) {
   }
   return units;
 }
+// S24（TC-C-02）合并稿过期的判法——deriveState（⚠ 提示）与 buildQueue（动作位）共用一处：提示与动作同出同没，禁再拷贝。
+// changed：收录 chunk 的现行译文 sha ≠ merge 事件记下的 sha（合并后的回退与修复改了译文）；
+// missing：现在能被 merge.mjs 收录、但不在 merge 事件的 chunkShas 里——合并时被排除、之后修好了，合并稿里没有它。
+//   为什么要算 missing：评估时量过 5 个已交付运行里 3 个出现过部分合并（merge 在受影响 chunk 重验之前就跑了），
+//   只比收录集的 sha 看不见这类缺口。"能被收录"的口径 = merge.mjs 的 collectSet（M2）：有译文、记录 passed、记录 sha = 现行 sha
+//  （status 不得 import merge.mjs，所以这里按同一口径重写；merge.mjs 改 collectSet 时要同步改这里）。
+// 只在 merged / consistency 阶段判（S23 的口径不变）；事件不带 chunkShas 不判；译文文件不在的 chunk 跳过。两个数组都按 chunk 号升序。
+function mergeStaleChunks(inv, global) {
+  if ((global !== "merged" && global !== "consistency") || !Array.isArray(inv.merge?.chunkShas) || !inv.merge.chunkShas.length) {
+    return { changed: [], missing: [] };
+  }
+  const changed = [];
+  const recorded = new Set();
+  for (const { nn, sha } of inv.merge.chunkShas) {
+    recorded.add(nn);
+    const cur = inv.translated[nn]?.sha;
+    if (cur != null && cur !== sha) changed.push(nn);
+  }
+  const missing = [];
+  for (const c of inv.chunks) {
+    if (recorded.has(c.nn)) continue;
+    const t = inv.translated[c.nn];
+    const v = inv.verify[c.nn];
+    if (t && v?.passed === true && v.translationSha === t.sha) missing.push(c.nn);
+  }
+  changed.sort((a, b) => a - b);
+  missing.sort((a, b) => a - b);
+  return { changed, missing };
+}
 export function buildQueue(state, inv, opts = {}) {
   const q = [];
   if (state.needsResegment) return { q, action: { step: "resegment", inputs: ["original-" + state.title + ".md"], outputs: ["manifest.md"] } };
   if (inv.pending) return { q, action: null };
   if (state.global !== "per-chunk") {
-    // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（合并后补审队列、冻结窗补审队列与全局动作都在它后面）；
+    // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（合并后补审队列、冻结窗补审队列、过期时的 merge 动作与全局动作都在它后面）；
     // review / re-review 的 chunk 不在此列——merged 阶段见下方 S23 的合并后补审队列，冻结窗由补审队列管，consistency 阶段的统稿替换类以 consistency 重扫代替重审（unify.md）
     const back = state.chunks.find(inBackStage);
     if (back) return { q, action: backStepAction(back) };
@@ -837,6 +861,13 @@ export function buildQueue(state, inv, opts = {}) {
         }
       }
       if (fq.length) return { q: fq, action: null };
+    }
+    // S24（TC-C-02）合并稿过期 → 动作位直接给 merge：判法与 deriveState 的 ⚠ 同出（mergeStaleChunks）。为什么给动作而不只是提示：
+    // 漏看那行 ⚠ 的代价是终检判"merged 本体被改动，全局作废重走"；merged-draft.md 是确定性组装、重跑不丢东西，所以把它排进动作位。
+    // 排在回退 chunk、合并后补审队列、冻结窗补审队列之后，全局动作之前（欠审与回退先清，再合并）；与 ready-merge 时的动作同形。
+    const ms = mergeStaleChunks(inv, state.global);
+    if (ms.changed.length || ms.missing.length) {
+      return { q, action: { step: "merge", inputs: ["manifest.md"], outputs: ["merged-draft.md"] } };
     }
     const stepMap = {
       "ready-merge": ["merge", ["manifest.md"], ["merged-draft.md"]],
