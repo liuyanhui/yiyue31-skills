@@ -10,7 +10,7 @@
 
 1. **清单扫描**：`consistency.mjs` 对 merged 全量扫描——术语一致性 / 注释密度离群 / 标题译法 / 中英间距 / 接缝 / 文风遵从，产出发现清单（机器件）。
 2. **决策 subagent ×1**（只读清单下结论）：逐条 采纳/不采纳 + 一句理由——决策**当场落 analysis-notes**（SKILL.md 决策落盘纪律）。
-3. **机械应用**：主 agent 按决策清单应用修改 → 受影响 chunk 重跑 Step 5（机械校验）→ 重跑 `merge.mjs`（合并稿是 chunk 译文的组装，status 会提示）。
+3. **机械应用**：主 agent 按决策清单应用修改 → 受影响 chunk 重跑 Step 5（机械校验）→ 重跑 `merge.mjs`（合并稿是 chunk 译文的组装；没重跑时 status 的动作位就是 `merge`，补审队列排完才轮到它）。
 
 ## 变更 stale 分类
 

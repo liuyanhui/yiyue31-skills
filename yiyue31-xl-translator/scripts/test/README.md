@@ -330,8 +330,9 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | TC1 | `merged` 阶段：review / re-review 的 chunk 进补审队列——逐维看，没有整 chunk 首审报告 → 整 chunk 单元，否则不 fresh 的节各一单元（与合并前同一个判法）；多个 chunk 一起、按号升序；回退 chunk 仍排在它前面；`consistency` 阶段与冻结窗照旧；派发不记 `freeze-round`、不受补审轮硬门约束 | 合并后的修复补审断在半路（HANDOFF §10 #35）；统稿替换类被误排补审 | unit/status.test.mjs "TC1-" |
 | TC2 | 人话行以队列为準：有队列会处理的 chunk（回退的、队列里有它的真单元的）时不写"全部 N chunk 过审"，列出 chunk 与阶段、带"已完成 X/N"，自检自洽；没有时逐字不变——含 `consistency` 阶段的 re-review chunk（不进队列，照旧写"全部过审"） | 人话与队列说的不是一件事；把不补审的统稿替换类列成"先做这些" | unit/status.test.mjs "TC2-" |
 | TC3 | 合并稿过期：merge 事件带 `chunkShas`（收录的 chunk 当时的译文 sha）；`merged` / `consistency` 阶段里收录的 chunk 译文 sha 变了 → 一条 ⚠（chunk 号升序，做法是重跑 merge.mjs），重跑后消失；没有 merge 事件、或事件不带 `chunkShas` → 不判；`cold-read` 及之后、`delivered` → 不出；译文没动只重验 → 不出 | 改了 chunk 译文却带着旧合并稿往下走，拖到终检才报；提示人手改合并稿（终检第 3 段会判"merged 本体被改动"） | unit/merge.test.mjs "TC3-M"（merge 事件的 `chunkShas`）；unit/status.test.mjs "TC3-"（过期提示）——前缀归 TC3，带 M 标明所在文件 |
+| TC4 | 合并稿过期 → 动作位给 `merge`（TC-C-02，HANDOFF §1.10 #22）：`merged` / `consistency` 阶段里，收录的 chunk 译文在合并后改过（`changed`），或合并时被排除的 chunk 现已过审、合并稿里没有它（`missing`——与 merge.mjs 的收录口径相同）→ ⚠ + `merge` 动作，排在回退 chunk 与合并后补审队列之后、全局动作之前；重跑 merge.mjs 后回到全局那一步；不过期、事件不带 `chunkShas`、冻结窗及之后 → 动作不变 | 靠主 agent 读到 ⚠ 才去重跑 merge，漏看要拖到终检才报、且是全局作废（终检第 3 段）；部分合并后被排除的 chunk 修好了没人提醒，对着缺块的合并稿往下做 | unit/status.test.mjs "TC4-" |
 
-用例实际所在（2026-12-18）：TC1-1 至 TC1-6、TC2-1 至 TC2-4、TC3-1 至 TC3-6 在 unit/status.test.mjs（TC3-5 兼 TC3-7；TC2-3 直接给 `plainLines` 一个"回退 chunk 的动作 + 另一个 chunk 的真单元"并存的队列——`buildQueue` 遇回退 chunk 即返回，产不出这种队列）；TC3-M 在 unit/merge.test.mjs。基线：run.sh 421/421（批 B 收官时 404 + 本卡 17：status 72 → 88、merge 18 → 19）。没有新增测试文件，没有新增 CLI。
+用例实际所在（2026-12-18）：TC1-1 至 TC1-6、TC2-1 至 TC2-4、TC3-1 至 TC3-6 在 unit/status.test.mjs（TC3-5 兼 TC3-7；TC2-3 直接给 `plainLines` 一个"回退 chunk 的动作 + 另一个 chunk 的真单元"并存的队列——`buildQueue` 遇回退 chunk 即返回，产不出这种队列）；TC3-M 在 unit/merge.test.mjs；TC4-1 至 TC4-6 同在 unit/status.test.mjs（TC-C-02；TC1-2 / TC1-5 的夹具各多一行 `runMerge`——合并后改过译文时动作位先是 `merge`，这两条钉的是补审队列，所以先刷新合并稿）。基线：run.sh 421/421（批 B 收官时 404 + TC-C-01 的 17：status 72 → 88、merge 18 → 19）；TC-C-02 之后 427/427（status 88 → 94）。没有新增测试文件，没有新增 CLI。
 
 ## 维护规约
 
