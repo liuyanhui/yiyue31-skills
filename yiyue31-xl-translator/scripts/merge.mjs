@@ -56,8 +56,10 @@ export function assemble(entries) {
 
 // ---------- 收录集合（M2） ----------
 
-// "最新 passed" 判定与 status.mjs deriveState 的 verify 阶段判定同口径：
-// 记录存在 + passed === true + translationSha === 当前译文文件 sha，三者缺一即排除并给理由。
+// "最新 passed" 判定：记录存在 + passed === true + translationSha === 当前译文文件 sha，三者缺一即排除并给理由。
+// 同一条口径另有三处各写一份（merge.mjs import status.mjs，status 不得反向 import，所以是抄写不是共用）：
+// status.mjs deriveState 的 verify 阶段判定、status.mjs 的 mergeStaleChunks（S24 的 missing——合并时被排除、现已过审的 chunk）、
+// handoff.mjs 的语境段新鲜口径。改 collectSet 时三处必须同改——没有用例把这几处直接对拍。
 export function collectSet(inv) {
   const included = [];
   const excluded = [];
