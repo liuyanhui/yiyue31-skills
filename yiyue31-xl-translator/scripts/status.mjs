@@ -830,15 +830,16 @@ export function buildQueue(state, inv, opts = {}) {
   if (inv.pending) return { q, action: null };
   if (state.global !== "per-chunk") {
     // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（合并后补审队列、冻结窗补审队列、过期时的 merge 动作与全局动作都在它后面）；
-    // review / re-review 的 chunk 不在此列——merged 阶段见下方 S23 的合并后补审队列，冻结窗由补审队列管，consistency 阶段的统稿替换类以 consistency 重扫代替重审（unify.md）
+    // review / re-review 的 chunk 不在此列——merged / consistency 阶段见下方 S23 / S25 的合并后补审队列，冻结窗由补审队列管
     const back = state.chunks.find(inBackStage);
     if (back) return { q, action: backStepAction(back) };
-    // S23（TC-C-01）合并后补审队列：merged 阶段里 review / re-review 的 chunk 进队列——合并后的回退与修复留下的欠审
-    //（回退 chunk 复检对齐后落在 re-review，此前动作位仍是全局那一步，欠审只剩一行 ⚠）。排在回退 chunk 之后、冻结窗补审队列
-    // 之前；residue 停修 chunk 不回队；不注入探针单元（同冻结窗补审队列的先例）；派发不记补审轮（inFreeze 只认 FREEZE_STAGES）。
-    // 为什么只限 merged：统稿三段式从清单扫描开始，consistency 文件在场（阶段 consistency）之后落到 re-review 的 chunk 多半是
-    // 统稿替换类——unify.md 规定它以 consistency 重扫代替四维重审，而 status 分不出统稿替换类与修复类，那一段照旧不排。
-    if (state.global === "merged") {
+    // S23（TC-C-01）/ S25（TC-C-03）合并后补审队列：merged / consistency 阶段里 review / re-review 的 chunk 进队列——合并之后的
+    // 改动（回退与修复，以及统稿的机械替换）留下的欠审。排在回退 chunk 之后、冻结窗补审队列之前；residue 停修 chunk 不回队；
+    // 不注入探针单元（同冻结窗补审队列的先例）；派发不记补审轮（inFreeze 只认 FREEZE_STAGES）。
+    // 为什么 consistency 阶段也排（S25 订正了 S23 的"只限 merged"）：S23 怕把统稿替换类也排满补审——unify.md 当时写"替换类以
+    // consistency 重扫代替四维重审"。但终检的完备性矩阵要求每一节在四个维度都有对得上 sha 的报告，没有替换类豁免：替换后的节
+    // 照样要 delta 报告，不排只是把派发从脚本挪给了手工（已交付运行里多数是主 agent 自己派的）；漏派要拖到终检或占用冻结窗补审轮。
+    if (state.global === "merged" || state.global === "consistency") {
       const mq = [];
       for (const c of state.chunks) {
         if (c.stage === "review" || c.stage === "re-review") mq.push(...reviewUnits(inv, c));
@@ -1092,9 +1093,9 @@ export function plainLines(dir, inv, state, queue, opts = {}) {
       L.push(`双语版：已过期（交付物已更新）——重说"双语对照 ${state.title}"再生成。`);
     }
   } else if (state.global !== "per-chunk") {
-    // 全局阶段里有队列会处理的 chunk 时不能写"全部过审"（TC-B-09 回退 chunk；S23 合并后补审队列 / 冻结窗补审队列）：队列已把它
-    // 排在全局动作之前，人话要说同一件事。以队列为准而不看阶段 re-review 本身：统稿替换类的 chunk 在 consistency 阶段是
-    // re-review 但按规则不补审（unify.md），列成"先做这些"就与规则相悖——人话只说队列真会做的事。
+    // 全局阶段里有队列会处理的 chunk 时不能写"全部过审"（TC-B-09 回退 chunk；S23 / S25 合并后补审队列；冻结窗补审队列）：队列已把它
+    // 排在全局动作之前，人话要说同一件事。以队列为准而不看阶段 re-review 本身——人话只说队列真会做的事（哪些阶段排补审由
+    // buildQueue 一处决定，改判法时这里不用跟）。
     const queued = new Set((queue.q ?? []).filter((u) => u.kind === "real").map((u) => u.nn));
     const todo = state.chunks.filter((c) => inBackStage(c) || queued.has(c.nn));
     if (todo.length) {
