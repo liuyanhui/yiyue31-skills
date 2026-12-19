@@ -66,7 +66,7 @@
 
 ### 3.4 观察（三条，都不改变判定）
 
-1. **同名异义的两个常量**：`REGISTRY_CLASS_CHECKS` 在 `verify-mech.mjs` 里是两项（`return-merged`、`return-format`），在 `final-gate.mjs` 里是三项（多一个 `term-coverage`）。两处都照规格——`term-coverage` 是终检 2.5 段的检查，不经 Step 5，所以不进 D17 的集合；它又进第三档半径。日后改其一，容易看错另一处。
+1. **同名异义的两个常量**：`REGISTRY_CLASS_CHECKS` 在 `verify-mech.mjs` 里是两项（`return-merged`、`return-format`），在 `final-gate.mjs` 里是三项（多一个 `term-coverage`）。两处都照规格——`term-coverage` 是终检 2.5 段的检查，不经 Step 5，所以不进 D17 的集合；它又进第三档半径。日后改其一，容易看错另一处。——**2026-12-20 已销账（TC-D-02，`a59b90e`；HANDOFF S27）**：两处改名 `REGISTRY_CLASS_NO_REJECT_CHECKS`（verify-mech，管"不写 reject 事件"）与 `REGISTRY_CLASS_RADIUS_CHECKS`（final-gate，管"第三档文案"），注释互相点名，另加 `keep-list-scoped`。
 2. **一条局限没有写进运行时文档**：`terminology.md` §7 没有写"升级前的旧记录不出'投影未重生成'"（HANDOFF §10 #30 ⑥ 记了代价，§10 #32 ② 说留在 §10）。与 §3.2 是同一件事；裁定后若维持现状，要不要补这一句由用户定。
 3. **一处行为变化（已登记 §10 #29 ⑥）**：译文在 `translated-chunks/` 下时，`verify-mech` 会自动读根目录的登记表，读不出来或 JSON 损坏就报"自动读取失败"、exit 1。以前不带 `--keep-list` 时，坏的 keep-list 文件不影响 Step 5。与 `--keep-list` 解析失败的既有处置一致。
 
