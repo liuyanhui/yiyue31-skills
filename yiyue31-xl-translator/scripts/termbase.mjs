@@ -149,6 +149,18 @@ export function surfaceVariants(term) {
   return [...vs];
 }
 
+// 条目的整词匹配正则（S27；纯函数、导出）：verify-mech 第 4.5 项（keep-list-body）原文侧与译文侧都按它比，取证脚本
+// docs/term-consistency/measure/measure-d.mjs 也 import 这一个（不留第二份）。
+// 条目先转义；以字母 / 数字 / 下划线起头的那一头要求边界（串首或非字母数字下划线），收尾的那一头同理；另一头不要求。
+// 为什么两头分别判：`.github/workflows/`、`C++` 这类条目头尾不是词字符，无条件要求边界会漏判（C++ 对 C++11 该算出现）。
+// 为什么整词：子串包含有盲区——原文里条目只以更长单词的一部分出现（lint 在 linter 里）时检查形同虚设，译文里的 linter
+// 又被当成保留了 lint。空串 / 非字符串入参不设防（调用方都先 trim 并滤空）。无 g 标志，只用 .test()。
+const WORD_CHAR = /[A-Za-z0-9_]/;
+export function wholeRe(term) {
+  const t = String(term ?? "");
+  return new RegExp(`${WORD_CHAR.test(t[0]) ? "(^|[^A-Za-z0-9_])" : ""}${escRe(t)}${WORD_CHAR.test(t.at(-1)) ? "($|[^A-Za-z0-9_])" : ""}`);
+}
+
 // 括注归一键（S9 括注重复判定）：小写后，以 s 结尾、前一字符不是 s/i/u、长度 >3 时去词尾 s——
 // 让 «agent» 与 «Agents» 同判（D6）。长度门槛挡住 bus / gas 这类本身以 s 结尾的短词。
 export function annoKey(s) {

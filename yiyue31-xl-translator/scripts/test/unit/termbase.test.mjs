@@ -2385,3 +2385,46 @@ test("TB6-T2 findGlossaryFile：目录序第一个以 glossary- 起头的名字�
   }
 });
 
+
+// ---------- TD2：wholeRe（S27；TC-D-02）——keep-list 条目的整词匹配正则：verify-mech 第 4.5 项与取证脚本 measure-d.mjs 共用这一份 ----------
+// import 写在文末（ESM 的 import 声明提升，位置不限）：既有的一行不动；旧树（86fac2d）没有这个导出 → 本文件整份加载失败，即红跑的预期结果。
+// 【改前红】= 对改前的树实跑的颜色（本文件的 TD2 用例在旧树上都是"整文件加载失败"）。
+import { wholeRe } from "../../termbase.mjs";
+
+test("TD2-T1 【改前红】wholeRe：条目先转义；以字母数字下划线起头 / 收尾的那一头要求边界（串首或非字母数字下划线），另一头不要求；大小写敏感；无 g 标志（可重复 test）；每次返回新正则（纯函数）", () => {
+  const hit = (term, text) => wholeRe(term).test(text);
+  // 普通词：两头都是词字符 → 两头都要边界
+  assert.equal(hit("lint", "run lint now"), true);
+  assert.equal(hit("lint", "lint."), true);
+  assert.equal(hit("lint", "(lint)"), true);
+  assert.equal(hit("lint", "lint\n"), true, "换行是边界");
+  assert.equal(hit("lint", "run linter now"), false, "右边界：后面跟字母");
+  assert.equal(hit("lint", "run DELINT now"), false, "左边界：前面是字母");
+  assert.equal(hit("lint", "pre_lint"), false, "下划线算词字符");
+  assert.equal(hit("lint", "lint_x"), false);
+  assert.equal(hit("lint", "lINT"), false, "大小写敏感");
+  // 头尾非词字符：那一头不要求边界，另一头照要求
+  assert.equal(hit("C++", "C++11"), true);
+  assert.equal(hit("C++", "AC++"), false, "起头的 C 是词字符：左边界仍要求");
+  assert.equal(hit(".github/workflows/", "x.github/workflows/y"), true);
+  assert.equal(hit("C+", "see AC++"), false);
+  assert.equal(hit("(API)", "call (API) now"), true);
+  // 转义：正则元字符按字面
+  assert.equal(hit("a.b", "a.b"), true);
+  assert.equal(hit("a.b", "axb"), false);
+  assert.equal(hit("a+b", "a+b"), true);
+  assert.equal(hit("a+b", "aab"), false);
+  // 多词条目：整串、两端判边界、不归一空白
+  assert.equal(hit("Slack Connector", "the Slack Connector relays"), true);
+  assert.equal(hit("Slack Connector", "XSlack Connector"), false);
+  assert.equal(hit("Slack Connector", "Slack Connectors"), false);
+  assert.equal(hit("Slack Connector", "Slack  Connector"), false);
+  // 纯函数 / 无状态：无 g 标志，重复 test 不衰减；两次调用各自新正则
+  const re = wholeRe("lint");
+  assert.equal(re.global, false);
+  assert.equal(re.test("lint") && re.test("lint"), true);
+  assert.notEqual(wholeRe("lint"), wholeRe("lint"));
+  assert.equal(wholeRe("a.b").source, "(^|[^A-Za-z0-9_])a\\.b($|[^A-Za-z0-9_])");
+  assert.equal(wholeRe("C++").source, "(^|[^A-Za-z0-9_])C\\+\\+");
+  assert.equal(wholeRe(".github/workflows/").source, "\\.github\\/workflows\\/"); // .source 把 / 序列化成 \/（V8）
+});

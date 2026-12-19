@@ -10,7 +10,7 @@
 //      不信任落盘 projection-chunk 文件：防"删投影灭判"；落盘件与重推导不一致仅 WARN，以重推导为准；
 //      + 译者回传同参（S21，与 Step 5 同参）：术语表 / 登记表（keep-list 按 loadRegistry 读）/ 回传件
 //      termbase/return-chunk-<NN>.md（按文件名读，缺失按空台账）——verify() 的登记类 FAIL（return-merged /
-//      return-format）逐条拆开落 fails、不截断（合成的一条只列前 3 条，一个 chunk 5 条未归并就要跑三轮才看全，
+//      return-format / keep-list-scoped，S27）逐条拆开落 fails、不截断（合成的一条只列前 3 条，一个 chunk 5 条未归并就要跑三轮才看全，
 //      "连续 FAIL ≥3"会被截断耗光）；其余 FAIL 仍合成一条 verify。命名不合规的回传件不判、只 WARN——
 //      回传件是译者自定译法的唯一记录，静默跳过 = 自定译法无声丢失）
 //  2.5 术语候选覆盖（global）：chunks/ 原文重推术语候选，频次 ≥3 的逐个判落位（glossary 行 / keep-list
@@ -42,9 +42,10 @@
 //   交付摘要内联回显原文 sha1 + chunk 数（G1 分母外锚对照端）。FAIL → 故障半径分级（干跑 C-7）：
 //   scoped（单 chunk 报告 stale/签名/verify FAIL → 该 chunk 回退 Step 6/7）/ global（拼接 sha/
 //   完备性全局缺/探针未命中 → 全局阶段作废重走）；连续 FAIL ≥3 转 PENDING-USER（不无限空转）。
-//   第三档（文案档，S21 / §1.7 #17）：fails 里只有登记类检查（term-coverage / return-merged / return-format）时，
-//   摘要 / pending.md 菜单 / REPORT 结论写「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」
+//   第三档（文案档，S21 / §1.7 #17；S27）：fails 里只有登记类检查（term-coverage / return-merged / return-format /
+//   keep-list-scoped）时，摘要 / pending.md 菜单 / REPORT 结论写「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」
 //   ——此前只有两档，登记类会被写成"回退 Step 6/7 + 接缝复查 + pm-review 重生成"，照做等于白走一轮；
+//   fails 里含 keep-list-scoped 时句末追加半句（REGISTRY_RADIUS_KEEP_SCOPED_TEXT：改表之后报过的 chunk 重跑一次 Step 5）；
 //   退出码、radius 字段与连续 FAIL 计数照旧（term-coverage 仍是 global，回传类仍是 scoped）。
 //   已存在不一致交付物时拒绝覆盖（R18-⑥ 手修永不覆盖，转人工裁决）。
 //
@@ -71,13 +72,20 @@ import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
 import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry, parseGlossaryContexts, findGlossaryFile, parseReturnLedger } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
-// 登记类检查（S21 / §1.7 #17）：FAIL 的处置是补登记或改台账、不动译文。verify() 的两项（return-merged / return-format）在终检里
-// 逐条拆开落 fails；fails 里只有登记类检查（另含 term-coverage）时，摘要 / pending.md 菜单 / REPORT 结论写第三档文案——
-// 此前只有 scoped / global 两档，登记类会被写成"回退 Step 6/7 + 接缝复查 + pm-review 重生成"，照做等于白走一轮。
+// 登记类检查（S21 / §1.7 #17；S27 加 keep-list-scoped）：FAIL 的处置是补登记、改台账或改表、不动译文。
+// 两个集合各管一事，keep-list-scoped 两个都要在（S27）：
+//   RETURN_CHECKS——管"verify() 的 FAIL 逐条 push 还是并进合成的 verify 行"（合成行只列前 3 条，一个 chunk 5 条未归并就要跑三轮才看全）；
+//   REGISTRY_CLASS_RADIUS_CHECKS——管"第三档文案"：fails 里只有这个集合里的检查时，摘要 / pending.md 菜单 / REPORT 结论写登记类那一句。
+//     另含 term-coverage（2.5 段的检查，不经 Step 5、不进 verify-mech 不写 reject 的集合，但进第三档）。
+// 名字带各自管的事：verify-mech.mjs 另有管"不写 reject 事件"的 REGISTRY_CLASS_NO_REJECT_CHECKS（S19 / D17）——此前三处同名 REGISTRY_CLASS_CHECKS。
 // 退出码、radius 字段与"连续 FAIL"计数照旧：第三档是文案，不是新的半径值。
-const RETURN_CHECKS = new Set(["return-merged", "return-format"]);
-const REGISTRY_CLASS_CHECKS = new Set(["term-coverage", "return-merged", "return-format"]);
+const RETURN_CHECKS = new Set(["return-merged", "return-format", "keep-list-scoped"]);
+const REGISTRY_CLASS_RADIUS_CHECKS = new Set(["term-coverage", "return-merged", "return-format", "keep-list-scoped"]);
 const REGISTRY_RADIUS_TEXT = "登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审";
+// S27：fails 里含 keep-list-scoped 时第三档文案句末追加的半句——keep-list-scoped 的处置是改表，Step 5 的记录（passed: false）要靠重跑刷新。
+// 为什么不无条件并进上面那句：final-gate.test.mjs 的 REG_RADIUS 钉着整句原文，且要求原句后面紧跟「）」（pending.md 菜单）——
+// 只有含 keep-list-scoped 时才取"原文 + 半句"（见 runGate 的 radiusText）。
+const REGISTRY_RADIUS_KEEP_SCOPED_TEXT = "；keep-list-scoped 类改表之后，报过的 chunk 重跑一次 Step 5（记录的 passed: false 要刷新）";
 // 不合规回传件（scanWorkdir 分好的 returnsStray.why）的人话原因
 const STRAY_WHY = {
   name: "命名不是 return-chunk-<NN>.md 的两位补零规范形",
@@ -413,8 +421,9 @@ export function runGate(dir, opts = {}) {
     // returns 传 null = 整段不判（keep-list 解析失败：登记表未知）；空台账 = 读到了没内容
     const result = verify(orig, t.text, { keepList, glossary: glossaryText != null ? glossaryEntries : null, registry: keepList, returns: keepListBroken ? null : ledger, projectionText, chunkNn: c.nn, waivers: waiversText, ...briefTh }); // chunkNn：B4 scope 同享（M4 缺陷#4 家族——终检内部重跑漏传则 scoped 词条误杀）
     if (!result.passed) {
-      // 登记类 FAIL 逐条拆开：合成的那条只列前 3 条，一个 chunk 有 5 条未归并就要跑三轮才看全，"连续 FAIL ≥3 → PENDING-USER"
-      // 会被截断耗光（S21）；其余仍合成今天那一条 verify（条数只数合成的那些）。verify 行在前、登记类逐条在后。
+      // 登记类 FAIL 逐条拆开（return-merged / return-format / keep-list-scoped 按原 check 名 push，S21 / S27）：合成的那条只列前 3 条，
+      // 一个 chunk 有 5 条未归并就要跑三轮才看全，"连续 FAIL ≥3 → PENDING-USER"会被截断耗光；其余仍合成今天那一条 verify（条数只数合成的那些）。
+      // verify 行在前、登记类逐条在后。
       const rest = result.fails.filter((f) => !RETURN_CHECKS.has(f.check));
       if (rest.length) {
         push(c.nn, "verify", `chunk ${nn2(c.nn)} 机械校验重跑未过（${rest.length} 项）：${rest.slice(0, 3).map((f) => `[${f.check}] ${f.message}`).join("；")}${rest.length > 3 ? " …" : ""}`);
@@ -700,9 +709,12 @@ export function runGate(dir, opts = {}) {
   // 半径在交付守卫之后计算（守卫失败属全局半径）
   const hasGlobal = fails.some((f) => f.scope === "global");
   const scoped = scopedSet();
-  // 第三档（文案）：fails 里只有登记类检查。判在 hasGlobal 之后——term-coverage 的 scope 是 global（D4），单看 scope 会把它写进全局档
-  const registryOnly = fails.length > 0 && fails.every((f) => REGISTRY_CLASS_CHECKS.has(f.check));
-  const radiusText = registryOnly ? REGISTRY_RADIUS_TEXT : hasGlobal ? "全局作废重走" : `scoped chunk ${[...scoped].map(nn2).join(", ")} 回退 Step 6/7 + 接缝复查 + pm-review 重生成`;
+  // 第三档（文案）：fails 里只有登记类检查。判在 hasGlobal 之后——term-coverage 的 scope 是 global（D4），单看 scope 会把它写进全局档。
+  // 含 keep-list-scoped 时登记类那句句末追加半句（S27）；摘要、pending.md 菜单的登记类分支、REPORT 结论都用这里算出的 radiusText。
+  const registryOnly = fails.length > 0 && fails.every((f) => REGISTRY_CLASS_RADIUS_CHECKS.has(f.check));
+  const radiusText = registryOnly
+    ? fails.some((f) => f.check === "keep-list-scoped") ? REGISTRY_RADIUS_TEXT + REGISTRY_RADIUS_KEEP_SCOPED_TEXT : REGISTRY_RADIUS_TEXT
+    : hasGlobal ? "全局作废重走" : `scoped chunk ${[...scoped].map(nn2).join(", ")} 回退 Step 6/7 + 接缝复查 + pm-review 重生成`;
 
   const finalPassed = fails.length === 0;
   const eventsNote = { ev: "final-gate", passed: finalPassed, radius: finalPassed ? null : hasGlobal ? "global" : "scoped", failCount: fails.length };
@@ -723,12 +735,12 @@ export function runGate(dir, opts = {}) {
   if (!finalPassed && consecutiveFails + 1 >= 3) {
     if (!fs.existsSync(path.join(dir, "pending.md"))) {
       // S2⑤：suspend/pending 同事务助手（事件先行提交 + pending 原子物化，中断自愈）
-      suspendTxn(dir, `type: pending-user\n原因：终检连续 FAIL ≥3——不无限空转（C-7）\n菜单：①继续（按半径分级重走：${registryOnly ? REGISTRY_RADIUS_TEXT : hasGlobal ? "全局阶段作废重走" : `scoped chunk ${[...scoped].map(nn2).join(",")} 回退 Step 6/7` }）②手修后"继续翻译"（按新 sha 重审）③停止翻译\n`, { detail: "final-gate 连续 FAIL ≥3" });
+      suspendTxn(dir, `type: pending-user\n原因：终检连续 FAIL ≥3——不无限空转（C-7）\n菜单：①继续（按半径分级重走：${registryOnly ? radiusText : hasGlobal ? "全局阶段作废重走" : `scoped chunk ${[...scoped].map(nn2).join(",")} 回退 Step 6/7` }）②手修后"继续翻译"（按新 sha 重审）③停止翻译\n`, { detail: "final-gate 连续 FAIL ≥3" });
     }
   }
 
   // ---- REPORT 定稿（PASS/FAIL 均落盘；终检报告自身在新鲜度豁免 glob 内） ----
-  const report = renderReport({ title, inv, total, fails, warns, finalPassed, delivered, deliverable, deliverablePath, briefTh, anchorSkipped, matrix, probeTruth, dir, c4spot, registryOnly });
+  const report = renderReport({ title, inv, total, fails, warns, finalPassed, delivered, deliverable, deliverablePath, briefTh, anchorSkipped, matrix, probeTruth, dir, c4spot, registryOnly, radiusText });
   fs.writeFileSync(path.join(dir, "REPORT.md"), report, "utf-8");
 
   const summary = finalPassed
@@ -751,14 +763,15 @@ export function runGate(dir, opts = {}) {
 
 // ---------- REPORT 渲染 ----------
 
-function renderReport({ title, inv, total, fails, warns, finalPassed, delivered, deliverable, deliverablePath, briefTh, anchorSkipped, matrix, probeTruth, dir, c4spot, registryOnly }) {
+function renderReport({ title, inv, total, fails, warns, finalPassed, delivered, deliverable, deliverablePath, briefTh, anchorSkipped, matrix, probeTruth, dir, c4spot, registryOnly, radiusText }) {
   const L = [];
   const scopedNn = [...new Set(fails.filter((f) => f.scope !== "global").map((f) => f.scope))].sort((a, b) => a - b);
   L.push(`# REPORT — ${title} 交付体检报告`);
   L.push("");
+  // 登记类分支用 runGate 算出的 radiusText（含 keep-list-scoped 时带半句，S27）；其余两档的措辞是 REPORT 自己的（与摘要 / 菜单不同），不动
   L.push(finalPassed
     ? `> **结论：可发布。** ${total} chunk 全部判据通过；交付物 ${deliverable}${delivered ? `（sha1 前 12：${fileSha(deliverablePath)}，内容锚——R18-⑥）` : ""}。`
-    : `> **结论：不可发布（FAIL，${fails.length} 项）。** 半径分级（C-7）：${registryOnly ? REGISTRY_RADIUS_TEXT : fails.some((f) => f.scope === "global") ? "全局性根因——全局阶段作废重走" : `根因限单 chunk 集（${scopedNn.map((n) => String(n).padStart(2, "0")).join(", ")}）——scoped 重做：该 chunk 回退 Step 6/7 + 接缝复查 + pm-review 重生成`}`);
+    : `> **结论：不可发布（FAIL，${fails.length} 项）。** 半径分级（C-7）：${registryOnly ? radiusText : fails.some((f) => f.scope === "global") ? "全局性根因——全局阶段作废重走" : `根因限单 chunk 集（${scopedNn.map((n) => String(n).padStart(2, "0")).join(", ")}）——scoped 重做：该 chunk 回退 Step 6/7 + 接缝复查 + pm-review 重生成`}`);
   L.push("");
   L.push(`- 原文 sha1（前 12）：${inv.originalSha}｜chunk 数：${total}（G1：与 Step 0 预算公告对照）`);
   if (delivered) L.push(`- 交付物：${deliverable}（sha1 前 12：${fileSha(deliverablePath)}）——再入不符 = 用户手改，询问保留或重交（R18-⑥）`);
@@ -841,8 +854,8 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
 
 规则（重执行一切，不信任何落盘日志）:
   - 机械校验全项重跑（verify-mech 同源）+ 拼接 sha 复核 + merged 重导出 diff（merge 纯函数）；译者回传与 Step 5 同参
-    （术语表 / 登记表 / termbase/return-chunk-<NN>.md，缺失按空台账）——return-merged / return-format 逐条落 FAIL、不截断；
-    命名不合规的回传件不判、只 WARN
+    （术语表 / 登记表 / termbase/return-chunk-<NN>.md，缺失按空台账）——verify() 的登记类 FAIL（return-merged / return-format /
+    keep-list-scoped）逐条落 FAIL、不截断；命名不合规的回传件不判、只 WARN
   - 术语候选覆盖（global）：chunks/ 原文重推候选，频次 ≥3 的须落位（glossary 行 / keep-list 条目 / 带理由的
     ignored）；候选与落位都重推导、不拿 termbase/candidates 下结论——防删件 / 改件灭判（不一致仅 WARN）；
     回传过的英文不报「ignored 非候选」
@@ -857,8 +870,9 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
     REPORT.md / events.jsonl / pending.md）
   - PASS → 原子改名 translated-<title>-zh.md + REPORT 定稿（交付物 sha 内容锚）；
     手改交付物不被覆盖（R18-⑥）；FAIL → 半径分级（scoped/global），连续 ≥3 转 PENDING-USER；
-    FAIL 里只有登记类检查（term-coverage / return-merged / return-format）时摘要 / 菜单 / REPORT 结论另写一档
-    「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」（退出码照旧）
+    FAIL 里只有登记类检查（term-coverage / return-merged / return-format / keep-list-scoped）时摘要 / 菜单 / REPORT 结论另写一档
+    「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」（退出码照旧）；含 keep-list-scoped 时句末追加
+    「；keep-list-scoped 类改表之后，报过的 chunk 重跑一次 Step 5（记录的 passed: false 要刷新）」
 
 退出码: 0 PASS / 1 用法 / 2 工作目录异常 / 3 FAIL(scoped) / 4 FAIL(global)
 补充: 经 symlink 调用 → S3⑤ 防呆守卫前置 exit 4（stderr 警示——与 4 FAIL(global) 共用码，以 stderr 区分）`;

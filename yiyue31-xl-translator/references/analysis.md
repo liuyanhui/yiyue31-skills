@@ -19,3 +19,9 @@
 - glossary 与 keep-list 定稿后、进 Step 3 之前：先跑 `node {skill-dir}/scripts/termbase.mjs <workdir> --verb candidates` 生成候选件，评审 subagent 对频次 ≥3 的候选**逐条落位**（补 glossary 行 / keep-list 条目 / 带理由的 ignored），再跑 `--verb coverage`——**过了才进下一关**。
 - 为什么：登记表是从原文归纳出来的，没有以"原文里实际出现的专名"为分母核对过——漏登的专名会各 chunk 各译，拖到审校才暴露（实例：一份报告漏了人名 Zuckerberg）。候选集做分母，就是补这道核对。规则、CLI 与已知局限见 `{skill-dir}/references/terminology.md`。
 - **评审的语义检查**：候选规则的小写佐证看不到"被文档当专名用的普通词"这一类（存储后端 `Memory`、自造的 `Tier`）。对线索词 called / known as / termed / defined as / we call / refers to 各 grep 一遍原文，读那几句，看被界定的词有没有入表（glossary 行或 keep-list 条目）——没有就补。这一类没有机器兜底，只靠评审读。
+
+## keep-list
+
+- `scoped` 的键必须在三列表（keep / properNouns / abbreviations）里：它只是过滤器，不在三列表里的键会被 Step 5 与终检报登记类 FAIL（`keep-list-scoped`；键与条目按原样、大小写敏感比）。
+- 条目写原形 / 单数形：第 4 项译文侧逐字比，复数条目遇到译文用单数会报"被改写"。
+- 数组里不放说明句：已交付运行里有人把"类别说明：……"写进数组，它会被当成一个条目。

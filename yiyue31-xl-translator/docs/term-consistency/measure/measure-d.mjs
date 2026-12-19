@@ -35,7 +35,9 @@ if (!root) {
   console.error("用法: node measure-d.mjs <refined-stock/xl-translator> [<skill-dir>]");
   process.exit(1);
 }
-const { parseGlossary, parseSpecialPhrases, parseLedger, fenceAwareAnnotationMatches, isPathOrDomain, surfaceVariants, stripHeadingAnchors } = await import(
+// wholeRe 自 S27（TC-D-02）起 import termbase 的那一个（verify-mech 第 4.5 项用的同一份，不留第二份）：整词匹配，只在条目以字母数字下划线
+// 起头 / 收尾的那一头要求边界（`.github/workflows/` 这类头尾不是词字符的条目不要求）
+const { parseGlossary, parseSpecialPhrases, parseLedger, fenceAwareAnnotationMatches, isPathOrDomain, surfaceVariants, stripHeadingAnchors, wholeRe } = await import(
   pathToFileURL(path.join(skillDir, "scripts/termbase.mjs")).href
 );
 const { checkKeepList } = await import(pathToFileURL(path.join(skillDir, "scripts/verify-mech.mjs")).href); // 纯函数；CLI 入口有守卫，import 不跑
@@ -50,10 +52,6 @@ const rd = (p) => {
 const pad = (n) => String(n).padStart(2, "0");
 const arr = (x) => (Array.isArray(x) ? x : []); // 真实 keep-list 可能只有 keep 一个键（与 loadKeepList 的读法一致）
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const WORD = /[A-Za-z0-9_]/;
-// 整词匹配：只在条目以字母数字下划线起头 / 收尾的那一头要求边界（`.github/workflows/` 这类头尾不是词字符的条目不要求）
-const wholeRe = (t) =>
-  new RegExp(`${WORD.test(t[0]) ? "(^|[^A-Za-z0-9_])" : ""}${esc(t)}${WORD.test(t.at(-1)) ? "($|[^A-Za-z0-9_])" : ""}`);
 const count = (hay, needle) => (needle ? hay.split(needle).length - 1 : 0);
 const pureZh = (z) => typeof z === "string" && !/[A-Za-z]/.test(z);
 const BARE_DOMAIN = /^(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/;

@@ -6,9 +6,11 @@
 //   1. 代码块 / 行内代码：原文 ⊆ 译文（缺失 = 遗漏；相似不一致 = 误改；译文独有 = WARN）
 //   2. 内联 SVG：逐块字节一致
 //   3. URL：原文每个 URL 须在译文原样出现
-//   4. keep-list：原文出现的条目须原样保留英文
-//  4.5 keep-list 正文保留（新，xl 独有）：剥掉标题双语锚行后，原文出现的条目（或其单复数形态）须仍在译文正文——
-//      锚行是原文照录，不算译文保留；只剥锚行，代码与 URL 里的保留照算
+//   4. keep-list：原文出现的条目须原样保留英文（fork 源继承，子串比、一字不改）
+//  4.5 keep-list 正文保留（新，xl 独有）：剥掉标题双语锚行后，原文**整词**出现的条目（或其单复数形态）须仍以整词在译文正文——
+//      两头都按整词（S27，wholeRe）；锚行是原文照录，不算译文保留；只剥锚行，代码与 URL 里的保留照算
+//  4.6 keep-list scoped 死键（新，S27；登记类）：scoped 的键不在三列表里 → 从不被检查，FAIL 一条列全；
+//      报在死键 scope 列出的 chunk 上（没有 chunk 号 / scope 非非空数组 → 每个 chunk 都报）；处置是改表不动译文，不写 reject 事件（同 10.5 / 10.6）
 //   5. «» 残留 = 0
 //   6. 数字保真（新）：原文散文中每个数字（含千分位/%）须在译文出现；万/亿换算视作等价。
 //      单位不硬判——hours→小时、1.5x→1.5 倍是合法转换，硬判必误伤；单位缺失留给审校准确性维度。
@@ -36,10 +38,11 @@
 //   锚行带着术语表的 sha，术语表每改一次每个 chunk 的投影文件都会变，去掉它正文只在本 chunk 的条目变了时才变。
 //
 // 自动读（译文位于 */translated-chunks/ 下时，S19 / D18）：回传件 termbase/return-chunk-<NN>.md、术语表（目录序第一个 glossary-*）、
-//   回传检查用的登记表（--keep-list 优先，否则目录序第一个 keep-list-*.json）。为什么要自动读登记表：SKILL.md Step 5 的调用行
-//   没有 --keep-list，不读的话 keep-list 与 ignored 里已登记的回传会被成批误报"未归并"。既有 keep-list 检查的输入不变（仍只在
-//   --keep-list 时才有）。另有一条 CLI 层 WARN：投影头的 glossary sha ≠ 现行术语表的 sha → "投影早于现行术语表"——只 WARN 不 FAIL，
-//   登记与流程问题不占译文的打回计数（status 会拦）。
+//   登记表（--keep-list 优先，否则目录序第一个 keep-list-*.json）。为什么要自动读登记表：SKILL.md Step 5 的调用行没有 --keep-list，
+//   不读的话 keep-list 与 ignored 里已登记的回传会被成批误报"未归并"。读到的登记表同时当 keepList 传给 verify()（S27）：第 4 / 4.5 / 4.6 项
+//   在标准调用里照跑——终检一直带着 keep-list 调 verify()，此前标准调用的口径与它不同；译文不在该目录下又没给 --keep-list → 三项照旧不跑。
+//   --chunk-nn 没给时取译文文件名里的 NN（scoped 过滤与 4.6 按 scope 报都要 chunk 号）。另有一条 CLI 层 WARN：投影头的 glossary sha ≠
+//   现行术语表的 sha → "投影早于现行术语表"——只 WARN 不 FAIL，登记与流程问题不占译文的打回计数（status 会拦）。
 //
 // CLI: node verify-mech.mjs <original.md> <translated.md> [--keep-list <path>] [--brief <path>] [--max-annotations N] [--json]
 // Module: import { verify } from "./verify-mech.mjs"
@@ -49,7 +52,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
-import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors } from "./termbase.mjs";
+import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors, wholeRe } from "./termbase.mjs";
 import { findGlossaryFile, loadRegistry, parseGlossary, parseReturnLedger, projectionBody, resolveReturns, sha12 } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
@@ -492,20 +495,53 @@ export function verify(originalText, translatedText, opts = {}) {
   //     （漏洞实证：已交付运行里条目只剩锚行那一次，第 4 项照样放行）。这里剥掉锚行再问一次。
   //     认大小写保持的单复数形态（surfaceVariants；D7：条目 IDs、正文 ID 是合法形态，不报）；
   //     只剥锚行、不剥代码与 URL——keep-list 条目本来就住在那里。
+  //     两头都按整词（S27，wholeRe）：原文 = 条目或其单复数形态任一整词出现；译文正文同样按整词。为什么：子串包含两头都有盲区——
+  //     原文里条目只以更长单词的一部分出现（lint 在 linter 里）时检查在这里形同虚设；译文里一个 linter 又被当成保留了 lint。
+  //     头尾非词字符的条目（.github/workflows/、C++）在那一头不要求边界（wholeRe）。
   //     与第 4 项各报各的：正文完全没有时两条 FAIL 并存，不互相抑制。
   if (keepList) {
     const body = stripHeadingAnchors(translatedText);
     for (const term of [...keepList.keep, ...keepList.properNouns, ...keepList.abbreviations]) {
       const t = String(term).trim();
       if (!t) continue;
-      // scope 过滤与"原文含该条目"的比法同 checkKeepList（照搬，不另立口径）
+      // scope 过滤与 checkKeepList 同口径（照搬，不另立口径）
       const scope = keepList.scoped?.[t];
       if (scope && Array.isArray(scope) && chunkNn && !scope.includes(chunkNn)) continue;
-      if (originalText.includes(t) && !surfaceVariants(t).some((v) => body.includes(v))) {
+      const forms = surfaceVariants(t).map(wholeRe);
+      if (forms.some((re) => re.test(originalText)) && !forms.some((re) => re.test(body))) {
         fails.push({
           check: "keep-list-body",
           message: `keep-list 条目只出现在标题双语锚行、正文未保留：${t}（锚行是原文照录，不算译文保留）`,
           detail: t,
+        });
+      }
+    }
+  }
+
+  // 4.6 keep-list scoped 死键（S27；登记类）：scoped 只是过滤器（第 4 项与第 4.5 项按 scoped[t] 查），键不在三列表里就从不被检查。
+  //     活 = 三列表条目 trim 后与键**原样、大小写敏感**相等——与过滤器同口径（scoped?.[t] 原样查）：三列表写 teams、键是 Teams 时
+  //     过滤器接不住，这一条就该报。比 Step 2 覆盖关卡对死键的 WARN（大小写不敏感，S6 冻结）严一层——不要"对齐"成松的那头。
+  //     报在哪些 chunk：chunkNn 有值 → 只报在死键 scope 列出的 chunk 上（多个死键取并集）；chunkNn 为 null → 每个 chunk 都报
+  //     （与 scope 过滤"没有 chunk 号不过滤"同向）；死键的 scope 不是非空数组 → 每个 chunk 都报。为什么按 scope 报：表是全局的，
+  //     死键只在它限定的 chunk 上有后果。一条 FAIL 列出全部死键（detail = 死键数组，原顺序）。
+  //     判在 verify() 里（纯函数）：Step 5 与终检同出。处置是改表不动译文：appendResultLog 不为它写 reject 事件（D17 同口径）。
+  if (keepList) {
+    const scoped = keepList.scoped && typeof keepList.scoped === "object" ? keepList.scoped : {};
+    const live = new Set(keepTerms);
+    const dead = Object.keys(scoped).filter((k) => !live.has(k));
+    if (dead.length) {
+      const scopedNns = new Set();
+      const everywhere = dead.some((k) => {
+        const range = scoped[k];
+        if (!Array.isArray(range) || range.length === 0) return true;
+        for (const n of range) scopedNns.add(n);
+        return false;
+      });
+      if (chunkNn === null || everywhere || scopedNns.has(chunkNn)) {
+        fails.push({
+          check: "keep-list-scoped",
+          message: `keep-list 的 scoped 键不在三列表里，从不被检查：${dead.join("、")}——补进 keep / properNouns / abbreviations，或删掉这个键`,
+          detail: dead,
         });
       }
     }
@@ -679,8 +715,11 @@ function runLocation(translatedPath) {
   return { root: path.resolve(dir, ".."), nn: nnM ? Number(nnM[1]) : null };
 }
 
-// 登记类 FAIL（S19 / D17）：return-format / return-merged——处置是补登记或改台账，不动译文。
-const REGISTRY_CLASS_CHECKS = new Set(["return-merged", "return-format"]);
+// 登记类 FAIL 里**不写 reject 事件**的检查（S19 / D17；S27 加 keep-list-scoped）：return-format / return-merged / keep-list-scoped——处置是补登记、
+// 改台账或改表，不动译文。reject 数的是译文被打回的次数，这类 FAIL 占"同 chunk 打回 ≤2"的额度没有意义。
+// 名字带它管的事：final-gate.mjs 另有管"逐条 push 还是并进合成 verify 行"的 RETURN_CHECKS 与管"第三档文案"的
+// REGISTRY_CLASS_RADIUS_CHECKS（S21 / S27）——三处集合各管一事，不再同名；keep-list-scoped 三个集合都要在。
+const REGISTRY_CLASS_NO_REJECT_CHECKS = new Set(["return-merged", "return-format", "keep-list-scoped"]);
 
 // handoff 投影的源锚行（renderProjection 的第二行）里的 glossary sha：`# 源锚：glossary sha <12 位> × chunk …`。
 // 行首缩进的也算（与 projectionBody 同口径）；取不到（不是 handoff 格式）就不比、projectionSha 也记 null。
@@ -710,8 +749,9 @@ function appendResultLog(translatedPath, record) {
     // 由 reject 事件派生；final-gate 终检走 verify() 纯函数重执行，不产事件、不污染计数器）。
     // best-effort：事件落流失败不拖垮校验主流程（与落盘同为旁路）。
     // 登记类 FAIL 不写 reject（D17）：reject 数的是译文被打回的次数，回传在归并前必 FAIL 一次，
-    // 占"同 chunk 打回 ≤2"的额度没有意义——记录照写（上面已落盘），只是不进事件流。
-    const registryClassOnly = !record.passed && (record.failChecks ?? []).length > 0 && record.failChecks.every((c) => REGISTRY_CLASS_CHECKS.has(c));
+    // 占"同 chunk 打回 ≤2"的额度没有意义——记录照写（上面已落盘），只是不进事件流。Step 5 这边的后果：status 把 chunk 留在
+    // verify 阶段、不放行（看的是记录的 passed: false），不占额度。
+    const registryClassOnly = !record.passed && (record.failChecks ?? []).length > 0 && record.failChecks.every((c) => REGISTRY_CLASS_NO_REJECT_CHECKS.has(c));
     if (nn != null && !registryClassOnly) {
       try {
         appendEvents(root, { ev: record.passed ? "verify-pass" : "reject", nn, detail: `failChecks:${(record.failChecks ?? []).join(",") || "-"}` });
@@ -733,7 +773,7 @@ function parseArgs(argv) {
     if (a === "--keep-list") opts.keepListPath = argv[++i];
     else if (a === "--brief") opts.briefPath = argv[++i];
     else if (a === "--projection") opts.projectionPath = argv[++i];
-    else if (a === "--chunk-nn") opts.chunkNn = parseInt(argv[++i], 10); // B4 scope 过滤（M4 缺陷#4：CLI 缺口补齐——scoped 条目须按 chunk 生效，CLI 此前无法传入）
+    else if (a === "--chunk-nn") opts.chunkNn = parseInt(argv[++i], 10); // B4 scope 过滤（M4 缺陷#4：CLI 缺口补齐——scoped 条目须按 chunk 生效）；没给时取译文文件名里的 NN（S27）
     else if (a === "--waiver") opts.waivers = (opts.waivers ? opts.waivers + "\n" : "") + argv[++i]; // B5 豁免 CLI 入口（M4 缺陷#4 同族——parseWaivers 此前仅程序内可达）
     else if (a === "--max-annotations") opts.maxAnnotations = parseInt(argv[++i], 10);
     else if (a === "--json") opts.json = true;
@@ -754,7 +794,8 @@ function printHelp() {
   2. 内联 SVG：逐块字节比对
   3. URL：原文每个 URL 须在译文中原样出现
   4. keep-list：原文出现的条目须原样保留英文
-  4.5 keep-list 正文保留：剥掉标题双语锚行后，条目（或其单复数形态）须仍在译文正文（只剥锚行；代码/URL 内的保留照算）
+  4.5 keep-list 正文保留：剥掉标题双语锚行后，条目（或其单复数形态）须以整词仍在译文正文（原文侧与译文侧都按整词；只剥锚行；代码/URL 内的保留照算）
+  4.6 keep-list scoped 死键：scoped 的键不在三列表里 → 从不被检查，登记类 FAIL 一条列全（报在死键 scope 列出的 chunk 上；--chunk-nn 缺省取译文文件名；不写 reject 事件）
   5. «» 标记残留 = 0
   6. 数字保真：原文散文数字 ⊆ 译文（万/亿换算等价；单位留给审校）
   7. 散文残留英文：剥离机械元素后连续英文词 ≥ 6（--max-en-run 经 brief 调）
@@ -767,7 +808,8 @@ function printHelp() {
 
 输入: chunk 原文 + 译文 + keep-list + brief（阈值来源；优先级 CLI > brief > 默认）
       译文在 */translated-chunks/ 下时自动读三样：回传件 termbase/return-chunk-<NN>.md（NN 取自译文文件名）、术语表（目录序第一个
-      glossary-*）、回传检查用的登记表（--keep-list 优先，否则目录序第一个 keep-list-*.json；既有 keep-list 检查仍只在 --keep-list 时才有）
+      glossary-*）、登记表（--keep-list 优先，否则目录序第一个 keep-list-*.json）；自动读到的登记表同时用于第 4 / 4.5 / 4.6 项
+      （与终检同口径；译文不在该目录下又没给 --keep-list → 三项不跑）。--chunk-nn 没给时取译文文件名里的 NN
 输出: 退出码 0=过 / 1=打回；--json 出完整结果；译文在 */translated-chunks/ 下时追加 verify-results.json（记录带 projectionSha）
       （终检不信任该文件，会对最终译文重跑）
       WARN：投影头的 glossary sha ≠ 现行术语表的 sha → 投影早于现行术语表（先重跑 handoff.mjs 再校验）；只 WARN 不 FAIL
@@ -790,8 +832,7 @@ export function runCli(args) {
     console.error(`❌ 文件读取失败：${e.message}`);
     process.exit(1);
   }
-  // 登记表按 loadRegistry 读（keepList 四键之外多读 ignored——回传归并判定要用）；既有 keep-list 检查的输入不变：
-  // 仍只在给了 --keep-list 时才有（四键逐式相同，所以同一个对象直接当 keepList 传）。
+  // 登记表按 loadRegistry 读（keepList 四键之外多读 ignored——回传归并判定要用）；四键逐式相同，同一个对象直接当 keepList 传（见下方自动读三样之后）。
   let registry = null;
   if (opts.keepListPath) {
     try {
@@ -801,7 +842,6 @@ export function runCli(args) {
       process.exit(1);
     }
   }
-  const keepList = opts.keepListPath ? registry : null;
   let briefTh = {};
   if (opts.briefPath) {
     try {
@@ -823,9 +863,9 @@ export function runCli(args) {
     }
   }
   // 自动读三样（S19 / D18）：译文在 translated-chunks/ 下时从 root 读，不存在的按缺省——回传件（NN 取自译文文件名、两位补零，
-  // --chunk-nn 不参与）、术语表、回传检查用的登记表（给了 --keep-list 就用它，否则目录序第一个 keep-list-*.json，与 findGlossaryFile
-  // 同一种目录序）。为什么要自动读登记表：SKILL.md Step 5 的调用行没有 --keep-list，靠它的话 keep-list 与 ignored 里已登记的回传
-  // 会被成批误报"未归并"。读得出但解析不了（keep-list JSON 损坏）按 --keep-list 同样处理：报错退出 1——静默按空表判会把回传成批误判。
+  // --chunk-nn 不参与）、术语表、登记表（给了 --keep-list 就用它，否则目录序第一个 keep-list-*.json，与 findGlossaryFile 同一种目录序）。
+  // 为什么要自动读登记表：SKILL.md Step 5 的调用行没有 --keep-list，不读的话 keep-list 与 ignored 里已登记的回传会被成批误报"未归并"，
+  // 第 4 / 4.5 / 4.6 项也从不跑（S27）。读得出但解析不了（keep-list JSON 损坏）按 --keep-list 同样处理：报错退出 1——静默按空表判会把回传成批误判。
   const loc = runLocation(pos[1]);
   let glossary = null;
   let glossaryText = null;
@@ -850,7 +890,12 @@ export function runCli(args) {
       process.exit(1);
     }
   }
-  const result = verify(originalText, translatedText, { keepList, glossary, registry, returns, projectionText, chunkNn: opts.chunkNn ?? null, waivers: opts.waivers ?? null, ...briefTh });
+  // 第 4 / 4.5 / 4.6 项的 keepList = 手里的登记表：--keep-list 给的，或 translated-chunks/ 下自动读到的（S27）。终检一直带着 keep-list 调 verify()，
+  // 标准调用不带的话两边口径不同。译文不在该目录下又没给 --keep-list → registry 为 null → 三项照旧不跑（对照夹具与直接调 verify() 的调用方不变）。
+  const keepList = registry;
+  // chunk 号：--chunk-nn 给了以给的为准；否则取译文文件名里的 NN（runLocation 解析的）——scoped 过滤与 4.6 按 scope 报，没有 chunk 号就不生效。
+  const chunkNn = opts.chunkNn ?? loc?.nn ?? null;
+  const result = verify(originalText, translatedText, { keepList, glossary, registry, returns, projectionText, chunkNn, waivers: opts.waivers ?? null, ...briefTh });
   // 投影早于现行术语表（S19，CLI 层——verify() 手里没有现行术语表的 sha）：投影头的 glossary sha 与术语表文件文本的 sha12
   // （与 handoff.mjs renderProjection 写进锚行的那一个同算法同值）不等 → 只 WARN 不 FAIL：登记与流程问题不该占译文的打回计数，
   // status 会拦。取不到就不比：投影没有源锚行、或没有术语表。

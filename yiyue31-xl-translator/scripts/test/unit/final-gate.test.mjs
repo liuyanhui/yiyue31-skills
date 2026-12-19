@@ -1781,3 +1781,98 @@ test("CLI：真实执行——FAIL 目录退出码 4 + REPORT 落盘 + stdout �
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---------- TD2：终检接入 keep-list-scoped（S27；TC-D-02） ----------
+// 标题末尾的【改前红】/【改前绿·钉子】= 对改前的树（86fac2d）实跑的颜色。改前红的用例只放"改前必须红"的断言；对照单独成条、标钉子。
+// 夹具：默认 3 chunk 规格 + keep-list-fintest.json（scoped 带死键 Universal；三列表为空——第 4 / 4.5 项不参与，FAIL 只来自新检查）。
+// 第三档文案在 fails 里含 keep-list-scoped 时追加的半句（S27；REG_RADIUS 常量原文不动——TB8-5 钉着整句与紧跟的「）」）。
+const TD2_HALF = "；keep-list-scoped 类改表之后，报过的 chunk 重跑一次 Step 5（记录的 passed: false 要刷新）";
+const TD2_SC_MSG = (keys) => `keep-list 的 scoped 键不在三列表里，从不被检查：${keys}——补进 keep / properNouns / abbreviations，或删掉这个键`;
+const TD2_DEAD_KEEP = { keep: [], properNouns: [], abbreviations: [], scoped: { Universal: [1] }, ignored: [] };
+
+test("TD2-F1 【改前红】④ 终检：keep-list 的 scoped 死键 → verify() 的 keep-list-scoped 按原 check 名逐条 push（scope = 死键 scope 列出的 chunk，不并进合成的 verify 行）、message 逐字同 Step 5；只有登记类 FAIL → 第三档文案 + 半句（摘要 / REPORT 结论 / 连续 3 次后的 pending.md 菜单），退出码 3、radius 仍 scoped", () => {
+  const g = greenDir();
+  try {
+    writeKeep(g.dir, TD2_DEAD_KEEP);
+    let r;
+    for (let i = 0; i < 3; i++) r = runGate(g.dir, { probeTruth: g.truthFile }); // 第 3 次连续 FAIL → pending.md
+    const EXPECT = [{ scope: 1, check: "keep-list-scoped", message: TD2_SC_MSG("Universal") }];
+    assert.deepEqual(r.fails, EXPECT, failLines(r));
+    assert.ok(!r.fails.some((f) => f.check === "verify"), "登记类 FAIL 逐条拆开——不并进合成的 verify 行");
+    // 与 Step 5 同参：verify() 带同一份登记表与 chunk 号，FAIL 逐条相同
+    const step5 = verify(
+      fs.readFileSync(path.join(g.dir, "chunks", g.names[1]), "utf-8"),
+      fs.readFileSync(path.join(g.dir, "translated-chunks", "translated-chunk-01.md"), "utf-8"),
+      { keepList: loadRegistry(keepPathOf(g.dir)), chunkNn: 1 }
+    );
+    assert.deepEqual(step5.fails, [{ check: "keep-list-scoped", message: TD2_SC_MSG("Universal"), detail: ["Universal"] }], JSON.stringify(step5.fails));
+    assert.equal(r.exitCode, 3, "scope 是 chunk → 退出码照旧 3");
+    assert.equal(r.radius, "scoped");
+    assert.deepEqual(r.scopedChunks, [1]);
+    assert.ok(r.summary.includes(`半径：${REG_RADIUS}${TD2_HALF}`), r.summary);
+    assert.ok(!r.summary.includes("回退 Step 6/7"), r.summary);
+    const rep = reportOf(g.dir);
+    assert.ok(rep.includes(`半径分级（C-7）：${REG_RADIUS}${TD2_HALF}`), rep.split("\n")[2]);
+    assert.ok(rep.includes(`- [keep-list-scoped]（半径：chunk 01）${TD2_SC_MSG("Universal")}`), "REPORT 的 FAIL 清单逐条列出");
+    assert.ok(!rep.includes("scoped 重做"), "不出 scoped 档的结论");
+    const pending = pendingOf(g.dir);
+    assert.ok(pending.includes(`按半径分级重走：${REG_RADIUS}${TD2_HALF}）`), pending);
+    assert.ok(pending.includes("pending-user") && pending.includes("连续 FAIL"), "连续 FAIL 计数照旧");
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TD2-F2 【改前红】④ 终检：死键限定 scope [2] → 只报在 chunk 02（chunk 01 不报）；与回传类 FAIL 并存 → 都按原 check 名逐条 push（按 chunk 序：chunk 01 的 keep-list-scoped、chunk 02 的 return-merged），没有合成的 verify 行；fails 全是登记类 → 第三档文案 + 半句、退出码 3", () => {
+  const g = greenDir();
+  try {
+    writeKeep(g.dir, { ...TD2_DEAD_KEEP, scoped: { Universal: [2] } });
+    writeReturn(g.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: 2, check: "keep-list-scoped", message: TD2_SC_MSG("Universal") }, { scope: 2, check: "return-merged", message: UNMERGED("Beta workflow", "贝塔工作流") }], failLines(r));
+    assert.ok(!r.fails.some((f) => f.check === "verify"));
+    assert.equal(r.exitCode, 3);
+    assert.deepEqual(r.scopedChunks, [2]);
+    assert.ok(r.summary.includes(`半径：${REG_RADIUS}${TD2_HALF}`), r.summary);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TD2-F3 【改前绿·钉子】④ 终检对照：死键补进三列表 → 不报、整检 PASS（exit 0）；回传类单独 FAIL 时第三档文案不带半句（半句只在 fails 含 keep-list-scoped 时出现）；keep-list-scoped 混有非登记类 FAIL（缺报告）→ 照旧 scoped 档、不出「登记类」", () => {
+  // a. 键在三列表里 → 不是死键；整检 PASS
+  const a = greenDir();
+  try {
+    writeKeep(a.dir, { keep: ["system"], properNouns: [], abbreviations: [], scoped: { system: [1] }, ignored: [] });
+    const r = runGate(a.dir, { probeTruth: a.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+  } finally {
+    rmGreen(a);
+  }
+  // b. 回传类单独：第三档原文、不带半句
+  const b = greenDir();
+  try {
+    writeReturn(b.dir, 2, "Beta workflow :: 贝塔工作流\n");
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.ok(r.summary.includes(`半径：${REG_RADIUS}`), r.summary);
+    assert.ok(!r.summary.includes("keep-list-scoped"), r.summary);
+    assert.ok(!reportOf(b.dir).includes("keep-list-scoped 类"), "REPORT 结论不带半句");
+  } finally {
+    rmGreen(b);
+  }
+  // c. 混有非登记类 FAIL → 两档文案不动
+  const c = greenDir();
+  try {
+    writeKeep(c.dir, TD2_DEAD_KEEP);
+    fs.rmSync(path.join(c.dir, "reviews", "review-accuracy-chunk-03.md"));
+    const r = runGate(c.dir, { probeTruth: c.truthFile });
+    assert.ok(r.fails.some((f) => f.check === "completeness" && f.scope === 3), failLines(r));
+    assert.equal(r.exitCode, 3);
+    assert.ok(r.summary.includes("回退 Step 6/7 + 接缝复查 + pm-review 重生成"), r.summary);
+    assert.ok(!r.summary.includes("登记类"), r.summary);
+    assert.ok(!reportOf(c.dir).includes("登记类："), "REPORT 不出登记类档的结论");
+  } finally {
+    rmGreen(c);
+  }
+});

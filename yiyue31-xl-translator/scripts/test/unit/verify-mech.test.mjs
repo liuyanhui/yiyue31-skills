@@ -1117,3 +1117,278 @@ test("TB6-3 投影早于现行术语表（CLI 层 WARN，只 WARN 不 FAIL）：
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// ---------- TD2：让 Step 5 真的查 keep-list（S27；TC-D-02） ----------
+// 标题末尾的【改前红】/【改前绿·钉子】= 对改前的树（86fac2d）实跑的颜色。改前红的用例只放"改前必须红"的断言；
+// 按设计改前就是绿的（对照夹具不变、给了 --chunk-nn 以给的为准、第 4 项与 fork 源同判、既有行为）单独成条、标钉子。
+// 夹具：条目 Slack Connector（不带 scope）/ Teams（scope 另给）；o / t 两头干净（无数字、无代码、译文无英文长 run），FAIL 只来自 keep-list 三项。
+
+const TD2_SC_MSG = (keys) => `keep-list 的 scoped 键不在三列表里，从不被检查：${keys.join("、")}——补进 keep / properNouns / abbreviations，或删掉这个键`;
+const TD2_SC = (keys) => ({ check: "keep-list-scoped", message: TD2_SC_MSG(keys), detail: keys });
+const TD2_KL = (term) => ({ check: "keep-list", message: `keep-list 条目被改写（应原样保留英文）：${term}`, detail: term });
+const TD2_KB = (term) => ({ check: "keep-list-body", message: `keep-list 条目只出现在标题双语锚行、正文未保留：${term}（锚行是原文照录，不算译文保留）`, detail: term });
+const TD2_PAIR = (term) => [TD2_KL(term), TD2_KB(term)];
+const TD2_SLACK_O = "# Slack Connector\n\nThe Slack Connector relays messages to the queue.\n";
+const TD2_SLACK_T = "# Slack 连接器\n\nSlack 连接器把消息转发到队列。\n";
+
+test("TD2-1 【改前红】① 标准调用（译文在 translated-chunks/ 下、目录里有 keep-list）：第 4 / 4.5 项照跑——与带 --keep-list 的调用同判（keep-list + keep-list-body 两条，文案逐字）、退出码 1、记录的 failChecks 如实", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-1-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const keepPath = path.join(root, "keep-list-demo.json");
+    fs.writeFileSync(o, TD2_SLACK_O);
+    fs.writeFileSync(t, TD2_SLACK_T);
+    fs.writeFileSync(keepPath, JSON.stringify({ keep: ["Slack Connector"], properNouns: [], abbreviations: [] }));
+    const std = tbCli(o, t);
+    assert.equal(std.status, 1, std.stdout + std.stderr);
+    assert.deepEqual(std.json().fails, TD2_PAIR("Slack Connector"), std.stdout);
+    assert.deepEqual(tbRecords(root).at(-1).failChecks, ["keep-list", "keep-list-body"]);
+    assert.equal(tbRecords(root).at(-1).passed, false);
+    const flag = tbCli(o, t, ["--keep-list", keepPath]);
+    assert.deepEqual(std.json().fails, flag.json().fails, "与带 --keep-list 的调用同判");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TD2-2 【改前红】① 散文视图剥掉 keep-list 条目：译文正文里连续 ≥6 个英文词恰是一条 keep-list 条目——带 --keep-list 不报 en-residue，标准调用同样不报（与带旗标同判、退出码 0）；不带 keep-list 的旧标准调用把它报成 en-residue", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-2-");
+  try {
+    const PHRASE = "Quick Brown Fox Jumps Over The Lazy Dog";
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const keepPath = path.join(root, "keep-list-demo.json");
+    fs.writeFileSync(o, `See ${PHRASE} run.\n`);
+    fs.writeFileSync(t, `${PHRASE} 跑起来了。\n`);
+    fs.writeFileSync(keepPath, JSON.stringify({ keep: [PHRASE], properNouns: [], abbreviations: [] }));
+    const std = tbCli(o, t);
+    assert.equal(std.status, 0, std.stdout + std.stderr);
+    assert.deepEqual(std.json().fails, [], std.stdout);
+    const flag = tbCli(o, t, ["--keep-list", keepPath]);
+    assert.deepEqual(std.json().fails, flag.json().fails, "与带 --keep-list 的调用同判");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TD2-3 【改前绿·钉子】② 对照夹具不变：译文不在 translated-chunks/ 下、没给 --keep-list → 第 4 / 4.5 项不跑（条目被译走也不报、passed: true）；带 --keep-list 照报两条；译文在该目录下但目录里没有 keep-list-*.json → 同样不跑", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-3-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const tOutside = path.join(root, "translated-chunk-03.md");
+    const keepPath = path.join(root, "keep-list-demo.json");
+    const KL = { keep: ["Slack Connector"], properNouns: [], abbreviations: [] };
+    fs.writeFileSync(o, TD2_SLACK_O);
+    fs.writeFileSync(t, TD2_SLACK_T);
+    fs.writeFileSync(tOutside, TD2_SLACK_T);
+    fs.writeFileSync(keepPath, JSON.stringify(KL));
+    let r = tbCli(o, tOutside);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, []);
+    assert.equal(r.json().passed, true);
+    r = tbCli(o, tOutside, ["--keep-list", keepPath]);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, TD2_PAIR("Slack Connector"));
+    // 译文在该目录下、目录里没有 keep-list-*.json → 两项不跑
+    fs.rmSync(keepPath);
+    r = tbCli(o, t);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, []);
+    // 对照：显式给 --keep-list（放在别的目录）仍报——证明不是夹具的问题
+    const elsewhere = path.join(tmp, "elsewhere-keep-list.json");
+    fs.writeFileSync(elsewhere, JSON.stringify(KL));
+    r = tbCli(o, t, ["--keep-list", elsewhere]);
+    assert.deepEqual(r.json().fails, TD2_PAIR("Slack Connector"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TD2-4 【改前红】③ --chunk-nn 缺省取译文文件名：scoped 条目的 scope 含该 chunk（译文 translated-chunk-03.md、scope [3]）→ 标准调用照查（keep-list + keep-list-body），与带 --keep-list 同判；显式 --chunk-nn 3 同判", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-4-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const keepPath = path.join(root, "keep-list-demo.json");
+    fs.writeFileSync(o, "# Teams Setup\n\nTeams wrap the loop.\n");
+    fs.writeFileSync(t, "# 团队设置\n\n团队把回路包裹。\n");
+    fs.writeFileSync(keepPath, JSON.stringify({ keep: ["Teams"], properNouns: [], abbreviations: [], scoped: { Teams: [3] } }));
+    const std = tbCli(o, t);
+    assert.equal(std.status, 1, std.stdout + std.stderr);
+    assert.deepEqual(std.json().fails, TD2_PAIR("Teams"), std.stdout);
+    const flag = tbCli(o, t, ["--keep-list", keepPath]);
+    assert.deepEqual(std.json().fails, flag.json().fails, "与带 --keep-list 的调用同判");
+    const explicit = tbCli(o, t, ["--chunk-nn", "3"]);
+    assert.deepEqual(explicit.json().fails, TD2_PAIR("Teams"), "显式给的 chunk 号与文件名相同 → 同判");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TD2-5 【改前红】③ --chunk-nn 缺省取译文文件名：scope 不含该 chunk（译文 translated-chunk-03.md、scope [5]）→ scoped 条目不报；同一夹具里不受 scope 限制的条目被改写 → 标准调用的 FAIL 列表恰是它那一对（chunk 号恒为 null 的实现在这里多报 scoped 那一对）", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-5-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const keepPath = path.join(root, "keep-list-demo.json");
+    fs.writeFileSync(o, "# Setup\n\nTeams wrap the loop. The Slack Connector relays messages to the queue.\n");
+    fs.writeFileSync(t, "# 设置\n\n团队把回路包裹。Slack 连接器把消息转发到队列。\n");
+    fs.writeFileSync(keepPath, JSON.stringify({ keep: ["Teams", "Slack Connector"], properNouns: [], abbreviations: [], scoped: { Teams: [5] } }));
+    const std = tbCli(o, t);
+    assert.equal(std.status, 1, std.stdout + std.stderr);
+    assert.deepEqual(std.json().fails, TD2_PAIR("Slack Connector"), std.stdout);
+    const flag = tbCli(o, t, ["--keep-list", keepPath]);
+    assert.deepEqual(std.json().fails, flag.json().fails, "与带 --keep-list 的调用同判");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TD2-6 【改前绿·钉子】③ 给了 --chunk-nn 以给的为准（对照）：带 --keep-list 对 translated-chunk-03.md 给 --chunk-nn 5 → scope [5] 的条目照查（文件名里的 03 不参与）；给 --chunk-nn 4 → 不查", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-6-");
+  try {
+    const o = path.join(root, "chunk-03-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-03.md");
+    const keepPath = path.join(root, "keep-list-demo.json");
+    fs.writeFileSync(o, "# Setup\n\nTeams wrap the loop. The Slack Connector relays messages to the queue.\n");
+    fs.writeFileSync(t, "# 设置\n\n团队把回路包裹。Slack 连接器把消息转发到队列。\n");
+    fs.writeFileSync(keepPath, JSON.stringify({ keep: ["Teams", "Slack Connector"], properNouns: [], abbreviations: [], scoped: { Teams: [5] } }));
+    let r = tbCli(o, t, ["--keep-list", keepPath, "--chunk-nn", "5"]);
+    assert.deepEqual(r.json().fails, [TD2_KL("Teams"), TD2_KL("Slack Connector"), TD2_KB("Teams"), TD2_KB("Slack Connector")], r.stdout);
+    r = tbCli(o, t, ["--keep-list", keepPath, "--chunk-nn", "4"]);
+    assert.deepEqual(r.json().fails, TD2_PAIR("Slack Connector"), r.stdout);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// verify() 一层：o / t 两头干净，FAIL 只可能来自 keep-list-scoped
+const TD2_O = "# Architecture\n\nThe system verifies integrity before delivery.\n";
+const TD2_T = "# 架构\n\n系统在交付前验证完整性。\n";
+
+test("TD2-7 【改前红】④ keep-list-scoped：死键一条列全（message 列全部死键、detail 为死键数组原顺序）；chunkNn 在某个死键的 scope 里 → 报；并集——两个死键各限不同 chunk，落在任一个里都报；活键（在三列表里）不列", () => {
+  const KL = { keep: ["Teams"], properNouns: [], abbreviations: [], scoped: { Universal: [10], UN: [13], Teams: [5] } };
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: KL, chunkNn: 10 }).fails, [TD2_SC(["Universal", "UN"])]);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: KL, chunkNn: 13 }).fails, [TD2_SC(["Universal", "UN"])]);
+  assert.equal(verify(TD2_O, TD2_T, { keepList: KL, chunkNn: 10 }).passed, false);
+});
+
+test("TD2-8 【改前绿·钉子】④ keep-list-scoped 不报的情形：chunkNn 有值且不在任何死键的 scope 里 → 不报（表是全局的，死键只在它限定的 chunk 上有后果）；没有死键 → 不报（chunkNn 为 null 也不报）；活键的三种写法——在任一列表 / 条目带首尾空白按 trim 后相等 / 键与条目大小写相同", () => {
+  const KL = { keep: ["Teams"], properNouns: [], abbreviations: [], scoped: { Universal: [10], Teams: [5] } };
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: KL, chunkNn: 4 }).fails, []);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: ["Teams"], properNouns: [], abbreviations: [], scoped: { Teams: [5] } } }).fails, []);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: [" Teams "], properNouns: [], abbreviations: [], scoped: { Teams: [5] } }, chunkNn: 5 }).fails, []);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: [], properNouns: ["Universal"], abbreviations: [], scoped: { Universal: [10] } }, chunkNn: 10 }).fails, []);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: [], properNouns: [], abbreviations: ["Universal"], scoped: { Universal: [10] } } }).fails, []);
+  // scoped 缺省 / null / 不是对象 → 按空对象
+  for (const scoped of [undefined, null, "x"]) assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: [], properNouns: [], abbreviations: [], scoped } }).fails, [], `scoped=${JSON.stringify(scoped)}`);
+});
+
+test("TD2-9 【改前红】④ keep-list-scoped：chunkNn 为 null → 每个 chunk 都报（与 scope 过滤「没有 chunk 号不过滤」同向）；死键的 scope 不是非空数组（空数组 / 字符串 / null）→ 每个 chunk 都报、chunkNn 有值也不例外；混合——一个死键限定 [5]、另一个 scope 为空数组 → 不在 [5] 的 chunk 也报（一条列全）", () => {
+  const base = { keep: [], properNouns: [], abbreviations: [] };
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { ...base, scoped: { Universal: [10] } } }).fails, [TD2_SC(["Universal"])]);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { ...base, scoped: { Universal: [] } }, chunkNn: 4 }).fails, [TD2_SC(["Universal"])]);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { ...base, scoped: { Universal: "10" } }, chunkNn: 4 }).fails, [TD2_SC(["Universal"])]);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { ...base, scoped: { Universal: null } }, chunkNn: 10 }).fails, [TD2_SC(["Universal"])]);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { ...base, scoped: { Universal: [5], UN: [] } }, chunkNn: 4 }).fails, [TD2_SC(["Universal", "UN"])]);
+});
+
+test("TD2-10 【改前红】④ keep-list-scoped 按原样字符串相等判活（比 Step 2 覆盖关卡对死键的 WARN 严一层——那边大小写不敏感）：三列表写 teams、scoped 键 Teams → 死键；反过来键小写、条目大写同样是死键；detail 保留 scoped 键的原顺序", () => {
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: ["teams"], properNouns: [], abbreviations: [], scoped: { Teams: [5] } }, chunkNn: 5 }).fails, [TD2_SC(["Teams"])]);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: ["Teams"], properNouns: [], abbreviations: [], scoped: { teams: [5] } }, chunkNn: 5 }).fails, [TD2_SC(["teams"])]);
+  assert.deepEqual(verify(TD2_O, TD2_T, { keepList: { keep: [], properNouns: [], abbreviations: [], scoped: { UN: [13], Universal: [10] } } }).fails, [TD2_SC(["UN", "Universal"])]);
+});
+
+test("TD2-11 【改前红】④ Step 5 的记录 FAIL 而无 reject 事件：目录里的 keep-list 带死键、译文干净 → 标准调用退出 1、fails 恰一条 keep-list-scoped、记录照写（passed: false、failChecks 如实）、events.jsonl 不多 reject（也不写 verify-pass）；--help 的校验项清单列出 4.6 keep-list scoped 死键、第 4.5 项写明整词、旧句「既有 keep-list 检查仍只在 --keep-list 时才有」删掉", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-11-");
+  try {
+    const o = path.join(root, "chunk-01-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-01.md");
+    fs.writeFileSync(o, "The plant opens next year.");
+    fs.writeFileSync(t, "千兆工厂明年投产。");
+    fs.writeFileSync(path.join(root, "keep-list-demo.json"), JSON.stringify({ keep: [], properNouns: [], abbreviations: [], scoped: { Universal: [1] } }));
+    const r = tbCli(o, t);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.deepEqual(r.json().fails, [TD2_SC(["Universal"])], r.stdout);
+    assert.equal(tbRecords(root).at(-1).passed, false);
+    assert.deepEqual(tbRecords(root).at(-1).failChecks, ["keep-list-scoped"]);
+    assert.deepEqual(tbEvents(root), [], "只有登记类 FAIL：不写 reject（也不写 verify-pass）");
+    const { spawnSync } = require("node:child_process");
+    const help = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf-8" });
+    assert.equal(help.status, 0, help.stderr);
+    assert.ok(help.stdout.includes("4.6 keep-list scoped 死键"), help.stdout);
+    assert.ok(/4\.5 keep-list 正文保留：.*整词/.test(help.stdout), help.stdout);
+    assert.ok(!help.stdout.includes("既有 keep-list 检查仍只在 --keep-list 时才有"), help.stdout);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TD2-12 【改前绿·钉子】④ 对照：keep-list-scoped 与译文类 FAIL（丢数字）并存 → 记录照写、reject 事件照写（只有登记类 FAIL 才不写）", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-td2-12-");
+  try {
+    const o = path.join(root, "chunk-01-intro.md");
+    const t = path.join(chunkDir, "translated-chunk-01.md");
+    fs.writeFileSync(o, "The plant opens next year. It costs 42 dollars.");
+    fs.writeFileSync(t, "千兆工厂明年投产。");
+    fs.writeFileSync(path.join(root, "keep-list-demo.json"), JSON.stringify({ keep: [], properNouns: [], abbreviations: [], scoped: { Universal: [1] } }));
+    const r = tbCli(o, t);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.ok(r.json().fails.some((f) => f.check === "number-fidelity"), r.stdout);
+    assert.equal(tbRecords(root).at(-1).passed, false);
+    const evs = tbEvents(root);
+    assert.equal(evs.length, 1);
+    assert.equal(evs[0].ev, "reject");
+    assert.equal(evs[0].nn, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// ---------- ⑤ 第 4.5 项（keep-list-body）两头按整词 ----------
+
+test("TD2-13 【改前红】⑤(a) 第 4.5 项整词：原文里条目只以更长单词的一部分出现（linter 对条目 lint）、译文把那个词译成中文 → 不报 keep-list-body（整词不在原文）；第 4 项（继承检查，子串比、一字不改）照报 keep-list", () => {
+  const kl = { keep: ["lint"], properNouns: [], abbreviations: [], scoped: {} };
+  const r = verify("Run the linter before commit.\n", "提交前先跑代码检查器。\n", { keepList: kl });
+  assert.deepEqual(r.fails, [TD2_KL("lint")], JSON.stringify(r.fails));
+});
+
+test("TD2-14 【改前红】⑤(b) 第 4.5 项整词：原文整词在、译文里条目只以更长单词的一部分出现（译文 linter 对条目 lint）→ 报 keep-list-body（只改原文侧的实现在这里漏报）；第 4 项按子串仍放行", () => {
+  const kl = { keep: ["lint"], properNouns: [], abbreviations: [], scoped: {} };
+  const r = verify("Run lint before commit.\n", "提交前先跑 linter。\n", { keepList: kl });
+  assert.deepEqual(r.fails, [TD2_KB("lint")], JSON.stringify(r.fails));
+  assert.equal(r.passed, false);
+});
+
+test("TD2-15 【改前绿·钉子】⑤(c)(e) 第 4.5 项整词：译文用单复数形态（Pull Requests 对条目 Pull Request）→ 不报；条目只在标题双语锚行里、正文没有 → 照报（锚行里的不算，剥锚行是既有行为）", () => {
+  const kl = { keep: ["Pull Request"], properNouns: [], abbreviations: [], scoped: {} };
+  const o = "# Pull Request\n\nOpen a Pull Request to propose changes.\n";
+  assert.deepEqual(verify(o, "# 合并请求\n*Pull Request*\n\n开一个 Pull Requests 来提出改动。\n", { keepList: kl }).fails, []);
+  assert.deepEqual(verify(o, "# 合并请求\n*Pull Request*\n\n开一个合并请求来提出改动。\n", { keepList: kl }).fails, [TD2_KB("Pull Request")]);
+});
+
+test("TD2-16 【改前绿·钉子】⑤(d) 第 4.5 项整词：头尾非词字符的条目在那一头不要求边界——C++ 对原文 C++11 算出现、.github/workflows/ 对原文 x.github/workflows/y 算出现（原文算出现、正文没有 → 照报 keep-list-body；无条件要求右边界 / 左边界的实现在原文侧就判「不在」而漏报）", () => {
+  // 译文保住数字 11（不撞 number-fidelity）；C++ 只剩锚行那一次（第 4 项靠它放行），正文没有 → 只报 keep-list-body
+  const cpp = verify("# C++ Notes\n\nWe target C++11 here.\n", "# 注记\n*C++ Notes*\n\n我们以第 11 版为准。\n", { keepList: { keep: ["C++"], properNouns: [], abbreviations: [], scoped: {} } });
+  assert.deepEqual(cpp.fails, [TD2_KB("C++")], JSON.stringify(cpp.fails));
+  const dir = verify("# The Build Directory\n\nFiles live in x.github/workflows/y.\n", "# 构建目录\n*The .github/workflows/ Directory*\n\n文件都在上述目录。\n", { keepList: { keep: [".github/workflows/"], properNouns: [], abbreviations: [], scoped: {} } });
+  assert.deepEqual(dir.fails, [TD2_KB(".github/workflows/")], JSON.stringify(dir.fails));
+});
+
+test("TD2-17 【改前红】⑤(d) 第 4.5 项整词：条目以词字符起头时要求左边界——原文 see AC++ 对条目 C+ 不算出现（C+ 前面是字母）→ 不报 keep-list-body；第 4 项（子串比）照报 keep-list", () => {
+  const r = verify("see AC++ here.\n", "在此查看。\n", { keepList: { keep: ["C+"], properNouns: [], abbreviations: [], scoped: {} } });
+  assert.deepEqual(r.fails, [TD2_KL("C+")], JSON.stringify(r.fails));
+});
+
+test("TD2-18 【改前绿·钉子】⑥ 第 4 项一字不改：带死键的 keepList 上 checkKeepList 仍只按三列表与 scope 过滤判（死键不参与过滤）；INHERITED 对照夹具带死键仍与 fork 源同判（assertForkAgrees 不动）", () => {
+  const kl = { keep: ["Slack Connector", "Teams"], properNouns: [], abbreviations: [], scoped: { Universal: [10], Teams: [5] } };
+  const o = "# Setup\n\nThe Slack Connector and Teams relay messages.\n";
+  const t = "# 设置\n\n连接器与团队转发消息。\n";
+  assert.deepEqual(checkKeepList(o, t, kl, 5), ["Slack Connector", "Teams"]);
+  assert.deepEqual(checkKeepList(o, t, kl, 4), ["Slack Connector"]);
+  assert.deepEqual(checkKeepList(o, t, kl, null), ["Slack Connector", "Teams"]);
+  const r = assertForkAgrees("TD2-18", o, t, { keepList: kl, chunkNn: 4 });
+  assert.deepEqual(checksOf(r).filter((c) => c === "keep-list"), ["keep-list"]);
+});
