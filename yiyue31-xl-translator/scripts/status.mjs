@@ -372,6 +372,9 @@ export function parseStatusSchema(text) {
 // handoff 投影源锚行里的 glossary sha（handoff.mjs renderProjection 写进锚行、verify-mech.mjs:687 读——同一条正则）；
 // 取不到（不是 handoff 格式）就不比。
 const PROJECTION_HEAD_RE = /^[ \t]*# 源锚：glossary sha ([0-9a-f]{12}) /m;
+// S26（TC-D-01）统稿清单的底料锚行（consistency.mjs buildChecklist 写：merged sha <12 位 hex> = 底料文本的 sha12）。行首锚定：
+// 清单正文别处出现的 12 位 hex 不算锚；锚行在而不是 12 位 hex（升级前扫的清单、手改坏）→ 取不到 → null。
+const CLIST_ANCHOR_RE = /^- 底料锚：merged sha ([0-9a-f]{12})｜/m;
 
 export function scanWorkdir(dir) {
   const inv = { dir, errors: [] };
@@ -483,6 +486,13 @@ export function scanWorkdir(dir) {
   const mergeEv = inv.events.filter((e) => e.ev === "merge").at(-1) ?? null;
   inv.merge = mergeEv ? { t: mergeEv.t ?? null, chunkShas: Array.isArray(mergeEv.chunkShas) ? mergeEv.chunkShas : null } : null;
 
+  // S26（TC-D-01）统稿清单过期的推导输入：inv.consistencyAnchor = consistency-<title>.md 底料锚行的 12 位 hex（清单不在 / 锚行不是
+  // 12 位 hex → null；正文别处的 hex 不算）；inv.mergedSha = merged-draft.md 在场时其文本的 sha12（不在 → null）。本地 sha12（基础工具段）
+  // 与 consistency.mjs 写锚用的 termbase.sha12 同算法同值（sha1 of utf-8 文本，前 12 位）。两项进 fingerprint（D16 的先例）与 consistencyListStale。
+  inv.consistencyAnchor = safeRead(path.join(dir, `consistency-${inv.title}.md`))?.match(CLIST_ANCHOR_RE)?.[1] ?? null;
+  const mergedText = safeRead(path.join(dir, "merged-draft.md"));
+  inv.mergedSha = mergedText == null ? null : sha12(mergedText);
+
   // S20（TC-B-04）回传聚合与投影变更提示的推导输入——全部只读，缺件按空 / null（既有夹具与已交付运行没有这些件 → 零新增 ⚠）。
   // 回传件：termbase/ 下文件名合规（S17 正则，且 NN 是两位补零的规范形——verify-mech / 终检按规范形读，这里读到了就会与它们
   // 判得不一致）且 chunk 在 manifest、已有译文的进 inv.returns；其余进 inv.returnsStray——为什么不合规的要出声：回传件是译者
@@ -547,6 +557,10 @@ export function fingerprint(inv) {
   // D16：术语表 sha 与回传摘要进指纹——D10 的前提"台账变更总伴随译文变更"对术语表不成立：只改了术语表之后阶段回了 verify
   //（视图已陈旧）而指纹不变，status.md 的读者就看不出该再生了。两段都没有时为 -（既有夹具）。
   parts.push(`glossary:${inv.glossary?.sha ?? "-"}`, `returns:${inv.returnsDigest ?? "-"}`);
+  // S26（TC-D-01）：清单锚与合并稿 sha 进指纹（D16 的先例：推导输入进指纹）——清单重扫后合并稿与译文都没变，别的段不会动，没有 clist:
+  // 就看不出 status.md 陈旧；合并稿的内容到这里第一次成了推导输入（S24 只看事件里的 chunkShas 与译文 sha），没有 merged: 的话手改一次
+  // 合并稿、视图变了指纹不变。两段都没有时为 -（清单不在 / 合并稿不在的既有夹具）。
+  parts.push(`clist:${inv.consistencyAnchor ?? "-"}`, `merged:${inv.mergedSha ?? "-"}`);
   return sha12(parts.join("|"));
 }
 
@@ -733,6 +747,15 @@ export function deriveState(inv) {
   if (ms.missing.length) {
     st.warnings.push(`chunk ${ms.missing.map(nn2).join("、")} 合并时被排除，现在已过审——merged-draft.md 里没有${ms.missing.length > 1 ? "它们" : "它"}，重跑 merge.mjs（chunk 译文的确定性组装，重跑不丢东西），再重扫 consistency`);
   }
+  // S26（TC-D-01）统稿清单过期提示：判法在 consistencyListStale（与 buildQueue 的动作位共用一处——提示与动作同出同没）。
+  // 清单不带合并稿锚，或锚 ≠ 现行合并稿（清单写完之后合并稿变了——按清单改了 chunk 译文、重跑了 merge）→ 提示先重扫，动作位同时给
+  // consistency。排在 warnings 末尾（st.global 算出来之后才判；与上方 S23 / S24 同位）。
+  const cls = consistencyListStale(inv, st.global);
+  if (cls === "no-anchor") {
+    st.warnings.push("统稿清单不带合并稿锚——先重扫 consistency（动作位已给）");
+  } else if (cls === "mismatch") {
+    st.warnings.push(`统稿清单是对着旧的合并稿扫的（清单锚 ${inv.consistencyAnchor} ≠ 现行 ${inv.mergedSha}）——先重扫 consistency（动作位已给）`);
+  }
   return st;
 }
 
@@ -824,12 +847,27 @@ function mergeStaleChunks(inv, global) {
   missing.sort((a, b) => a - b);
   return { changed, missing };
 }
+// S26（TC-D-01）统稿清单过期的判法——deriveState（⚠）与 buildQueue（动作位）共用一处：提示与动作同出同没，禁再拷贝（S24 的做法）。
+// 返回 null（不过期 / 不判）| "no-anchor"（清单不带合并稿锚）| "mismatch"（锚 ≠ 现行合并稿）。按次序判：
+//   1. 不是 consistency 阶段 → null。清单不在时阶段是 merged、动作本来就是 consistency，"清单不在 → 锚为 null"在这里是走不到的分支
+//      （留作纯函数的入参防御，不另写用例）；delivered 与冻结窗三阶段不判（终检管）。
+//   2. mergedSha 为 null（合并稿不在）→ null：归 S24 与终检管。为什么排在锚之前：consistency 阶段可以在合并稿不在时到达（阶段由
+//      清单在场推出来），先比"锚 ≠ null"会白给一次重扫。
+//   3. 锚为 null → "no-anchor"：不知道清单是对着哪份合并稿扫的，就当不得现行——升级前扫的清单重扫一次即消，不留兼容分支。
+//   4. 锚 ≠ mergedSha → "mismatch"；5. 否则 null。
+function consistencyListStale(inv, global) {
+  if (global !== "consistency") return null;
+  if (inv.mergedSha == null) return null;
+  if (inv.consistencyAnchor == null) return "no-anchor";
+  return inv.consistencyAnchor !== inv.mergedSha ? "mismatch" : null;
+}
 export function buildQueue(state, inv, opts = {}) {
   const q = [];
   if (state.needsResegment) return { q, action: { step: "resegment", inputs: ["original-" + state.title + ".md"], outputs: ["manifest.md"] } };
   if (inv.pending) return { q, action: null };
   if (state.global !== "per-chunk") {
-    // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（合并后补审队列、冻结窗补审队列、过期时的 merge 动作与全局动作都在它后面）；
+    // 全局阶段里退回到 per-chunk 阶段的 chunk 排在一切之前（合并后补审队列、冻结窗补审队列、过期时的 merge 动作、统稿清单过期时的
+    // consistency 重扫与全局动作都在它后面）；
     // review / re-review 的 chunk 不在此列——merged / consistency 阶段见下方 S23 / S25 的合并后补审队列，冻结窗由补审队列管
     const back = state.chunks.find(inBackStage);
     if (back) return { q, action: backStepAction(back) };
@@ -869,6 +907,12 @@ export function buildQueue(state, inv, opts = {}) {
     const ms = mergeStaleChunks(inv, state.global);
     if (ms.changed.length || ms.missing.length) {
       return { q, action: { step: "merge", inputs: ["manifest.md"], outputs: ["merged-draft.md"] } };
+    }
+    // S26（TC-D-01）统稿清单过期 → 动作位给 consistency（重扫）：判法与 deriveState 的 ⚠ 同出（consistencyListStale）。为什么排在 merge
+    // 之后：重跑 merge 会换掉合并稿，先重扫等于白扫。动作与 merged 阶段的全局动作同形；排在回退 chunk、合并后补审队列、冻结窗补审队列、
+    // merge 之后，全局动作之前。
+    if (consistencyListStale(inv, state.global)) {
+      return { q, action: { step: "consistency", inputs: ["merged-draft.md"], outputs: [`consistency-${state.title}.md`] } };
     }
     const stepMap = {
       "ready-merge": ["merge", ["manifest.md"], ["merged-draft.md"]],

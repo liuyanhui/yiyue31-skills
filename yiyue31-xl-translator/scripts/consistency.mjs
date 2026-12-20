@@ -17,6 +17,8 @@
 // CLI: node consistency.mjs <workdir> [--output <path>] [--json]
 //   输入自工作目录推导：merged-draft.md（无则交付物去元信息头——final-gate 同款 strip）+
 //   glossary-<title>.md + translated-chunks/ + style-card.md（存在时）+ chunks/（存在时——① 的原文出现次数）
+//   清单头的底料锚（S26，TC-D-01）：merged sha <12 位 hex> = 扫描底料（buildChecklist 实际拿到的那份文本）的 sha12——status.mjs
+//   据此判清单是不是对着现行合并稿扫的（锚对不上 → 动作位先给重扫）。回落交付物时锚是交付物的 sha；status 那头合并稿不在就不判，不会误报。
 // 退出码: 0 正常出清单（清单无 FAIL 语义——统稿判定归决策 subagent）/ 1 用法错 / 2 工作目录异常
 
 import fs from "node:fs";
@@ -24,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractCode, countEnglishAnnotations, spacingViolations, stripMechanical, stripHeadingAnchors } from "./verify-mech.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
-import { parseGlossary, candidateView, surfaceVariants } from "./termbase.mjs";
+import { parseGlossary, candidateView, surfaceVariants, sha12 } from "./termbase.mjs";
 
 // ---------- ① 术语表面形式（fork 源继承；判定视图与对照两列是 S11 的修正） ----------
 
@@ -210,7 +212,11 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
 
   const L = [];
   L.push("# 全局一致性清单（供决策 subagent 只读此清单下结论；统稿轮 ≤2 的扫描底料）", "");
-  L.push(`- 底料锚：merged ${prose.length} 字符｜chunk ${chunkTexts.length} 个｜双语锚对 ${pairs.length} 个`, "");
+  // 底料锚（S26）：merged sha = 这份底料文本的 sha12（termbase.sha12——与投影源锚行同一个函数；status.mjs 读这一行，用的是同算法同值的
+  // 本地 sha12）。为什么记在清单上：清单不记它是对着哪份合并稿扫的，合并稿一变（按清单改了译文、重跑了 merge）status 看不出来，
+  // 会拿着对旧合并稿的清单往下走。取的是 buildChecklist 实际拿到的文本——一般是 merged-draft.md，runConsistency 在合并稿不在时
+  // 回落交付物（去元信息头），此时锚是交付物的 sha（status 那头合并稿不在就不判，不会误报）。
+  L.push(`- 底料锚：merged sha ${sha12(mergedText)}｜merged ${prose.length} 字符｜chunk ${chunkTexts.length} 个｜双语锚对 ${pairs.length} 个`, "");
 
   L.push("## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）", "");
   if (!termFlags.length) L.push("- 无残留。");
@@ -297,7 +303,8 @@ export function runConsistency(dir, opts = {}) {
       ? fs.readFileSync(path.join(dir, `translated-${title}-zh.md`), "utf-8")
       : null;
     if (d == null) return null;
-    // 交付物去元信息头（裁决 B：头以 `> **原文**：` 起、首个 `---` 止）
+    // 交付物去元信息头（裁决 B：头以 `> **原文**：` 起、首个 `---` 止）。S26：回落时清单的底料锚是这份去头文本的 sha，
+    // 不是 merged-draft.md 的——status.mjs 只在合并稿在场时比锚，不会拿它误报。
     if (!d.startsWith("> **原文**：")) return d;
     const idx = d.split(/\r?\n/).findIndex((l) => /^---\s*$/.test(l));
     return idx === -1 ? d : d.split(/\r?\n/).slice(idx + 1).join("\n").replace(/^\n/, "");
@@ -339,6 +346,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
 
 产出: consistency-<title>.md——① 术语表面形式 ② 密度离群 ③ 格式 ④ 标题译法（双语锚对）
       ⑤ 间距清点 ⑥ 接缝拼料 ⑦ 文风遵从拼料；供决策 subagent 只读清单下结论。
+      清单头「- 底料锚：merged sha <12 位 hex>」= 扫描底料（merged-draft.md）的 sha12——status.mjs 据此判清单是否过期
+      （锚对不上 → 动作位先给重扫）；merged-draft.md 不在而回落交付物时，锚是交付物（去元信息头）的 sha，status 那头合并稿不在就不判。
 退出码: 0 出清单（无 FAIL 语义）/ 1 用法错 / 2 工作目录异常 / 4 symlink 调用防呆（S3⑤）`);
     process.exit(dir ? 0 : 1);
   }

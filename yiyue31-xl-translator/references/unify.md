@@ -14,7 +14,7 @@
 
 ## 变更 stale 分类
 
-合并之后（`merged` / `consistency` 阶段）凡译文 sha 变了的节，`status.mjs` 都排变化节 × 4 维的 delta 补审——**机械替换也不例外**：终检的完备性矩阵要求每一节在四个维度都有对得上 sha 的报告，没有豁免，重扫代替不了它。停修（residue 登记）的 chunk 不在其中——它不回队，欠账按 residue 文件的处置走（S2④）。
+合并之后（`merged` / `consistency` 阶段）凡译文 sha 变了的节，`status.mjs` 都排变化节 × 4 维的 delta 补审——**机械替换也不例外**：终检的完备性矩阵要求每一节在四个维度都有对得上 sha 的报告，没有豁免，重扫代替不了它。停修（residue 登记）的 chunk 不在其中——它不回队，欠账按 residue 文件的处置走（S2④）。重跑 merge 之后清单就是对旧合并稿扫的（清单头记着底料锚 `merged sha`）：`status.mjs` 的动作位会先给 `consistency`（重扫），扫完再往下走。
 
 | 变更类型 | stale 处置 |
 |---|---|

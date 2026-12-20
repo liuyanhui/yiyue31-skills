@@ -31,6 +31,7 @@ import {
   buildChecklist,
   runConsistency,
 } from "../../consistency.mjs";
+import { sha12 } from "../../termbase.mjs"; // TC-D-01（S26）：底料锚 = sha12(底料文本)，与 consistency.mjs 写锚用的是同一个函数
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "consistency.mjs");
 
@@ -317,4 +318,56 @@ test("TA11-5：正则元字符——术语按字面整词匹配，译名与别�
   });
   assert.deepEqual(stats.termFlags.map((f) => [f.term, f.rawCount, f.sourceCount, f.zhCount]), [["pair", 1, 2, 2]]);
   assert.ok(checklist.includes("| pair | 配对 | 1 | 2 | 2 |"));
+});
+
+// ---------- TC-D-01（S26）：清单带合并稿锚（TD1-C）----------
+// buildChecklist 的底料锚行多一段「merged sha <12 位 hex>」= buildChecklist 拿到的文本的 sha12（termbase.sha12，与投影源锚行同一个函数）；
+// 其余三个字段不变。status.mjs 读这一行判清单是否对着现行合并稿扫的（status.test.mjs TD1-）。
+
+test("TD1-C1 buildChecklist 的底料锚行（S26）：以「- 底料锚：merged sha <sha12(mergedText)>｜」起头，整行 = 锚 + merged N 字符（N = 去代码后的底料量）+ chunk 数 + 双语锚对数（其余三个字段不变）、恰一行；底料一字之差 → 锚不同【改前红】", () => {
+  const mergedText = "# 管线\n*Pipeline*\n\n管线搬运数据，第二条 pipeline 紧随。\n"; // 锚行紧随标题行 → 1 个双语锚对；没有代码 → 底料量 = 字符数
+  const chunkTexts = [{ file: "translated-chunk-01.md", text: mergedText }, { file: "translated-chunk-02.md", text: "## 更多代理\n\n*More Agents*\n\n智能体调用管线。\n" }];
+  const { checklist } = buildChecklist({ mergedText, glossaryEntries: [], chunkTexts, hasStyleCard: false, originalText: null });
+  const lines = checklist.split("\n");
+  assert.equal(lines[0], "# 全局一致性清单（供决策 subagent 只读此清单下结论；统稿轮 ≤2 的扫描底料）", "标题行不变");
+  assert.equal(lines[1], "", "标题后的空行不变");
+  assert.equal(lines[2], `- 底料锚：merged sha ${sha12(mergedText)}｜merged ${mergedText.length} 字符｜chunk 2 个｜双语锚对 1 个`, "底料锚行整行逐字（mergedText 没有代码 → 底料量 = 字符数）");
+  assert.equal(lines.filter((l) => l.startsWith("- 底料锚：")).length, 1, "恰一行");
+  const other = buildChecklist({ mergedText: `${mergedText}多一字。`, glossaryEntries: [], chunkTexts, hasStyleCard: false, originalText: null }).checklist;
+  assert.ok(other.includes(`- 底料锚：merged sha ${sha12(`${mergedText}多一字。`)}｜merged ${mergedText.length + 4} 字符｜`), "底料一变 → 锚与底料量跟着变");
+  assert.ok(!other.includes(`merged sha ${sha12(mergedText)}｜`), "旧锚不在");
+});
+
+test("TD1-C2 真实 CLI 跑出的清单带锚行（S26）：node consistency.mjs <workdir> → consistency-cct.md 第 3 行 = 「- 底料锚：merged sha <sha12(merged-draft.md)>｜merged N 字符｜chunk 2 个｜双语锚对 2 个」【改前红】", () => {
+  const { dir, c1, c2 } = workdir();
+  try {
+    const cli = spawnSync(process.execPath, [SCRIPT, dir], { encoding: "utf-8" });
+    assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+    const lines = fs.readFileSync(path.join(dir, "consistency-cct.md"), "utf-8").split("\n");
+    assert.equal(lines[2], `- 底料锚：merged sha ${sha12(c1 + c2)}｜merged ${(c1 + c2).length} 字符｜chunk 2 个｜双语锚对 2 个`, "锚行逐字（merged-draft.md = c1 + c2，无代码）");
+    assert.match(cli.stdout, /✅ 清单已写入/, "stdout 照旧");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TD1-C3 合并稿不在、回落交付物时锚是交付物（去元信息头后）的 sha（S26）；--help 写明这一句【改前红】", () => {
+  const { dir } = workdir();
+  try {
+    fs.rmSync(path.join(dir, "merged-draft.md"));
+    const body = "# 引言\n*Introduction*\n";
+    const withHead = `> **原文**：T\n> **作者**：\n> **来源**：\n> **翻译日期**：2026-09-01\n> **风格**：意译\n> **字数**：1（汉字）\n\n---\n\n${body}`;
+    fs.writeFileSync(path.join(dir, "translated-cct-zh.md"), withHead, "utf-8");
+    const r = runConsistency(dir);
+    assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+    assert.equal(r.checklist.split("\n")[2], `- 底料锚：merged sha ${sha12(body)}｜merged ${body.length} 字符｜chunk 2 个｜双语锚对 1 个`, "锚 = 去头后交付物正文的 sha12（不是带头的全文、也不是 merged-draft.md——它不在）");
+    assert.ok(!r.checklist.includes(`merged sha ${sha12(withHead)}｜`), "不是带元信息头的全文的 sha");
+    // --help 写明锚的来源与回落时的含义
+    const cli = spawnSync(process.execPath, [SCRIPT, dir, "--help"], { encoding: "utf-8" });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.ok(cli.stdout.includes("merged sha"), "--help 写明底料锚：" + cli.stdout);
+    assert.ok(cli.stdout.includes("回落交付物"), "--help 写明合并稿不在时锚是交付物（去元信息头）的 sha");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
