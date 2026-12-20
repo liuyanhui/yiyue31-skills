@@ -26,7 +26,8 @@
 //   5. 报告签名扫描：undersize（阈值缩放公式 M1c 具体化：base 240B × unitKB/4，绝对下限 120B）
 //      + 跨报告同内容模板签名
 //   6. G3 括注对账（scoped/chunk）：译文括注集合 === 台账"保留" ∪ R23 必兑现集（双向相等，
-//      空集对非空台账即 FAIL）；R23 精选表兑现：chunk 原文含左值 → 译文须以 中文（English）括注形态
+//      空集对非空台账即 FAIL）；R23 精选表兑现：chunk 原文含左值 → 译文须以 中文（English）括注形态；
+//      精选表左值含括号 → 登记类 FAIL special-phrases-form（global，S29：括注对账只认括号内的整段，带括号的左值永远兑现不了）
 //  6.5 括注重复（scoped/chunk，T7）：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，
 //      违规方 = 其余 chunk）或同 chunk 译文里同一括注出现 ≥2 次（不计标题双语锚行）→ 违规 chunk 报 annotation-dup；
 //      URL 括注、文件路径与裸域名括注（原样保留、无译法漂移）、精选表左值豁免
@@ -42,8 +43,8 @@
 //   交付摘要内联回显原文 sha1 + chunk 数（G1 分母外锚对照端）。FAIL → 故障半径分级（干跑 C-7）：
 //   scoped（单 chunk 报告 stale/签名/verify FAIL → 该 chunk 回退 Step 6/7）/ global（拼接 sha/
 //   完备性全局缺/探针未命中 → 全局阶段作废重走）；连续 FAIL ≥3 转 PENDING-USER（不无限空转）。
-//   第三档（文案档，S21 / §1.7 #17；S27）：fails 里只有登记类检查（term-coverage / return-merged / return-format /
-//   keep-list-scoped）时，摘要 / pending.md 菜单 / REPORT 结论写「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」
+//   第三档（文案档，S21 / §1.7 #17；S27；S29）：fails 里只有登记类检查（term-coverage / return-merged / return-format /
+//   keep-list-scoped / special-phrases-form）时，摘要 / pending.md 菜单 / REPORT 结论写「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」
 //   ——此前只有两档，登记类会被写成"回退 Step 6/7 + 接缝复查 + pm-review 重生成"，照做等于白走一轮；
 //   fails 里含 keep-list-scoped 时句末追加半句（REGISTRY_RADIUS_KEEP_SCOPED_TEXT：改表之后报过的 chunk 重跑一次 Step 5）；
 //   退出码、radius 字段与连续 FAIL 计数照旧（term-coverage 仍是 global，回传类仍是 scoped）。
@@ -51,7 +52,7 @@
 //
 // 结构化解析契约（M1c 冻结，M2 各 prompt 对齐）：
 //   裁定台账行  `- «english» → 保留|删除`（→ 与 -> 均认）
-//   精选表      `<英文原句> :: <既定中文>`（# 注释/空行忽略——R23 M1b 冻结）
+//   精选表      `<英文原句> :: <既定中文>`（# 注释/空行忽略——R23 M1b 冻结；左值不带括号——带括号 → special-phrases-form，S29）
 //   冷读覆盖行  `- chunk <NN>: sha <12hex>`（发现数人读，机械只对覆盖+sha）
 //   pm-review   头部 `merged-sha: <12hex>`（R15）+ 选样行 `- chunk <NN>: <实质结论>`
 //   brief 开关  `标题双语锚: off|false|关|关闭`（缺省开——全有或全无，非译者裁量）
@@ -72,15 +73,16 @@ import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
 import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry, parseGlossaryContexts, findGlossaryFile, parseReturnLedger } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
-// 登记类检查（S21 / §1.7 #17；S27 加 keep-list-scoped）：FAIL 的处置是补登记、改台账或改表、不动译文。
+// 登记类检查（S21 / §1.7 #17；S27 加 keep-list-scoped；S29 加 special-phrases-form）：FAIL 的处置是补登记、改台账或改表、不动译文。
 // 两个集合各管一事，keep-list-scoped 两个都要在（S27）：
 //   RETURN_CHECKS——管"verify() 的 FAIL 逐条 push 还是并进合成的 verify 行"（合成行只列前 3 条，一个 chunk 5 条未归并就要跑三轮才看全）；
 //   REGISTRY_CLASS_RADIUS_CHECKS——管"第三档文案"：fails 里只有这个集合里的检查时，摘要 / pending.md 菜单 / REPORT 结论写登记类那一句。
-//     另含 term-coverage（2.5 段的检查，不经 Step 5、不进 verify-mech 不写 reject 的集合，但进第三档）。
+//     另含 term-coverage（2.5 段的检查，不经 Step 5、不进 verify-mech 不写 reject 的集合，但进第三档）与 special-phrases-form
+//     （第 6 段自己的检查，不经 verify()——精选表左值含括号；处置是改表，同样只进第三档）。
 // 名字带各自管的事：verify-mech.mjs 另有管"不写 reject 事件"的 REGISTRY_CLASS_NO_REJECT_CHECKS（S19 / D17）——此前三处同名 REGISTRY_CLASS_CHECKS。
 // 退出码、radius 字段与"连续 FAIL"计数照旧：第三档是文案，不是新的半径值。
 const RETURN_CHECKS = new Set(["return-merged", "return-format", "keep-list-scoped"]);
-const REGISTRY_CLASS_RADIUS_CHECKS = new Set(["term-coverage", "return-merged", "return-format", "keep-list-scoped"]);
+const REGISTRY_CLASS_RADIUS_CHECKS = new Set(["term-coverage", "return-merged", "return-format", "keep-list-scoped", "special-phrases-form"]);
 const REGISTRY_RADIUS_TEXT = "登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审";
 // S27：fails 里含 keep-list-scoped 时第三档文案句末追加的半句——keep-list-scoped 的处置是改表，Step 5 的记录（passed: false）要靠重跑刷新。
 // 为什么不无条件并进上面那句：final-gate.test.mjs 的 REG_RADIUS 钉着整句原文，且要求原句后面紧跟「）」（pending.md 菜单）——
@@ -152,6 +154,20 @@ export function parsePmReview(text) {
     if (m) samples[Number(m[1])] = m[2].trim();
   }
   return { mergedSha, samples, lines };
+}
+
+// pm-review 的一行是否"标 SKIPPED"（G4 质量维度判定；S29）：以单元起头判，不再按"含字样"判。
+// 为什么从"含字样"改成"起头"：State-of-AI 的 pm-review 里写着「无 SKIPPED」，旧判法（/跳过|SKIPPED/i，含字样即中）把它判成有维度
+// 被跳过，那次只能把措辞改成「覆盖完备」绕过去。单元怎么切：有 `|` 的表格行按 `|` 拆；没有 `|` 的行（维度正则本就匹配非表格行）
+// 先去掉行首的列表符号与加粗，再按冒号切开——等价于把 `：` / `:` 也当单元分隔符。每个单元去空白、去 `**` 与反引号后，以 跳过 /
+// SKIPPED 起头才算（可带「状态：」前缀；后面不能紧跟汉字——「跳过率 0%」不算）；「无 SKIPPED」「未跳过」不以它起头，不算。
+const PM_SKIPPED_CELL_RE = /^(?:状态[:：]?)?(?:跳过|SKIPPED)(?![一-鿿])/i;
+const PM_SKIPPED_START_RE = /^(?:跳过|skip)(?![一-鿿])/i;
+function pmLineMarkedSkipped(line) {
+  const cells = line.includes("|")
+    ? line.split("|")
+    : line.replace(/^\s*[-*+]\s+/, "").replace(/^\*\*/, "").split(/[:：]/);
+  return cells.some((c) => PM_SKIPPED_CELL_RE.test(c.replace(/\*\*/g, "").replace(/`/g, "").trim()));
 }
 
 // brief 关闭标题双语锚（缺省开——2026-08-31 裁决：全有或全无）
@@ -550,6 +566,13 @@ export function runGate(dir, opts = {}) {
   // ---- 6. G3 括注对账 + R23 精选表兑现（scoped/chunk） ----
   const spPath = path.join(dir, `special-phrases-${title}.md`);
   const phrases = fs.existsSync(spPath) ? parseSpecialPhrases(safeRead(spPath) ?? "") : [];
+  // 精选表左值含括号（global，登记类；S29）：括注对账只认括号内的整段（fenceAwareAnnotationMatches），左值自己带括号的那条永远兑现不了——
+  // R23 形态硬判会一直报「未兑现」。处置是改表：左值改短、括号里的释义当正文翻译（那次运行的处置读着更好，也更贴合精选表"一句一行"；
+  // 不让对账去认嵌套括号——要动捕获正则，牵连 S9 与台账解析）。R23 / G3 对这些条目的既有判定照旧算，这里只另报一条、列全。
+  const parenLefts = phrases.filter((p) => /[()（）]/.test(p.en)).map((p) => p.en);
+  if (parenLefts.length) {
+    push("global", "special-phrases-form", `精选表左值含括号：${parenLefts.join("、")}——括注对账只认括号内的整段，左值带括号的那条永远兑现不了；改成不带括号的左值，括号里的释义当正文翻译`);
+  }
   const exempt = new Set(phrases.map((p) => p.en)); // 6.5 括注重复的豁免集（精选表左值）
   const ledgerRows = []; // 6.5 跨 chunk 聚合的输入：[{ nn, keep }]（保留集）
   const annotationDups = []; // 6.5 同 chunk 重复：[{ nn, dups: [{ key, count }] }]
@@ -632,12 +655,13 @@ export function runGate(dir, opts = {}) {
     for (const nn of req) {
       const concl = pm.samples[nn];
       if (concl == null) push("global", "g4", `pm-review 选样缺 chunk ${nn2(nn)}（脚本必备选样集：每 5 抽 1 + 升级/接缝必抽）`);
-      else if (/跳过|skip/i.test(concl) || concl.length < 10) push("global", "g4", `pm-review 选样 chunk ${nn2(nn)} 无实质结论：${concl}`);
+      // 以「跳过 / skip」起头才算（S29）：「抽查 3 节，没有跳过。」是实质结论，不是跳过
+      else if (PM_SKIPPED_START_RE.test(concl.trim()) || concl.length < 10) push("global", "g4", `pm-review 选样 chunk ${nn2(nn)} 无实质结论：${concl}`);
     }
     for (const d of PM_QUALITY_DIMS) {
       const lines = pm.lines.filter((l) => d.re.test(l));
       if (!lines.length) push("global", "g4", `pm-review 步骤合规表缺质量维度「${d.cn}」${d.dim === "accuracy" ? "（准确性维度缺失 = 无条件 FAIL）" : ""}`);
-      else if (lines.some((l) => /跳过|SKIPPED/i.test(l))) push("global", "g4", `pm-review 质量维度「${d.cn}」标 SKIPPED（质量维度不存在 SKIPPED 合法标记——FR-7）`);
+      else if (lines.some(pmLineMarkedSkipped)) push("global", "g4", `pm-review 质量维度「${d.cn}」标 SKIPPED（质量维度不存在 SKIPPED 合法标记——FR-7）`);
     }
   }
 
@@ -862,7 +886,7 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
   - 括注重复（scoped）：同一括注在多个 chunk 的台账里各保留一次，或同 chunk 译文里出现 ≥2 次（不计标题双语
     锚行）→ 违规 chunk 报 annotation-dup；豁免 URL、精选表左值、文件路径与裸域名
   - 完备性矩阵（裁定 + 4 维 × 逐节 fresh——节级锚，未变节豁免）；准确性维度缺失 = 无条件 FAIL
-  - G3 括注对账双向相等（台账保留 ∪ R23 必兑现）；R23 精选表兑现硬判
+  - G3 括注对账双向相等（台账保留 ∪ R23 必兑现）；R23 精选表兑现硬判；精选表左值含括号 → 登记类 FAIL special-phrases-form（改表后重跑）
   - 标题双语锚（fence 感知分母；brief 关闭时披露跳过）；G4 冷读覆盖矩阵 + pm-review 选样；
     R15 pm-review merged-sha 锚不豁免；探针命中比对（每维度每 run ≥1）；
     C4 抽核：随机抽 ≥3 份 dispatch 事件核对派发口径 × 报告 sha 表（--seed N 可复现，结果落 events detail）
@@ -870,7 +894,7 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
     REPORT.md / events.jsonl / pending.md）
   - PASS → 原子改名 translated-<title>-zh.md + REPORT 定稿（交付物 sha 内容锚）；
     手改交付物不被覆盖（R18-⑥）；FAIL → 半径分级（scoped/global），连续 ≥3 转 PENDING-USER；
-    FAIL 里只有登记类检查（term-coverage / return-merged / return-format / keep-list-scoped）时摘要 / 菜单 / REPORT 结论另写一档
+    FAIL 里只有登记类检查（term-coverage / return-merged / return-format / keep-list-scoped / special-phrases-form）时摘要 / 菜单 / REPORT 结论另写一档
     「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」（退出码照旧）；含 keep-list-scoped 时句末追加
     「；keep-list-scoped 类改表之后，报过的 chunk 重跑一次 Step 5（记录的 passed: false 要刷新）」
 

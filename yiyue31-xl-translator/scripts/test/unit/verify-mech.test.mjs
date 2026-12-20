@@ -1392,3 +1392,97 @@ test("TD2-18 【改前绿·钉子】⑥ 第 4 项一字不改：带死键的 kee
   const r = assertForkAgrees("TD2-18", o, t, { keepList: kl, chunkNn: 4 });
   assert.deepEqual(checksOf(r).filter((c) => c === "keep-list"), ["keep-list"]);
 });
+
+// ---------- TD4：数字保真认英文量级（S29；TC-D-05） ----------
+// 标题末尾的【改前红】/【改前绿·钉子】= 对改前的树（fbec84a）实跑的颜色。
+// scaleVariants 在用例里用 await import 取：顶部那行具名 import 不动——把它加进去，改前的树上没有这个导出、整文件加载失败，红跑就分不出是哪几条。
+
+test("TD4-V1 【改前红】② scaleVariants 纯函数：Map<数字 token, 额外候选[]>——500M → 5亿 / 5 亿 / 50000万 / 50000 万；1.5 million → 150万 / 150 万；3.5B → 35亿 / 350000万；105B → 1050亿；量级词不分大小写、可不隔空白（2 Thousand、1billion 也认）；5m / 100 M / 500MB / 10K8 / 2 millions / 带 % 的 token / 没配量级的裸数字 不认（Map 里没有这个键）；10K. / 10K, / 行尾算；同一个 token 配不同量级 → 并集；0.0001K（换算值不是整数）没有额外候选；非字符串入参 → 空 Map", async () => {
+  const { scaleVariants } = await import("../../verify-mech.mjs");
+  assert.equal(typeof scaleVariants, "function", "改前的树上没有这个导出");
+  const sv = (s) => scaleVariants(s);
+  // 正例：换算值的万 / 亿写法（带空格与不带都收）
+  const a = sv("The company raised 500M dollars.");
+  assert.ok(a.has("500"), `500M 的键是 500：${[...a.keys()]}`);
+  for (const c of ["5亿", "5 亿", "50000万", "50000 万"]) assert.ok(a.get("500").includes(c), `500M → 含「${c}」：${a.get("500")}`);
+  const b = sv("about 1.5 million users");
+  assert.ok(b.has("1.5"), `1.5 million 的键是 1.5：${[...b.keys()]}`);
+  for (const c of ["150万", "150 万"]) assert.ok(b.get("1.5").includes(c), `1.5 million → 含「${c}」：${b.get("1.5")}`);
+  const c3 = sv("3.5B people");
+  assert.ok(c3.has("3.5"), `3.5B 的键是 3.5：${[...c3.keys()]}`);
+  for (const c of ["35亿", "350000万"]) assert.ok(c3.get("3.5").includes(c), `3.5B → 含「${c}」：${c3.get("3.5")}`);
+  const d = sv("105B parameters");
+  assert.ok(d.has("105"), `105B 的键是 105：${[...d.keys()]}`);
+  assert.ok(d.get("105").includes("1050亿"), `105B → 含 1050亿：${d.get("105")}`);
+  // 量级词：不分大小写、可不隔空白
+  assert.ok(sv("2 Thousand").has("2"), "2 Thousand 也认（换算值 2000 给不出万 / 亿写法——键在、候选为空）");
+  assert.deepEqual(sv("2 Thousand").get("2"), []);
+  assert.ok(sv("1billion").has("1"), "1billion（不隔空白、小写）也认");
+  assert.ok(sv("1billion").get("1").includes("10亿"), `1billion → 含 10亿：${sv("1billion").get("1")}`);
+  // 不认：小写字母量级、隔空白的字母量级、单位缩写与型号、复数量级词、带 % 的 token、没配量级的裸数字
+  for (const [s, key] of [["5m long", "5"], ["100 M wide", "100"], ["500MB disk", "500"], ["10K8 model", "10"], ["2 millions", "2"], ["85% M", "85%"], ["500 dollars", "500"]]) {
+    assert.ok(!sv(s).has(key), `「${s}」不认量级：Map 里不该有键 ${key}——${[...sv(s).keys()]}`);
+  }
+  // 字母量级后面是标点 / 行尾都算
+  for (const s of ["costs 10K.", "costs 10K, said", "costs 10K\n"]) assert.ok(sv(s).has("10"), `「${JSON.stringify(s)}」认量级`);
+  // 同一个 token 配了不同量级 → 并集（5K 的 5000 给不出万 / 亿写法，并集 = 5M 的 500 万；50 million 与 50 billion 各有候选，都在）
+  const u1 = sv("5K and 5M");
+  assert.ok(u1.has("5") && u1.get("5").includes("500万") && u1.get("5").includes("500 万"), `5K 与 5M 并存：${u1.get("5")}`);
+  const u2 = sv("50 million vs 50 billion");
+  assert.ok(u2.has("50") && u2.get("50").includes("5000万") && u2.get("50").includes("500亿"), `50 million 与 50 billion 并存：${u2.get("50")}`);
+  // 换算值不是整数 → 没有额外候选（键在）。字母量级不隔空白，所以写成 0.0001K；0.0001 K（隔了空白）根本不认、没有键
+  const e = sv("0.0001K");
+  assert.ok(e.has("0.0001") && e.get("0.0001").length === 0, `0.0001K：${JSON.stringify([...e])}`);
+  assert.ok(!sv("0.0001 K").has("0.0001"), "0.0001 K：字母量级隔了空白 → 不认、没有键");
+  // 非字符串入参 → 空 Map
+  for (const x of [null, undefined, 42, {}, []]) assert.equal(scaleVariants(x).size, 0, `入参 ${String(x)} → 空 Map`);
+  // 纯函数：同样入参同样出参
+  assert.deepEqual([...scaleVariants("x 500M y")], [...scaleVariants("x 500M y")]);
+});
+
+test("TD4-V2 【改前红】② 第 6 项正例（译文里没有裸数字、只有换算写法）：500M → 5 亿、1.5 million → 150 万、3.5B → 35 亿——不报 number-fidelity", () => {
+  for (const [o, t, label] of [
+    ["The fund is 500M dollars.", "基金为 5 亿美元。", "500M → 5 亿"],
+    ["About 1.5 million users.", "约 150 万用户。", "1.5 million → 150 万"],
+    ["Serving 3.5B people.", "服务 35 亿人。", "3.5B → 35 亿"],
+  ]) {
+    const r = verify(o, t);
+    assert.ok(!checksOf(r).includes("number-fidelity"), `${label}：不该报 number-fidelity——${JSON.stringify(r.fails)}`);
+    assert.equal(r.passed, true, `${label}：${JSON.stringify(r.fails)}`);
+  }
+});
+
+test("TD4-V3 【改前绿·钉子】② 只加不收：裸数字是译文字串就过（500M → 50000 万、105B → 1050 亿——现行就过）；差一个量级不过（1.5 million → 15 万、500M → 50 亿）；5m → 5 米、100 M → 100 米 照旧过（不认量级，裸数字在）；原文没有量级的数字判定不变（既有数字用例的夹具各验一遍）", () => {
+  const pass = (o, t, label) => {
+    const r = verify(o, t);
+    assert.ok(!checksOf(r).includes("number-fidelity"), `${label}：不该报 number-fidelity——${JSON.stringify(r.fails)}`);
+  };
+  const fail = (o, t, label, missing) => {
+    const r = verify(o, t);
+    assert.ok(checksOf(r).includes("number-fidelity"), `${label}：该报 number-fidelity`);
+    assert.deepEqual(r.fails.find((f) => f.check === "number-fidelity").detail, missing, label);
+  };
+  pass("The fund is 500M dollars.", "基金为 50000 万美元。", "500M → 50000 万");
+  pass("Params total 105B.", "参数共 1050 亿。", "105B → 1050 亿");
+  fail("About 1.5 million users.", "约 15 万用户。", "1.5 million → 15 万", ["1.5"]);
+  fail("The fund is 500M dollars.", "基金为 50 亿美元。", "500M → 50 亿", ["500"]);
+  pass("The wire is 5m long.", "线长 5 米。", "5m → 5 米");
+  pass("The field is 100 M wide.", "场地宽 100 米。", "100 M → 100 米");
+  // 原文没有量级：既有数字用例的夹具
+  fail("The budget is 500 dollars and latency is 200ms per call.", "预算与延迟情况如上文所述。", "丢数字", ["500", "200"]);
+  pass("It supports 1,024 threads with an 85% hit rate.", "它支持 1,024 个线程，命中率达 85%。", "千分位与 %");
+  pass("Total size is 1,000,000 bytes.", "总大小为 100 万字节。", "万换算");
+  pass("Revenue reached 350,000,000 dollars.", "营收达 3.5 亿美元。", "亿小数换算");
+});
+
+test("TD4-V4 【改前绿·钉子】extractNumbers / numberVariants 的输出不变（签名与输出钉死）：一组 token 的期望写死逐个比", () => {
+  assert.deepEqual(extractNumbers("Total 1,000,000 bytes, 350,000,000 dollars, 85% rate, 500 items, 1.5x."), ["1,000,000", "350,000,000", "85%", "500", "1.5"]);
+  assert.deepEqual(extractNumbers("1. First point\n\n2. Second 42\n- item 7\n* item 8"), ["42", "7", "8"]);
+  assert.deepEqual(numberVariants("1,000,000"), ["1,000,000", "1000000", "100万", "100 万"]);
+  assert.deepEqual(numberVariants("350,000,000"), ["350,000,000", "350000000", "35000万", "35000 万", "3.5亿", "3.5 亿"]);
+  assert.deepEqual(numberVariants("85%"), ["85%"]);
+  assert.deepEqual(numberVariants("500"), ["500"]);
+  assert.deepEqual(numberVariants("1.5"), ["1.5"]);
+  assert.equal(numberVariants.length, 1, "签名不变：一个位置参数");
+  assert.equal(extractNumbers.length, 1, "签名不变：一个位置参数");
+});

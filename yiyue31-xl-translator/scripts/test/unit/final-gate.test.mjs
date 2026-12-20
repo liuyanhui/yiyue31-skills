@@ -1876,3 +1876,170 @@ test("TD2-F3 【改前绿·钉子】④ 终检对照：死键补进三列表 →
     rmGreen(c);
   }
 });
+
+// ---------- TD4：真实运行报上来的三处（S29；TC-D-05） ----------
+// 标题末尾的【改前红】/【改前绿·钉子】= 对改前的树（fbec84a）实跑的颜色。改前红的用例只放"改前必须红"的断言；对照单独成条、标钉子。
+// 夹具：默认 3 chunk 规格。改写精选表时保留默认那条（chunk 01 译文里有它的括注，R23 / G3 照旧兑现）；含括号的左值用译文原文里都没有的串
+// ——R23 / G3 不会被它们牵动，FAIL 只来自新检查。
+const TD4_SP_PATH = (dir) => path.join(dir, "special-phrases-fintest.md");
+const TD4_FOX = "the quick brown fox :: 敏捷的棕色狐狸\n";
+const TD4_PAREN_HALF = "the zebra (quux)"; // 半角括号
+const TD4_PAREN_FULL = "a jaguar（quux）"; // 全角括号
+const TD4_SP_TAIL = "——括注对账只认括号内的整段，左值带括号的那条永远兑现不了；改成不带括号的左值，括号里的释义当正文翻译";
+const TD4_SP_MSG = (lefts) => `精选表左值含括号：${lefts}${TD4_SP_TAIL}`;
+// 改 pm-review 的某一行（夹具原文 → 给定文本；替换不到即夹具自证失败）
+const TD4_PM_PATH = (dir) => path.join(dir, "pm-review-fintest.md");
+const TD4_PM_TITLE = "## 步骤合规表";
+const TD4_ACC_LINE = "- 准确性（accuracy）：✅ 全覆盖，无阻断发现";
+const TD4_READ_LINE = "- 可读性（readability）：✅ 断句合理";
+const TD4_C3_LINE = "- chunk 03: 选样结论：术语处理一致、数字无误、接缝自然，可放行。";
+const TD4_SKIPPED_MSG = (cn) => `pm-review 质量维度「${cn}」标 SKIPPED（质量维度不存在 SKIPPED 合法标记——FR-7）`;
+const td4Pm = (dir, from, to) => {
+  const p = TD4_PM_PATH(dir);
+  const text = fs.readFileSync(p, "utf-8");
+  assert.ok(text.includes(from), `夹具自证：pm-review 应含「${from}」`);
+  fs.writeFileSync(p, text.replace(from, to), "utf-8");
+};
+
+test("TD4-F1 【改前红】① 精选表左值含括号（半角、全角各一条，混在正常条目里）→ 恰一条 { scope: \"global\", check: \"special-phrases-form\" }，message 逐字并列出全部这样的左值（表序、「、」连接）；R23 / G3 对正常条目的判定照旧（没有 annotation / r23 FAIL），exit 4", () => {
+  const g = greenDir();
+  try {
+    assert.ok(![C1_ORIG, C2_ORIG, C3_ORIG].some((o) => o.includes(TD4_PAREN_HALF) || o.includes(TD4_PAREN_FULL)), "夹具自证：含括号的左值不出现在任何 chunk 原文里");
+    fs.writeFileSync(TD4_SP_PATH(g.dir), `# 精选表\n${TD4_FOX}${TD4_PAREN_HALF} :: 斑马\n${TD4_PAREN_FULL} :: 美洲豹\n`, "utf-8");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: "global", check: "special-phrases-form", message: TD4_SP_MSG(`${TD4_PAREN_HALF}、${TD4_PAREN_FULL}`) }], failLines(r));
+    assert.equal(r.exitCode, 4, "global → 退出码 4");
+    assert.ok(!r.fails.some((f) => f.check === "annotation" || f.check === "r23"), "R23 / G3 对正常条目照旧兑现");
+    assert.ok(reportOf(g.dir).includes(`- [special-phrases-form]（半径：全局）${TD4_SP_MSG(`${TD4_PAREN_HALF}、${TD4_PAREN_FULL}`)}`), "REPORT 的 FAIL 清单带该行");
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TD4-F2 【改前绿·钉子】① 对照：不带括号的精选表 → 不报 special-phrases-form、整检照旧 PASS（exit 0）；没有精选表文件 → 也不报（括注失去依据的 G3「未裁定」照旧，是既有行为）", () => {
+  // a. 默认夹具（左值不带括号）
+  const a = greenDir();
+  try {
+    const r = runGate(a.dir, { probeTruth: a.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+    assert.equal(r.passed, true);
+  } finally {
+    rmGreen(a);
+  }
+  // b. 删掉精选表
+  const b = greenDir();
+  try {
+    fs.rmSync(TD4_SP_PATH(b.dir));
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.ok(!r.fails.some((f) => f.check === "special-phrases-form"), failLines(r));
+    assert.ok(r.fails.some((f) => f.check === "annotation" && f.message.includes("the quick brown fox")), "既有行为：括注依据随文件消失 → G3 报未裁定（证明文件确实没了）");
+  } finally {
+    rmGreen(b);
+  }
+});
+
+test("TD4-F3 【改前红】① 登记类：只有 special-phrases-form FAIL 时，摘要 / REPORT 结论 / 连续 3 次后的 pending.md 菜单都写第三档「登记类：…不作废译文、不重审」（不带 keep-list-scoped 的半句），radius 仍 global、退出码照旧 4；混有其它 FAIL（缺冷读 / 缺报告）→ 照旧全局档文案（它的 scope 是 global，scoped 档对含它的混合不可达）、不出「登记类」", () => {
+  // a. 单独：第 3 次连续 FAIL → pending.md
+  const a = greenDir();
+  try {
+    fs.writeFileSync(TD4_SP_PATH(a.dir), `# 精选表\n${TD4_FOX}${TD4_PAREN_HALF} :: 斑马\n`, "utf-8");
+    let r;
+    for (let i = 0; i < 3; i++) r = runGate(a.dir, { probeTruth: a.truthFile }); // 第 3 次连续 FAIL → pending.md
+    assert.deepEqual(r.fails, [{ scope: "global", check: "special-phrases-form", message: TD4_SP_MSG(TD4_PAREN_HALF) }], failLines(r));
+    assert.equal(r.exitCode, 4, "退出码照旧（scope 是 global）");
+    assert.equal(r.radius, "global", "radius 字段照旧");
+    assert.ok(r.summary.includes(`半径：${REG_RADIUS}`), r.summary);
+    assert.ok(!r.summary.includes("全局作废重走"), r.summary);
+    assert.ok(!r.summary.includes("keep-list-scoped"), "不带半句");
+    const rep = reportOf(a.dir);
+    assert.ok(rep.includes(`半径分级（C-7）：${REG_RADIUS}`), rep.split("\n")[2]);
+    assert.ok(!rep.includes("全局性根因"), "不出 global 档的结论");
+    assert.ok(rep.includes(`- [special-phrases-form]（半径：全局）${TD4_SP_MSG(TD4_PAREN_HALF)}`), "REPORT 的 FAIL 清单带该行");
+    const pending = pendingOf(a.dir);
+    assert.ok(pending.includes(`按半径分级重走：${REG_RADIUS}）`), pending);
+    assert.ok(!pending.includes("全局阶段作废重走"), pending);
+    assert.ok(pending.includes("pending-user") && pending.includes("连续 FAIL"), "连续 FAIL 计数照旧");
+  } finally {
+    rmGreen(a);
+  }
+  // b. 混有缺冷读（global）
+  const b = greenDir();
+  try {
+    fs.writeFileSync(TD4_SP_PATH(b.dir), `# 精选表\n${TD4_FOX}${TD4_PAREN_HALF} :: 斑马\n`, "utf-8");
+    fs.rmSync(path.join(b.dir, "cold-read-fintest.md"));
+    const r = runGate(b.dir, { probeTruth: b.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [["global", "special-phrases-form"], ["global", "g4"]], failLines(r));
+    assert.equal(r.exitCode, 4);
+    assert.ok(r.summary.includes("半径：全局作废重走"), r.summary);
+    assert.ok(!r.summary.includes("登记类"), r.summary);
+    assert.ok(reportOf(b.dir).includes("半径分级（C-7）：全局性根因——全局阶段作废重走"), "REPORT 不出登记类档的结论");
+  } finally {
+    rmGreen(b);
+  }
+  // c. 混有缺报告（scoped chunk 03；终检各段的先后：第 4 段完备性在第 6 段之前）——special-phrases-form 的 scope 是 global，
+  //    混进去半径就是全局（退出码 4、「全局作废重走」）；scoped 档的文案对含它的混合不可达
+  const c = greenDir();
+  try {
+    fs.writeFileSync(TD4_SP_PATH(c.dir), `# 精选表\n${TD4_FOX}${TD4_PAREN_HALF} :: 斑马\n`, "utf-8");
+    fs.rmSync(path.join(c.dir, "reviews", "review-accuracy-chunk-03.md"));
+    const r = runGate(c.dir, { probeTruth: c.truthFile });
+    assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [[3, "completeness"], ["global", "special-phrases-form"]], failLines(r));
+    assert.equal(r.exitCode, 4, "含 global 的 FAIL → 退出码 4（scoped 的 3 不可达）");
+    assert.equal(r.radius, "global");
+    assert.ok(r.summary.includes("半径：全局作废重走"), r.summary);
+    assert.ok(!r.summary.includes("登记类"), r.summary);
+    assert.ok(!reportOf(c.dir).includes("登记类："), "REPORT 不出登记类档的结论");
+  } finally {
+    rmGreen(c);
+  }
+});
+
+test("TD4-F4 【改前绿·钉子】③ G4 正例照报、文案不变：表格行里的 SKIPPED / **SKIPPED** / 跳过 / SKIPPED（时间不足）/ 状态：SKIPPED，非表格行 - 准确性：SKIPPED（时间不足）、**可读性**：跳过，选样结论 跳过：时间不足——各恰一条 g4、message 逐字", () => {
+  const dimCase = (label, from, to, cn) => {
+    const g = greenDir();
+    try {
+      td4Pm(g.dir, from, to);
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails, [{ scope: "global", check: "g4", message: TD4_SKIPPED_MSG(cn) }], `${label}：${failLines(r)}`);
+      assert.equal(r.exitCode, 4, label);
+    } finally {
+      rmGreen(g);
+    }
+  };
+  for (const [label, cell] of [["SKIPPED", "SKIPPED"], ["**SKIPPED**", "**SKIPPED**"], ["跳过", "跳过"], ["SKIPPED（时间不足）", "SKIPPED（时间不足）"], ["状态：SKIPPED", "状态：SKIPPED"]]) {
+    dimCase(`表格行 ${label}`, TD4_ACC_LINE, `| 准确性 | ${cell} |`, "准确性");
+  }
+  dimCase("非表格行 - 准确性：SKIPPED（时间不足）", TD4_ACC_LINE, "- 准确性：SKIPPED（时间不足）", "准确性");
+  dimCase("非表格行 **可读性**：跳过", TD4_READ_LINE, "**可读性**：跳过", "可读性");
+  // 选样结论以「跳过」起头
+  const g = greenDir();
+  try {
+    td4Pm(g.dir, TD4_C3_LINE, "- chunk 03: 跳过：时间不足");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: "global", check: "g4", message: "pm-review 选样 chunk 03 无实质结论：跳过：时间不足" }], failLines(r));
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TD4-F5 【改前红】③ G4 反例不报：表格行 DONE / 无 SKIPPED / 未跳过 / 跳过率 0%，非表格行 - 准确性维度全部完成，没有跳过任何一节，选样结论 抽查 3 节，无发现。/ 抽查 3 节，没有跳过。——都不出 g4、整检 PASS（exit 0）；节标题「## 质量五维（无 SKIPPED，全部 DONE，含修复轮数）」不匹配任何维度正则、本来就不判（随每个子例一起换上，夹具贴着实跑的形态）", () => {
+  const TITLE = "## 质量五维（无 SKIPPED，全部 DONE，含修复轮数）";
+  const clean = (label, edits) => {
+    const g = greenDir();
+    try {
+      td4Pm(g.dir, TD4_PM_TITLE, TITLE);
+      for (const [from, to] of edits) td4Pm(g.dir, from, to);
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails, [], `${label}：${failLines(r)}`);
+      assert.equal(r.exitCode, 0, label);
+    } finally {
+      rmGreen(g);
+    }
+  };
+  clean("只有节标题", []);
+  for (const cell of ["DONE", "无 SKIPPED", "未跳过", "跳过率 0%"]) clean(`表格行 ${cell}`, [[TD4_ACC_LINE, `| 准确性 | ${cell} |`]]);
+  clean("非表格行 - 准确性维度全部完成，没有跳过任何一节", [[TD4_ACC_LINE, "- 准确性维度全部完成，没有跳过任何一节"]]);
+  clean("结论 抽查 3 节，无发现。", [[TD4_C3_LINE, "- chunk 03: 抽查 3 节，无发现。"]]);
+  clean("结论 抽查 3 节，没有跳过。", [[TD4_C3_LINE, "- chunk 03: 抽查 3 节，没有跳过。"]]);
+});

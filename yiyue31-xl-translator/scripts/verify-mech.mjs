@@ -13,6 +13,8 @@
 //      报在死键 scope 列出的 chunk 上（没有 chunk 号 / scope 非非空数组 → 每个 chunk 都报）；处置是改表不动译文，不写 reject 事件（同 10.5 / 10.6）
 //   5. «» 残留 = 0
 //   6. 数字保真（新）：原文散文中每个数字（含千分位/%）须在译文出现；万/亿换算视作等价。
+//      原文"数字 + 量级"（紧跟的大写 K / M / B / T，或隔一个可选空白的 thousand / million / billion / trillion，S29）另认换算值的
+//      万 / 亿写法（scaleVariants）——只加不收：裸数字仍在译文里就还是过。
 //      单位不硬判——hours→小时、1.5x→1.5 倍是合法转换，硬判必误伤；单位缺失留给审校准确性维度。
 //   7. 散文残留英文（新）：剥离机械元素（代码/URL/SVG/括注/keep-list）后，连续英文词 ≥ max-en-run
 //      视为整句漏译。括注不算：阶段B 合法产物「中文（English）」里的英文不是漏译。
@@ -279,6 +281,51 @@ export function numberVariants(token) {
 export function extractNumbers(prose) {
   const deListed = prose.replace(/^[ \t]*(?:\d+[.)、]|[-*+])[ \t]+/gm, " ");
   return deListed.match(NUM_RE) || [];
+}
+
+// 原文散文里"数字 + 量级"的换算候选（S29；纯函数）→ Map<数字 token, 额外候选[]>。键与第 6 项循环里的 token 逐字相同（同一条 NUM_RE）；
+// 第 6 项对每个 token 取 numberVariants(n) ∪ scaleVariants(prose).get(n) ?? []。
+// 为什么要有它：`500M` 译作「5 亿」、`1.5 million` 译作「150 万」是最常见的写法，只认裸数字与它本身的万 / 亿换算必误打回。
+// 量级的认法：字母量级只认紧跟的大写 K / M / B / T、后面不能跟 ASCII 字母或数字——为什么大写才认、为什么不隔空白：`5m`、`100 M`
+// 在原文里也可以是米；`500MB`、`10K8` 是单位缩写与型号的一部分。量级词 thousand / million / billion / trillion 少见歧义，所以整词、
+// 不分大小写、前面可隔一个空白。带 % 的 token 不配量级。不剥列表序号：序号数字（`1. `）后面只会是标点与空白，配不上量级，
+// 多出的键也不会被第 6 项查到。
+// 额外候选 = numberVariants(String(数字 × 倍率)) 里以万 / 亿结尾的那些——与现行判法同一套商限与取整（"商限同 numberVariants"），不另写一套规则。
+// 浮点误差要防：带小数的 token 先拆成整数分子 / 分母（`3.5` → 35 / 10）做整数运算（BigInt），`105B`、`3.5B`、`1.5 million` 才算得准；
+// 乘积不被分母整除（换算值不是整数，如 `0.0001K`）→ 没有额外候选。认了量级但换算值给不出万 / 亿写法的（如 `2 Thousand`）键在、候选为空数组。
+// 同一个 token 配了不同量级（`5K` 与 `5M` 并存）→ 候选取并集。
+// 只加不收：不改现行判法的任何一条——裸数字仍在译文里就还是过。两条已知局限（设计自带，现行第 6 项就是逐 token 判）：
+//   ① 同一 chunk 里同一个数字既裸出又带量级时（原文同时有 `5` 与 `5M`），候选是并集，译文丢了裸出的那个不报；
+//   ② 裸数字仍是译文字串就过是现行判法的既有宽松，不因本项收紧（`500M` → `5000 万` 现在就过、改后还是过——所以它当不了反例）。
+const SCALE_LETTER = { K: 1000n, M: 1000000n, B: 1000000000n, T: 1000000000000n };
+const SCALE_WORD = { thousand: 1000n, million: 1000000n, billion: 1000000000n, trillion: 1000000000000n };
+const SCALE_LETTER_RE = /^([KMBT])(?![A-Za-z0-9])/;
+const SCALE_WORD_RE = /^\s?(thousand|million|billion|trillion)(?![A-Za-z0-9])/i;
+
+export function scaleVariants(prose) {
+  const out = new Map();
+  if (typeof prose !== "string") return out;
+  for (const m of prose.matchAll(NUM_RE)) {
+    const token = m[0];
+    if (token.endsWith("%")) continue;
+    const rest = prose.slice(m.index + token.length);
+    const lm = rest.match(SCALE_LETTER_RE);
+    const wm = lm ? null : rest.match(SCALE_WORD_RE);
+    const mult = lm ? SCALE_LETTER[lm[1]] : wm ? SCALE_WORD[wm[1].toLowerCase()] : null;
+    if (mult == null) continue;
+    const list = out.get(token) ?? [];
+    // 整数分子 / 分母：`1.5` → 15 / 10；`1,500` → 1500 / 1
+    const [intPart, fracPart = ""] = token.replace(/,/g, "").split(".");
+    const den = 10n ** BigInt(fracPart.length);
+    const prod = BigInt(intPart + fracPart) * mult;
+    if (prod % den === 0n) {
+      for (const c of numberVariants((prod / den).toString())) {
+        if (/[万亿]$/.test(c) && !list.includes(c)) list.push(c);
+      }
+    }
+    out.set(token, list);
+  }
+  return out;
 }
 
 // ---------- ⑦ 散文残留英文 ----------
@@ -556,9 +603,10 @@ export function verify(originalText, translatedText, opts = {}) {
   //    且译文代码块原样保留时其数字自然可被搜到，故直接在全文搜索）。
   const oProse = stripMechanical(originalText, keepTerms);
   const oNums = extractNumbers(oProse);
+  const scale = scaleVariants(oProse); // "数字 + 量级"的换算候选（S29）：只加不收——候选 = numberVariants(n) ∪ 额外候选
   const missingNums = [];
   for (const n of oNums) {
-    const vs = numberVariants(n);
+    const vs = [...numberVariants(n), ...(scale.get(n) ?? [])];
     if (!vs.some((cand) => translatedText.includes(cand))) missingNums.push(n);
   }
   if (missingNums.length) {
@@ -797,7 +845,8 @@ function printHelp() {
   4.5 keep-list 正文保留：剥掉标题双语锚行后，条目（或其单复数形态）须以整词仍在译文正文（原文侧与译文侧都按整词；只剥锚行；代码/URL 内的保留照算）
   4.6 keep-list scoped 死键：scoped 的键不在三列表里 → 从不被检查，登记类 FAIL 一条列全（报在死键 scope 列出的 chunk 上；--chunk-nn 缺省取译文文件名；不写 reject 事件）
   5. «» 标记残留 = 0
-  6. 数字保真：原文散文数字 ⊆ 译文（万/亿换算等价；单位留给审校）
+  6. 数字保真：原文散文数字 ⊆ 译文（万/亿换算等价；原文「数字 + 量级」——紧跟的大写 K / M / B / T 或 thousand / million / billion / trillion
+     ——另认换算值的万 / 亿写法，只加不收；单位留给审校）
   7. 散文残留英文：剥离机械元素后连续英文词 ≥ 6（--max-en-run 经 brief 调）
   8. 中英间距：中文与 ASCII 字母/数字间须有空格
   9. 防空洞化：段落计数比 < 0.6 或散文长度比 < 0.35（brief 可调）
