@@ -1423,6 +1423,8 @@ test("TD4-V1 【改前红】② scaleVariants 纯函数：Map<数字 token, 额�
   for (const [s, key] of [["5m long", "5"], ["100 M wide", "100"], ["500MB disk", "500"], ["10K8 model", "10"], ["2 millions", "2"], ["85% M", "85%"], ["500 dollars", "500"]]) {
     assert.ok(!sv(s).has(key), `「${s}」不认量级：Map 里不该有键 ${key}——${[...sv(s).keys()]}`);
   }
+  // 带 % 的 token 不配量级：守卫要走得到，量级得紧跟在 % 后面（上面的 "85% M" 隔了空白，是正则先不认、走不到守卫）
+  assert.ok(!sv("an 85%M bump").has("85%"), "85%M：带 % 的 token 不配量级（Map 里不该有键）");
   // 字母量级后面是标点 / 行尾都算
   for (const s of ["costs 10K.", "costs 10K, said", "costs 10K\n"]) assert.ok(sv(s).has("10"), `「${JSON.stringify(s)}」认量级`);
   // 同一个 token 配了不同量级 → 并集（5K 的 5000 给不出万 / 亿写法，并集 = 5M 的 500 万；50 million 与 50 billion 各有候选，都在）
@@ -1452,7 +1454,7 @@ test("TD4-V2 【改前红】② 第 6 项正例（译文里没有裸数字、只
   }
 });
 
-test("TD4-V3 【改前绿·钉子】② 只加不收：裸数字是译文字串就过（500M → 50000 万、105B → 1050 亿——现行就过）；差一个量级不过（1.5 million → 15 万、500M → 50 亿）；5m → 5 米、100 M → 100 米 照旧过（不认量级，裸数字在）；原文没有量级的数字判定不变（既有数字用例的夹具各验一遍）", () => {
+test("TD4-V3 【改前绿·钉子】② 只加不收：裸数字是译文字串就过（500M → 50000 万、105B → 1050 亿——现行就过）；配了量级而译文里只有裸数字的也过（2K / 10K → 2000 / 10000、500M → 500 百万）；差一个量级不过（1.5 million → 15 万、500M → 50 亿）；5m → 5 米、100 M → 100 米 照旧过（不认量级，裸数字在）；原文没有量级的数字判定不变（既有数字用例的夹具各验一遍）", () => {
   const pass = (o, t, label) => {
     const r = verify(o, t);
     assert.ok(!checksOf(r).includes("number-fidelity"), `${label}：不该报 number-fidelity——${JSON.stringify(r.fails)}`);
@@ -1468,6 +1470,10 @@ test("TD4-V3 【改前绿·钉子】② 只加不收：裸数字是译文字串�
   fail("The fund is 500M dollars.", "基金为 50 亿美元。", "500M → 50 亿", ["500"]);
   pass("The wire is 5m long.", "线长 5 米。", "5m → 5 米");
   pass("The field is 100 M wide.", "场地宽 100 米。", "100 M → 100 米");
+  // 配了量级、译文里却只有裸数字——裸数字候选不能被换算候选顶掉（"只加不收"的"不收"：上面 50000 万 / 1050 亿 两条译文里同时有换算候选，
+  // 把第 6 项改成"配了量级就只留换算候选"照样过，钉不住；这两条钉得住）
+  pass("A 2K-page manual with 10K rows.", "2000 页的手册，10000 行。", "2K / 10K → 2000 / 10000");
+  pass("The fund is 500M dollars.", "基金为 500 百万美元。", "500M → 500 百万（只有裸数字在）");
   // 原文没有量级：既有数字用例的夹具
   fail("The budget is 500 dollars and latency is 200ms per call.", "预算与延迟情况如上文所述。", "丢数字", ["500", "200"]);
   pass("It supports 1,024 threads with an 85% hit rate.", "它支持 1,024 个线程，命中率达 85%。", "千分位与 %");
