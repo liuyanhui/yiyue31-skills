@@ -19,6 +19,8 @@
 //   - 终检接入译者回传（批 B TB8，S21）：与 Step 5 同参——未归并 / 坏行按违规 chunk FAIL（return-merged / return-format 逐条拆开、
 //     不截断）；只有登记类 FAIL 时三处文案走第三档「登记类：…不作废译文、不重审」，混有其它 FAIL 照旧；2.5 段传 returns；
 //     回传件缺失按空台账；不合规的回传件只 WARN；keep-list 解析失败时回传不下判定
+//   - G3 括注对账去掉机械类括注（TD6，S31）：带 scheme 的 URL、文件路径、裸域名两头都不计（判据同括注重复，isMechanicalAnnotation）；
+//     空洞合规在去掉之后判；R23 形态硬判照旧；产品名（Node.js）不在机械类里，照报
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -2042,4 +2044,122 @@ test("TD4-F5 【改前红】③ G4 反例不报：表格行 DONE / 无 SKIPPED /
   clean("非表格行 - 准确性维度全部完成，没有跳过任何一节", [[TD4_ACC_LINE, "- 准确性维度全部完成，没有跳过任何一节"]]);
   clean("结论 抽查 3 节，无发现。", [[TD4_C3_LINE, "- chunk 03: 抽查 3 节，无发现。"]]);
   clean("结论 抽查 3 节，没有跳过。", [[TD4_C3_LINE, "- chunk 03: 抽查 3 节，没有跳过。"]]);
+});
+
+// ---------- TD6：G3 括注对账去掉机械类括注（S31；TC-D-06）——终检第 6 段 ----------
+// 标题末尾的【改前红】/【改前绿·钉子】= 对改前的树（5310476）实跑的颜色。改前红的用例只放"改前必须红"的断言；对照单独成条、标钉子。
+// 夹具：TA8 的 7 chunk 规格，只替换 chunk 03（正文追加一句英文、译文追加一句中文、台账按行写）；其余 chunk 是默认 / 普通小节，FAIL 只来自第 6 段。
+// 原文里带 scheme 的 URL 译文里都原样带着（verify 第 3 项：原文每个 URL 须在译文原样出现——与本卡无关）；原文里的 URL 后面留空格，
+// 不贴英文句号（verify 的 URL 正则不排除 ASCII 句点，贴上会把句点算进 URL、与译文里的对不上——同样是既有行为，不在这里碰）。
+// 要单独看"缺失 / 未裁定"的子例里，另放一组两头都有的真术语括注 «agent»，免得译文括注为空、带出空洞合规那一条。
+const TD6_URL = "https://example.com/x";
+const td6C3 = ({ en, cn, keep = [] }) => ({
+  ...DEFAULT_CHUNKS[2],
+  orig: en == null ? C3_ORIG : `${C3_ORIG}${en}\n`,
+  trans: cn == null ? C3_TRANS : C3_TRANS.replace("已验证两次。", `已验证两次。${cn}`),
+  ledger: `# 台账 03\n${keep.length ? `${keep.map((k) => `- «${k}» → 保留`).join("\n")}\n` : "（本 chunk 无 » 标记）\n"}`,
+});
+// 跑一遍终检；sp 给了就追加进精选表（默认那条保留——chunk 01 译文里有它的括注，R23 / G3 照旧兑现）
+const td6Run = (c3, sp) => {
+  const g = greenDirWith(spec7({ c3 }));
+  try {
+    if (sp != null) fs.writeFileSync(TD4_SP_PATH(g.dir), `# 精选表\n${TD4_FOX}${sp}`, "utf-8");
+    return runGate(g.dir, { probeTruth: g.truthFile });
+  } finally {
+    rmGreen(g);
+  }
+};
+const TD6_MISSING = (s) => ({ scope: 3, check: "annotation", message: `chunk 03 括注缺失：${s}（台账保留/R23 必兑现）` });
+const TD6_EXTRA = (s) => ({ scope: 3, check: "annotation", message: `chunk 03 未裁定直接括注：${s}（阶段A 硬禁止——须走 «» 裁定或 R23 精选表）` });
+const TD6_HOLLOW = { scope: 3, check: "annotation", message: "chunk 03 译文括注为空但应兑现集合非空（1 条）——空洞合规（G3：空集对非空台账即 FAIL）" };
+
+test("TD6-T1 【改前红】isMechanicalAnnotation 的类边界（直接调；判据同括注重复的 isExemptAnnotation）：认带 scheme 的 URL（https / http）、文件路径（chunks/03.md、.claude/settings.json）、裸域名（airstreet.com/event）；不认 Node.js（产品名，主干混合大小写）、the quick brown fox、Claude.md、空串 / null / undefined", async () => {
+  // 函数在用例里用 await import 取：顶部那行具名 import 不动——把它加进去，改前的树上没有这个导出、整文件加载失败，红跑就分不出是哪几条。
+  const { isMechanicalAnnotation } = await import("../../final-gate.mjs");
+  assert.equal(typeof isMechanicalAnnotation, "function", "改前的树上没有这个导出");
+  for (const s of ["https://example.com/x", "http://example.com/x", "chunks/03.md", ".claude/settings.json", "airstreet.com/event"]) {
+    assert.equal(isMechanicalAnnotation(s), true, `应认：${s}`);
+  }
+  for (const s of ["Node.js", "the quick brown fox", "Claude.md", "", null, undefined]) {
+    assert.equal(isMechanicalAnnotation(s), false, `不应认：${s}`);
+  }
+});
+
+test("TD6-T2 【改前红】S31 正例①：译文有「（https://example.com/x）」、台账没有这一行 → 不报，整检 PASS（exit 0）；改前：未裁定直接括注", () => {
+  const r = td6Run(td6C3({ en: `See ${TD6_URL} for the closing notes.`, cn: `另见文档（${TD6_URL}）。`, keep: [] }));
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.passed, true);
+});
+
+test("TD6-T3 【改前红】S31 正例②：台账有「- «https://example.com/x» → 保留」而译文没有这个括注（URL 只作正文出现）→ 不报，整检 PASS（exit 0）；改前：括注缺失", () => {
+  const r = td6Run(td6C3({ en: `The agent filed the closing notes at ${TD6_URL} for review.`, cn: `智能体（agent）把收尾说明放在了 ${TD6_URL}，供复核。`, keep: ["agent", TD6_URL] }));
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+});
+
+test("TD6-T4 【改前绿·钉子】S31 反例：不在机械类里的照报——(a) 译文有「（Node.js）」（产品名）、台账没有 → 恰一条「未裁定直接括注：Node.js」（文案逐字）、exit 3、半径只有 chunk 03；(b) 台账有 «Node.js» → 保留 而译文没有 → 恰一条「括注缺失：Node.js」；(c) 对账不用精选表左值那一支：精选表左值 the quick brown fox 在 chunk 03 译文括注里、不在本 chunk 原文、台账没有 → 照报「未裁定直接括注：the quick brown fox」（传了 exempt 这条会漏报）", () => {
+  const a = td6Run(td6C3({ en: "The closing service runs on Node.js in production.", cn: "收尾服务在生产环境跑在节点服务（Node.js）上。", keep: [] }));
+  assert.deepEqual(a.fails, [TD6_EXTRA("Node.js")], failLines(a));
+  assert.equal(a.exitCode, 3);
+  assert.deepEqual(a.scopedChunks, [3]);
+  const b = td6Run(td6C3({ en: "The agent runs the closing service on Node.js in production.", cn: "智能体（agent）在生产环境跑收尾服务。", keep: ["agent", "Node.js"] }));
+  assert.deepEqual(b.fails, [TD6_MISSING("Node.js")], failLines(b));
+  assert.equal(b.exitCode, 3);
+  // (c) 原文不含左值 → 不进 R23 必兑现集；台账也没有 → 译文的这个括注没有依据。既有「R23：精选表形态不符 …」的第二半分不出传没传 exempt
+  //     （删掉精选表后 exempt 本来就是空集），这一条才钉得住。
+  const c = td6Run(td6C3({ cn: "精选短语敏捷的棕色狐狸（the quick brown fox）。", keep: [] }));
+  assert.deepEqual(c.fails, [TD6_EXTRA("the quick brown fox")], failLines(c));
+  assert.equal(c.exitCode, 3);
+});
+
+test("TD6-T5 【改前红】文件路径与裸域名两类同样两头去掉：（chunks/03.md）（.claude/settings.json）（airstreet.com/event）只在译文、不在台账 → 都不报；只在台账、不在译文（三个只作正文出现）→ 都不报；两例整检 PASS（exit 0）。改前：分别报未裁定 ×3 / 缺失 ×3", () => {
+  const P = ["chunks/03.md", ".claude/settings.json", "airstreet.com/event"];
+  const a = td6Run(td6C3({ en: "See chunks/03.md, .claude/settings.json and airstreet.com/event for the closing notes.", cn: "另见（chunks/03.md）、（.claude/settings.json）与（airstreet.com/event）。", keep: [] }));
+  assert.deepEqual(a.fails, [], failLines(a));
+  assert.equal(a.exitCode, 0);
+  const b = td6Run(td6C3({ en: "The agent filed the closing notes in chunks/03.md, .claude/settings.json and airstreet.com/event.", cn: "智能体（agent）把收尾说明放在了 chunks/03.md、.claude/settings.json 与 airstreet.com/event。", keep: ["agent", ...P] }));
+  assert.deepEqual(b.fails, [], failLines(b));
+  assert.equal(b.exitCode, 0);
+});
+
+test("TD6-T6a 【改前绿·钉子】空洞合规在去掉之后判·对照：台账只有 URL 保留行、译文只有这个 URL 括注 → 整检 PASS（exit 0）——两头相等，改前改后一样", () => {
+  const r = td6Run(td6C3({ en: `See ${TD6_URL} for the closing notes.`, cn: `另见文档（${TD6_URL}）。`, keep: [TD6_URL] }));
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.passed, true);
+});
+
+test("TD6-T6b 【改前红】空洞合规在去掉之后判：台账只有 URL 保留行、译文一个括注都没有（URL 只作正文出现）→ 不报、整检 PASS（exit 0）；改前：空洞合规（1 条）+ 括注缺失", () => {
+  const r = td6Run(td6C3({ en: `See ${TD6_URL} for the closing notes.`, cn: `另见 ${TD6_URL} 一文。`, keep: [TD6_URL] }));
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+});
+
+test("TD6-T6c 【改前红】台账有 Node.js 与 URL 两行、译文只有 URL 括注 → 恰两条：空洞合规（1 条）+「括注缺失：Node.js」，没有「未裁定直接括注」；exit 3、半径只有 chunk 03", () => {
+  const r = td6Run(td6C3({ en: `The closing service runs on Node.js; see ${TD6_URL} for the closing notes.`, cn: `另见文档（${TD6_URL}）。`, keep: ["Node.js", TD6_URL] }));
+  assert.deepEqual(r.fails, [TD6_HOLLOW, TD6_MISSING("Node.js")], failLines(r));
+  assert.ok(!r.fails.some((f) => f.message.includes("未裁定")), "URL 两头都不计，不出未裁定");
+  assert.equal(r.exitCode, 3);
+  assert.deepEqual(r.scopedChunks, [3]);
+});
+
+test("TD6-T6d 【改前绿·钉子】台账只有 Node.js 保留行、译文没有括注 → 照报两条：「空洞合规（1 条）」+「括注缺失：Node.js」（既有行为：空洞合规之外缺失照列），文案逐字不变、exit 3", () => {
+  const r = td6Run(td6C3({ en: "The closing service runs on Node.js in production.", cn: "收尾服务在生产环境跑在 Node.js 上。", keep: ["Node.js"] }));
+  assert.deepEqual(r.fails, [TD6_HOLLOW, TD6_MISSING("Node.js")], failLines(r));
+  assert.equal(r.exitCode, 3);
+});
+
+test("TD6-T7a 【改前红】R23 条目本身是机械类时，形态硬判照旧、对账不再管它：精选表加一行「config.yaml :: 配置文件」，chunk 03 原文含 config.yaml、译文没有「配置文件（config.yaml）」→ 恰一条 r23「精选表未兑现：config.yaml …」（check 为 r23 / annotation 的 FAIL 就这一条，整份 fails 也就这一条）、exit 3；改前另有「括注缺失：config.yaml」", () => {
+  const R23 = { scope: 3, check: "r23", message: "chunk 03 精选表未兑现：config.yaml 须以「配置文件（config.yaml）」括注形态呈现" };
+  const r = td6Run(td6C3({ en: "The agent keeps the settings in config.yaml.", cn: "智能体（agent）把配置放在 config.yaml 里。", keep: ["agent"] }), "config.yaml :: 配置文件\n");
+  assert.deepEqual(r.fails, [R23], failLines(r));
+  assert.equal(r.exitCode, 3);
+  assert.deepEqual(r.scopedChunks, [3]);
+});
+
+test("TD6-T7b 【改前绿·钉子】同上，译文有「配置文件（config.yaml）」→ r23 / annotation 都不报，整检 PASS（exit 0）", () => {
+  const r = td6Run(td6C3({ en: "The agent keeps the settings in config.yaml.", cn: "智能体（agent）把配置放在配置文件（config.yaml）里。", keep: ["agent"] }), "config.yaml :: 配置文件\n");
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
 });

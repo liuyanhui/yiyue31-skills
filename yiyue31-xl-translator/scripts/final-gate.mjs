@@ -26,7 +26,8 @@
 //   5. 报告签名扫描：undersize（阈值缩放公式 M1c 具体化：base 240B × unitKB/4，绝对下限 120B）
 //      + 跨报告同内容模板签名
 //   6. G3 括注对账（scoped/chunk）：译文括注集合 === 台账"保留" ∪ R23 必兑现集（双向相等，
-//      空集对非空台账即 FAIL）；R23 精选表兑现：chunk 原文含左值 → 译文须以 中文（English）括注形态；
+//      空集对非空台账即 FAIL）；带 scheme 的 URL、文件路径、裸域名两头都不计（判据同 6.5 括注重复；S31）；
+//      R23 精选表兑现：chunk 原文含左值 → 译文须以 中文（English）括注形态；
 //      精选表左值含括号 → 登记类 FAIL special-phrases-form（global，S29：括注对账只认括号内的整段，带括号的左值永远兑现不了）
 //  6.5 括注重复（scoped/chunk，T7）：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，
 //      违规方 = 其余 chunk）或同 chunk 译文里同一括注出现 ≥2 次（不计标题双语锚行）→ 违规 chunk 报 annotation-dup；
@@ -70,7 +71,7 @@ import { fenceAwareHeadings } from "./segment/segment.mjs";
 import { verify, loadBrief, fenceAwareAnnotationMatches, duplicateAnnotations } from "./verify-mech.mjs";
 import { assemble } from "./merge.mjs";
 import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
-import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry, parseGlossaryContexts, findGlossaryFile, parseReturnLedger } from "./termbase.mjs";
+import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry, parseGlossaryContexts, findGlossaryFile, parseReturnLedger, isExemptAnnotation } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // 登记类检查（S21 / §1.7 #17；S27 加 keep-list-scoped；S29 加 special-phrases-form）：FAIL 的处置是补登记、改台账或改表、不动译文。
@@ -174,6 +175,18 @@ function pmLineMarkedSkipped(line) {
 export function anchorOff(briefText) {
   if (!briefText) return false;
   return /^标题双语锚\s*[:：]\s*(off|false|关|关闭)\s*$/im.test(briefText);
+}
+
+// G3 括注对账不计的"机械类"括注（S31；TC-D-06）——三类：带 scheme 的 URL（http:// / https:// 起头）、文件路径、裸域名。
+// 为什么去掉：这一类在译文里原样保留、没有译法漂移，裁定它得不到信息——可裁定者得为每个 URL 括注写一行 «…» → 保留
+// （已交付的 5 个运行里，台账保留行 248 行中 82 行是它）。6.5 括注重复（S9）早已豁免它，对账没跟；这里让它跟上。
+// expected 与 actual 两头同时去掉，集合仍相等——台账里已经登记的 URL 行不受影响。
+// 判据只有一处来源：termbase 的 isExemptAnnotation（6.5 段同一个函数）——S9 以后调整这一类时 G3 自动跟，不会两处漂移。
+// 为什么第三支（精选表左值）传 null、按空集 = 不用：R23 条目本来就在应兑现集里，两头都留着对账才有信息——传了 exempt，
+// "左值不在本 chunk 原文却出现在译文括注"的那条会漏报（final-gate.test.mjs 的 TD6-T4(c) 钉着这个：精选表左值在 chunk 03
+// 译文括注里、不在本 chunk 原文、台账没有 → 须报未裁定）。纯函数，入参任意。
+export function isMechanicalAnnotation(s) {
+  return isExemptAnnotation(s, null);
 }
 
 // ---------- 交付物元信息头（§7-0 裁决 B：PASS 改名时前置；字段 = delivery-template.md 第二节） ----------
@@ -585,8 +598,9 @@ export function runGate(dir, opts = {}) {
     annotationDups.push({ nn: c.nn, dups: duplicateAnnotations(t.text, { exempt }) });
     // R23 必兑现集：左值出现于该 chunk 原文的条目
     const r23 = phrases.filter((p) => orig.includes(p.en));
-    const expected = new Set([...ledger.keep, ...r23.map((p) => p.en)]);
-    const actual = new Set(fenceAwareAnnotationMatches(t.text).map((s) => s.trim()));
+    // 两头都去掉机械类括注（isMechanicalAnnotation，S31）：下面的缺失 / 未裁定 / 空洞合规三条判定与文案不变——空洞合规自然在去掉之后判
+    const expected = new Set([...ledger.keep, ...r23.map((p) => p.en)].filter((s) => !isMechanicalAnnotation(s)));
+    const actual = new Set(fenceAwareAnnotationMatches(t.text).map((s) => s.trim()).filter((s) => !isMechanicalAnnotation(s)));
     const missing = [...expected].filter((e) => !actual.has(e));
     const extra = [...actual].filter((a) => !expected.has(a));
     if (expected.size && !actual.size) {
@@ -886,7 +900,8 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
   - 括注重复（scoped）：同一括注在多个 chunk 的台账里各保留一次，或同 chunk 译文里出现 ≥2 次（不计标题双语
     锚行）→ 违规 chunk 报 annotation-dup；豁免 URL、精选表左值、文件路径与裸域名
   - 完备性矩阵（裁定 + 4 维 × 逐节 fresh——节级锚，未变节豁免）；准确性维度缺失 = 无条件 FAIL
-  - G3 括注对账双向相等（台账保留 ∪ R23 必兑现）；R23 精选表兑现硬判；精选表左值含括号 → 登记类 FAIL special-phrases-form（改表后重跑）
+  - G3 括注对账双向相等（台账保留 ∪ R23 必兑现；带 scheme 的 URL、文件路径、裸域名两头都不计，判据同括注重复——S31）；
+    R23 精选表兑现硬判；精选表左值含括号 → 登记类 FAIL special-phrases-form（改表后重跑）
   - 标题双语锚（fence 感知分母；brief 关闭时披露跳过）；G4 冷读覆盖矩阵 + pm-review 选样；
     R15 pm-review merged-sha 锚不豁免；探针命中比对（每维度每 run ≥1）；
     C4 抽核：随机抽 ≥3 份 dispatch 事件核对派发口径 × 报告 sha 表（--seed N 可复现，结果落 events detail）
