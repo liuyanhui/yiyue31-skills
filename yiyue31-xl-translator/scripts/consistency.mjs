@@ -26,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractCode, countEnglishAnnotations, spacingViolations, stripMechanical, stripHeadingAnchors } from "./verify-mech.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
-import { parseGlossary, candidateView, surfaceVariants, sha12 } from "./termbase.mjs";
+import { parseGlossary, candidateView, surfaceVariants, sha12, findGlossaryFile } from "./termbase.mjs";
 
 // ---------- ① 术语表面形式（fork 源继承；判定视图与对照两列是 S11 的修正） ----------
 
@@ -311,8 +311,10 @@ export function runConsistency(dir, opts = {}) {
   })();
   if (mergedText == null) return { exitCode: 2, errors: ["缺 merged-draft.md（Step 8 merge 未跑）"] };
 
-  const glossaryFile = fs.readdirSync(dir).find((f) => /^glossary-/.test(f)) ?? null;
-  const glossaryEntries = glossaryFile ? parseGlossary(fs.readFileSync(path.join(dir, glossaryFile), "utf-8")) : null;
+  // 选表走 termbase 的 findGlossaryFile（S28 / TC-D-03）：与 handoff / final-gate / status 同一条规则、逐式同值（目录序第一个 glossary-*，
+  // 返回 path.join 或 null）——落盘件与终检重推导不会各选各的表
+  const glossaryFile = findGlossaryFile(dir);
+  const glossaryEntries = glossaryFile ? parseGlossary(fs.readFileSync(glossaryFile, "utf-8")) : null;
 
   const tdir = path.join(dir, "translated-chunks");
   const chunkTexts = fs.existsSync(tdir)
@@ -349,7 +351,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
       清单头「- 底料锚：merged sha <12 位 hex>」= 扫描底料（merged-draft.md）的 sha12——status.mjs 据此判清单是否过期
       （锚对不上 → 动作位先给重扫）；merged-draft.md 不在而回落交付物时，锚是交付物（去元信息头）的 sha，status 那头合并稿不在就不判。
 退出码: 0 出清单（无 FAIL 语义）/ 1 用法错 / 2 工作目录异常 / 4 symlink 调用防呆（S3⑤）`);
-    process.exit(dir ? 0 : 1);
+    // --help / -h 是在问用法，不是用法错 → 退出 0（带不带目录都是；十个 CLI 同一个契约，S28 / TC-D-03）；没给目录、也没问用法才是 1
+    process.exit(dir || args.includes("--help") || args.includes("-h") ? 0 : 1);
   }
   const r = runConsistency(path.resolve(dir), { output: getOpt("--output") });
   if (json) console.log(JSON.stringify(r, null, 2));

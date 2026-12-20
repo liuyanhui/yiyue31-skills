@@ -1524,7 +1524,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
   const { pos, opts } = parseArgs(process.argv.slice(2));
   if (opts.help || pos.length < 1) {
     console.log(__help);
-    process.exit(pos.length < 1 ? 1 : 0);
+    // --help / -h 是在问用法，不是用法错 → 退出 0（不带目录也是；十个 CLI 同一个契约，S28 / TC-D-03）；没给目录、也没问用法才是 1
+    process.exit(pos.length < 1 && !opts.help ? 1 : 0);
   }
   const r = run(pos[0], opts);
   if (r.errors?.length) console.error(`❌ ${r.errors.join("；")}`);

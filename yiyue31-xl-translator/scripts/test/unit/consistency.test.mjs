@@ -371,3 +371,91 @@ test("TD1-C3 合并稿不在、回落交付物时锚是交付物（去元信息�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+// ---------- TD3：零碎小修五处（S28；TC-D-03）——consistency 这头的两处：--help 退出码（第 1 处）、选表换 findGlossaryFile（第 2 处，零行为变化——
+// 对旧树不可能红，留作钉子；变异证据记在 HANDOFF §4.6 这张卡的执行记录）。【改前红】= 对改前的树（949b3d1）实跑的颜色。
+// TD3-C3 的断言 (b) 要用 findGlossaryFile；import 写在文末（ESM 的 import 声明提升，位置不限）：既有的一行不动。
+import { findGlossaryFile } from "../../termbase.mjs";
+
+test("TD3-C1 【改前红】--help 退出码（S28 第 1 处）：node consistency.mjs --help / -h（不带目录）→ 退出 0 且打印用法（只走 stdout）；带目录 + --help → 也是 0、只打印用法不出清单——--help 是在问用法，不是用法错，十个 CLI 同一个契约", () => {
+  for (const flag of ["--help", "-h"]) {
+    const r = spawnSync(process.execPath, [SCRIPT, flag], { encoding: "utf-8" });
+    assert.equal(r.status, 0, `${flag}（不带目录）应退出 0：${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /^consistency\.mjs — Step 8 统稿清单全量扫描/);
+    assert.ok(r.stdout.includes("用法: node consistency.mjs <workdir>"), `${flag} 打印用法`);
+    assert.equal(r.stderr, "", `${flag} 不走 stderr`);
+  }
+  const { dir } = workdir();
+  try {
+    const r = spawnSync(process.execPath, [SCRIPT, dir, "--help"], { encoding: "utf-8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^consistency\.mjs — Step 8 统稿清单全量扫描/);
+    assert.ok(!fs.existsSync(path.join(dir, "consistency-cct.md")), "带目录 --help 只打印用法、不出清单");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TD3-C2 （钉子，改前绿）不给目录、不给 --help → 退出 1 且打印用法、不写盘（cwd 里不出现任何文件）：--help 的让步不扩到「没给目录」本身", () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "td3c2-"));
+  try {
+    const r = spawnSync(process.execPath, [SCRIPT], { encoding: "utf-8", cwd });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /^consistency\.mjs — Step 8 统稿清单全量扫描/);
+    assert.equal(r.stderr, "");
+    assert.deepEqual(fs.readdirSync(cwd), [], "不写盘");
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+// TD3-C3 的夹具：四份术语表，建立顺序 m、z、a、n。为什么这样建：本用例靠"目录序第一个不是按名字排序的首 / 末"才能分辨"选法改成排序取首 / 取末"
+// 的变异，而目录序由文件系统决定、用例控制不了——目录序若是建立顺序（线性目录）第一个是 m，若是建立的倒序（旧内核的 tmpfs）第一个是 n，
+// 两头都是"名字居中"的那个；"排序取第一个"会选 a、"取最后一个"会选 z，都与它不同。实测本机（ext4 与 tmpfs）的目录序与建立顺序无关、
+// 就是字节序（= JS 的 sort() 序），第一个恒为 a——"排序取第一个"在本机是等价变异（.find() 与 .sort()[0] 同值），靠目录序算期望的夹具
+// 原理上杀不死；"取最后一个"那一支能红。用例里以诊断行记下实得顺序与对哪一支敏感。
+const TD3_TERM_OF = { "glossary-m.md": "alpha", "glossary-z.md": "beta", "glossary-a.md": "gamma", "glossary-n.md": "delta" };
+const TD3_ZH_OF = { alpha: "甲", beta: "乙", gamma: "丙", delta: "丁" };
+
+test("TD3-C3 （钉子，改前绿）选表（S28 第 2 处）：四份 glossary-* 并存时，consistency.mjs 读的表 = 目录序第一个 glossary-*（测试自己用 readdirSync().find 算，不经 findGlossaryFile——两边一起动，变异就永远不红）；findGlossaryFile(dir) 返回同一路径；① 表里没有其余三份表的术语", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "td3c3-"));
+  try {
+    fs.writeFileSync(path.join(dir, "original-td3c3.md"), "# T\n\nOriginal.\n", "utf-8");
+    const merged = "# 甲乙丙丁\n\nalpha、beta、gamma、delta 各出现一处。\n";
+    fs.writeFileSync(path.join(dir, "merged-draft.md"), merged, "utf-8");
+    fs.mkdirSync(path.join(dir, "translated-chunks"));
+    fs.writeFileSync(path.join(dir, "translated-chunks", "translated-chunk-01.md"), merged, "utf-8");
+    for (const name of ["glossary-m.md", "glossary-z.md", "glossary-a.md", "glossary-n.md"]) {
+      const term = TD3_TERM_OF[name];
+      fs.writeFileSync(path.join(dir, name), `| English Term | Translation |\n|---|---|\n| ${term} | ${TD3_ZH_OF[term]} |\n`, "utf-8");
+    }
+    const first = fs.readdirSync(dir).find((f) => /^glossary-/.test(f));
+    assert.ok(Object.hasOwn(TD3_TERM_OF, first), `目录序第一个 glossary-* 是四份之一（实得 ${first}）`);
+    // 夹具对变异的敏感性取决于文件系统的目录序（只记诊断，不判——目录序不是用例能控制的）：目录序第一个若是"名字居中"的那个，排序取首 / 取末
+    // 两种变异都选到别的文件；若恰是按名字排序的首 / 末，本用例就对那一支不敏感
+    const bySort = Object.keys(TD3_TERM_OF).sort();
+    t.diagnostic(
+      `目录序第一个 glossary-* = ${first}；` +
+        (first === bySort[0] || first === bySort.at(-1)
+          ? `与按名字排序的首 / 末重合——本用例对 ${first === bySort[0] ? ".sort()[0]" : ".sort().at(-1)"} 一支的变异不敏感（本机目录序 = 字节序，等价变异）`
+          : "是居中名——排序取首 / 取末两种变异都会选到别的文件")
+    );
+    const want = TD3_TERM_OF[first];
+    // (a) 真实 CLI 跑出的清单的 ① 表：术语 = 目录序第一份表里的那条
+    const cli = spawnSync(process.execPath, [SCRIPT, dir, "--json"], { encoding: "utf-8" });
+    assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+    const j = JSON.parse(cli.stdout);
+    assert.deepEqual(j.stats.termFlags.map((f) => f.term), [want]);
+    const section1 = j.checklist.split("## ②")[0];
+    assert.ok(section1.includes(`| ${want} | ${TD3_ZH_OF[want]} |`), `① 表里有「${want}」`);
+    // (c) 其余三份表的术语不在 ① 表
+    for (const other of Object.values(TD3_TERM_OF).filter((t) => t !== want)) {
+      assert.ok(!section1.includes(`| ${other} |`), `① 表里不该有「${other}」（它只在别的 glossary-* 里）`);
+    }
+    // (b) findGlossaryFile 选的是同一个文件（规格说的"同义反复，留作钉子"）
+    assert.equal(findGlossaryFile(dir), path.join(dir, first));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

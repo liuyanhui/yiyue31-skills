@@ -3415,3 +3415,48 @@ test("TD1-13 指纹含清单锚与合并稿 sha（S26；D16 的先例）：只�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+// ---------- TD3：零碎小修五处（S28；TC-D-03）——status 这头的一处：--help 退出码（第 1 处）。【改前红】= 对改前的树（949b3d1）实跑的颜色。
+// 十个 CLI 的脚本路径从 import.meta.url 推（真实路径、不经 symlink——S3⑤ 守卫对 symlink 调用是 exit 4，与 --help 契约无关）。
+
+test("TD3-S1 【改前红】--help 退出码（S28 第 1 处）：node status.mjs --help / -h（不带目录）→ 退出 0 且打印帮助（只走 stdout）；带一个不存在的目录 + --help → 也是 0、不报错——--help 是在问用法，不是用法错，十个 CLI 同一个契约", () => {
+  for (const flag of ["--help", "-h"]) {
+    const r = spawnSync(process.execPath, [SCRIPT, flag], { encoding: "utf-8" });
+    assert.equal(r.status, 0, `${flag}（不带目录）应退出 0：${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /^status\.mjs — xl-translator 状态机与续跑/);
+    assert.equal(r.stderr, "", `${flag} 不走 stderr`);
+  }
+  const nope = path.join(os.tmpdir(), `td3s1-no-such-dir-${process.pid}`);
+  assert.ok(!fs.existsSync(nope), "前置：目录不存在");
+  const r = spawnSync(process.execPath, [SCRIPT, nope, "--help"], { encoding: "utf-8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^status\.mjs — xl-translator 状态机与续跑/);
+  assert.equal(r.stderr, "", "不报错");
+  assert.ok(!fs.existsSync(nope), "不建目录");
+});
+
+test("TD3-S2 （钉子，改前绿）node status.mjs 不带任何参数 → 退出 1 且打印帮助、不写盘：--help 的让步不扩到「没给目录」本身", () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "td3s2-"));
+  try {
+    const r = spawnSync(process.execPath, [SCRIPT], { encoding: "utf-8", cwd });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /^status\.mjs — xl-translator 状态机与续跑/);
+    assert.equal(r.stderr, "");
+    assert.deepEqual(fs.readdirSync(cwd), [], "不写盘");
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("TD3-S3 【改前红】十个 CLI 的 --help 契约：status、consistency、merge、verify-mech、final-gate、handoff、derive-bilingual、import-draft、probe、termbase——node <脚本> --help 各退出 0、stdout 非空、只走 stdout（脚本路径从 import.meta.url 推，真实路径直调）", () => {
+  const scriptsDir = path.dirname(SCRIPT);
+  for (const name of ["status", "consistency", "merge", "verify-mech", "final-gate", "handoff", "derive-bilingual", "import-draft", "probe", "termbase"]) {
+    const file = path.join(scriptsDir, `${name}.mjs`);
+    assert.ok(fs.existsSync(file), `${name}.mjs 在`);
+    const r = spawnSync(process.execPath, [file, "--help"], { encoding: "utf-8" });
+    assert.equal(r.status, 0, `${name}.mjs --help 应退出 0：${r.stdout}${r.stderr}`);
+    assert.ok(r.stdout.trim().length > 0, `${name}.mjs --help 的 stdout 非空`);
+    assert.equal(r.stderr, "", `${name}.mjs --help 不走 stderr`);
+  }
+});

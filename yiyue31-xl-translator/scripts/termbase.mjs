@@ -10,7 +10,9 @@
 // 自 final-gate.mjs 迁入，括注匹配 englishAnnotationMatches / fenceAwareAnnotationMatches 自 verify-mech.mjs
 // 迁入（TC-A-06），标题双语锚行剥离 stripHeadingAnchors 自 verify-mech.mjs 迁入（TC-A-13——括注重复的同 chunk
 // 判定要剥锚行，而本模块不能反向 import）；原处改为再导出，调用方与测试的 import 路径不动。迁入函数对同一输入输出
-// 不变；parseGlossary 只在表头识别上变（字面比对 → 结构化识别，S2；无分隔行分支的表头判定收紧为整格，执行计划 §1.4 #9）。
+// 不变；parseGlossary 只在表头识别与条目行判定上变（字面比对 → 结构化识别，S2；无分隔行分支的表头判定收紧为整格，执行计划 §1.4 #9；
+// 次列只有 `/` 的行不成条目、第二张表的表头行不成条目，S28 / TC-D-03），stripHeadingAnchors 另在围栏识别上变（围栏内的 `#` 行不当标题，
+// S28 / TC-D-03——迁入时没动，此后由本模块独自演进；verify-mech.mjs 再导出的仍是同一个函数）。
 //
 // 确定性：产物无时间戳（sha 锚是内容派生），同输入重跑字节相同（M5 同款纪律）。
 // CLI：node termbase.mjs <workdir> --verb candidates [--json]
@@ -68,11 +70,15 @@ const KEEP_CELL_RE = /^\[KEEP\]$/i;
 
 // 表头识别走结构而非字面：字面比对会把表头解析成幻影条目 `English :: Translation` 并带进投影。
 //   有分隔行：第一条分隔行及其之上的表格行全是表头；
-//   无分隔行：仅第一表格行按首列整格判（firstCell 已去空白；正则大小写不敏感），其余照常。
+//   无分隔行：仅第一表格行按首列整格判（firstCell 已去空白；正则大小写不敏感），其余照常；
+//   第二张表的表头（S28 / TC-D-03，多表并列）：第二条及以后的分隔行，其正上方紧邻的一行若是表格行且首列整格命中表头判据
+//   （HEADER_CELL_RE，与无分隔行分支同一个判据）→ 那一行不成条目。为什么收窄到表头判据、只认正上方紧邻的一行：数据行紧贴
+//   第二条分隔行是既有夹具钉住的形态（two-cells），"凡紧邻分隔行的表格行都当表头"会把它吞掉；而不认表头字面的真条目被静默
+//   吞掉，比多留一行表头危险。实现上从表格行往下看（下一行是分隔行 ⇔ 分隔行的正上方是本行），单次遍历即可。
 // 为什么把行迭代抽出来：parseGlossary 的返回形状被二十多条 deepEqual 断言与终检 / coverage 的输入冻结（S2），义项只能
 // 另出一个函数读——两个函数读同一批行，键才能与 parseGlossary 的 en 逐字相同（S14）。
-// 术语表的数据行 → [{ en, zhRaw, ctx }]：非表格行 / 数据区内再出现的分隔行（多表并列）不成行；ctx 是第三格去首尾空白后的串，
-// 没有以 `|` 收尾的第三格 → undefined。
+// 术语表的数据行 → [{ en, zhRaw, ctx }]：非表格行 / 数据区内再出现的分隔行（多表并列）/ 第二张表的表头行不成行；ctx 是第三格
+// 去首尾空白后的串，没有以 `|` 收尾的第三格 → undefined。
 function glossaryRows(text) {
   const lines = String(text ?? "").split(/\r?\n/);
   const rows = lines.flatMap((line, i) => {
@@ -85,18 +91,24 @@ function glossaryRows(text) {
   else if (rows.length && HEADER_CELL_RE.test(rows[0].cell)) headerEnd = rows[0].i;
 
   const out = [];
-  for (const line of lines.slice(headerEnd + 1)) {
-    const m = line.match(GLOSSARY_ROW_RE);
+  for (let i = headerEnd + 1; i < lines.length; i++) {
+    const m = lines[i].match(GLOSSARY_ROW_RE);
     if (!m || m[1].startsWith("-")) continue;
+    // 第二张表的表头：本行首列整格是表头词，且下一行是分隔行（首列去空白后命中 SEPARATOR_RE）
+    const below = i + 1 < lines.length ? firstCell(lines[i + 1]) : null;
+    if (below !== null && SEPARATOR_RE.test(below) && HEADER_CELL_RE.test(m[1])) continue;
     out.push({ en: m[1].trim(), zhRaw: m[2].trim(), ctx: m[3] === undefined ? undefined : m[3].trim() });
   }
   return out;
 }
 
-// 条目行 = 首列、次列都非空且次列不是 [KEEP]（[KEEP] 归 keep-list 硬判）——parseGlossary 与 parseGlossaryContexts 同一条判据
-const isEntryRow = (en, zhRaw) => en !== "" && zhRaw !== "" && !KEEP_CELL_RE.test(zhRaw);
+// 条目行 = 首列、次列都非空、次列拆得出主译名、且次列不是 [KEEP]（[KEEP] 归 keep-list 硬判）——parseGlossary 与 parseGlossaryContexts
+// 同一条判据。"拆得出主译名"：次列按 `/` 拆开、逐段去空白后至少一段非空——`/`、`//`、`/ /` 都拆不出，不是条目行（S28 / TC-D-03）。
+// 为什么在解析层跳过：`zh: undefined` 的条目要进投影之后才会炸；跳过后这个术语由覆盖关卡报"未落位"，不会无声漏网。
+const isEntryRow = (en, zhRaw) =>
+  en !== "" && zhRaw !== "" && zhRaw.split("/").some((s) => s.trim() !== "") && !KEEP_CELL_RE.test(zhRaw);
 
-// 其余现行为保留：[KEEP] 条目跳过（归 keep-list 硬判）；第二列按 `/` 拆主译名与别名；首列或次列为空的行跳过。
+// 其余现行为保留：[KEEP] 条目跳过（归 keep-list 硬判）；第二列按 `/` 拆主译名与别名；首列或次列为空的行、次列只有 `/` 的行跳过。
 export function parseGlossary(text) {
   const out = [];
   for (const { en, zhRaw } of glossaryRows(text)) {
@@ -250,10 +262,21 @@ export function fenceAwareAnnotationMatches(text) {
 // 契约性英文——终检硬判其存在，计入散文残留则 ≥6 词的锚行必误报，与锚判互相死锁（删锚违契约，留锚过不了本判）。
 // 函数体自 verify-mech.mjs 迁入（TC-A-13）：括注重复的同 chunk 判定也要剥锚行，而本模块不能反向 import verify-mech；
 // verify-mech.mjs 原处再导出，stripMechanical 的第 ① 步与 keep-list 正文保留调的仍是同一个函数。
-// 已知局限：不识别围栏——围栏内 `# 注释` 后跟斜体行会被当锚行剥掉（迁入前后语义不变，没动）。
+// 围栏（S28 / TC-D-03）：围栏内的 `#` 行不是标题，其后的斜体行不是锚行，不剥——按行跟踪开合：trim 后以 ``` 或 ~~~ 起头的行是围栏行
+// （可带信息串，如 ```md）；不在围栏里 → 开（记住字符），在围栏里且字符相同 → 关；没闭合的围栏到文末都算围栏内。
+// 为什么：围栏里的 `# 注释` 后跟 `*斜体*`（代码 / 示例里的强调）以前会被当锚行置空——而这个函数也进 verify-mech 的散文视图（第 6–9 项）、
+// keep-list 正文保留与 consistency 的译名计数，剥错了三处都跟着错。CommonMark 的其余细节（围栏长度、缩进上限）不做。
 export function stripHeadingAnchors(text) {
   const lines = text.split("\n");
+  let fence = null; // 当前围栏的字符（"`" 或 "~"）；null = 不在围栏里
   for (let i = 0; i < lines.length; i++) {
+    const f = lines[i].trim().match(/^(`{3,}|~{3,})/);
+    if (f) {
+      if (fence === null) fence = f[1][0];
+      else if (f[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
     if (!/^#{1,6}\s/.test(lines[i])) continue;
     let j = i + 1;
     while (j < lines.length && lines[j].trim() === "") j++;

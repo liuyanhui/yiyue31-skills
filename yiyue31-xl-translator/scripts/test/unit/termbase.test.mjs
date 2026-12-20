@@ -4,7 +4,7 @@
 //   - TA1：parseGlossary 表头结构化识别（S2）——四种表头夹具，解析结果不含表头行、数据行逐条正确；
 //     无分隔行分支的表头整格判定（裁定 #9：Terminal 这类首行条目不丢）
 //   - parseGlossary 现行为保留：[KEEP] 跳过 / `/` 拆主译名与别名 / 空列跳过 / 无分隔行分支 / null·空串 → []
-//   - parseGlossary 数据行迁移前后逐条不变（期望值取自迁移前 handoff.mjs 实现，删旧实现之前钉住）
+//   - parseGlossary 数据行迁移前后逐条不变（期望值取自迁移前 handoff.mjs 实现，删旧实现之前钉住；次列只有 `/` 的行自 S28 起除外）
 //   - enVariants / surfaceVariants / annoKey：单复数与括注归一键（S9、S10）
 //   - parseLedger、parseSpecialPhrases 各 3 个夹具：输出 = 迁移前 final-gate.mjs 的输出（删旧实现之前钉住）
 //   - 再导出：handoff / final-gate / consistency 原路径导出的是 termbase 的同一函数（D2 单一事实源）
@@ -205,7 +205,7 @@ test("parseGlossary：null / undefined / 空串 → []；CRLF 行尾、三列无
   ]);
 });
 
-test("parseGlossary：数据行迁移前后逐条不变——期望值取自迁移前 handoff.mjs 实现（表头用旧实现亦跳过的 English Term，两端可直接对比）", () => {
+test("parseGlossary：数据行迁移前后逐条不变（次列只有 `/` 的行除外——S28 第 3 处）——期望值取自迁移前 handoff.mjs 实现（表头用旧实现亦跳过的 English Term，两端可直接对比）", () => {
   const g = parseGlossary(
     "# 术语表\n\n| English Term | Translation | Context |\n|---|---|---|\n" +
       "| pipeline | 管线 | 语境 |\n| MCP | [KEEP] | 缩写 |\n| harness | 外壳/客户端 | 语境 |\n" +
@@ -217,8 +217,7 @@ test("parseGlossary：数据行迁移前后逐条不变——期望值取自迁�
     { en: "pipeline", zh: "管线", aliases: [] },
     { en: "harness", zh: "外壳", aliases: ["客户端"] },
     { en: "steering", zh: "掌舵", aliases: ["引导", "驾驭"] },
-    // `/` 单独成列：split + filter 后无主译名 → zh 为 undefined（迁移前既有行为，原样保留；钉住以防未经评估的改动）
-    { en: "slash-only", zh: undefined, aliases: [] },
+    // 次列只有 `/` 的行（slash-only）自 S28 / TC-D-03 起不成条目
     { en: "keep-embedded", zh: "前缀 [KEEP] 后缀", aliases: [] },
     { en: "two-cells", zh: "两列", aliases: [] },
     { en: "after-second-separator", zh: "分隔行后", aliases: [] },
@@ -2427,4 +2426,101 @@ test("TD2-T1 【改前红】wholeRe：条目先转义；以字母数字下划线
   assert.equal(wholeRe("a.b").source, "(^|[^A-Za-z0-9_])a\\.b($|[^A-Za-z0-9_])");
   assert.equal(wholeRe("C++").source, "(^|[^A-Za-z0-9_])C\\+\\+");
   assert.equal(wholeRe(".github/workflows/").source, "\\.github\\/workflows\\/"); // .source 把 / 序列化成 \/（V8）
+});
+
+// ---------- TD3：零碎小修五处（S28；TC-D-03）——termbase 这头的三处：次列只有 `/` 的行不成条目（第 3 处）、第二张表的表头不成条目（第 4 处）、
+// stripHeadingAnchors 识别围栏（第 5 处）。【改前红】= 对改前的树（949b3d1）实跑的颜色；（钉子，改前绿）= 改前就绿、钉住新判法不许扩大的边界。
+// 第 3 处的明示例外：既有用例「parseGlossary：数据行迁移前后逐条不变」的 slash-only 行按规格改写（期望从 zh: undefined 改成不成条目）。
+
+test("TD3-T1 【改前红】parseGlossary：次列只有 `/` 的行不成条目——`/`、`//`、`/ /` 三种写法都跳过（拆不出主译名；zh: undefined 的条目进投影后才会炸）；`中文 / English`（主译名 + 别名）、`甲/`、`/甲` 不受影响", () => {
+  const g = parseGlossary(
+    "| English Term | Translation | C |\n|---|---|---|\n" +
+      "| slash | / | c |\n| double-slash | // | c |\n| spaced-slash | / / | c |\n" +
+      "| zh-en | 中文 / English | c |\n| trailing | 甲/ | c |\n| leading | /甲 | c |\n"
+  );
+  assert.deepEqual(g, [
+    { en: "zh-en", zh: "中文", aliases: ["English"] },
+    { en: "trailing", zh: "甲", aliases: [] },
+    { en: "leading", zh: "甲", aliases: [] },
+  ]);
+  assert.ok(!g.some((e) => ["slash", "double-slash", "spaced-slash"].includes(e.en)), "次列只有 `/` 的三种行都不是条目");
+  assert.ok(g.every((e) => e.zh !== undefined), "没有任何 zh 为 undefined 的条目");
+  // 无分隔行的表同判：判据在 isEntryRow（条目行判据），与表头怎么识别无关
+  assert.deepEqual(parseGlossary("| slash | / |\n| agent | 智能体 |\n"), [{ en: "agent", zh: "智能体", aliases: [] }]);
+});
+
+test("TD3-T2 【改前红】parseGlossaryContexts 同判：次列只有 `/` 的行带义项也不进 Map（与 parseGlossary 共用同一条条目行判据——键必须能在 parseGlossary 的结果里找到）；同一张表里正常的行照收", () => {
+  const text =
+    "| English Term | Translation | Context |\n|---|---|---|\n| slash | / | 义项甲 |\n| agent | 智能体 | 语境 |\n| double | // | 义项乙 |\n| spaced | / / | 义项丙 |\n";
+  assert.deepEqual([...parseGlossaryContexts(text)], [["agent", "语境"]]);
+  // 对照：parseGlossary 对同一张表也不收这三行——两个解析器对"哪些行是条目"的判定不分叉
+  assert.deepEqual(parseGlossary(text), [{ en: "agent", zh: "智能体", aliases: [] }]);
+});
+
+test("TD3-T3 【改前红】parseGlossary / parseGlossaryContexts：第二张表的表头不成条目——第二条分隔行正上方紧邻的一行首列整格命中表头判据（English Term、Term、中文「英文 术语」/「英文术语」）→ 无幻影条目；两表的数据行逐条正确；表间有无空行都一样", () => {
+  const data = [{ en: "agent", zh: "智能体", aliases: [] }, { en: "pipeline", zh: "管线", aliases: [] }];
+  const two = (h2, gap) =>
+    `| English Term | Translation | Context |\n|---|---|---|\n| agent | 智能体 | 语境 |${gap}| ${h2} | Translation | Context |\n|---|---|---|\n| pipeline | 管线 | 语境 |\n`;
+  for (const [h2, gap] of [["English Term", "\n\n"], ["English Term", "\n"], ["Term", "\n"], ["英文 术语", "\n\n"], ["英文术语", "\n"]]) {
+    const text = two(h2, gap);
+    const label = `第二张表表头「${h2}」、表间${gap === "\n" ? "无" : "有"}空行`;
+    const g = parseGlossary(text);
+    assert.deepEqual(g, data, label);
+    noPhantomHeader(g);
+    assert.deepEqual([...parseGlossaryContexts(text)], [["agent", "语境"], ["pipeline", "语境"]], `${label}：义项读取同样不收第二张表的表头`);
+  }
+});
+
+test("TD3-T4 （钉子，改前绿）第二张表表头判法的收窄：数据行紧贴第二条分隔行（two-cells 形态——首列不是表头词）→ 照成条目；两张表之间的数据行（夹在第一张表的数据之后、第二张表的表头之前）→ 照成条目；数据区中间首列是 term 的真条目（后面没有分隔行）→ 照成条目；含表头字样但不是整格的首列即使紧贴分隔行 → 照成条目", () => {
+  // 数据行紧贴第二条分隔行：既有夹具（迁移前后逐条不变）钉住的形态——"凡紧邻分隔行的表格行都当表头"会把它吞掉
+  // （夹具要先有第一张表：没有的话这条 |---| 就是第一条分隔行，之上的按既有规则全是表头——与第 4 处无关）
+  assert.deepEqual(parseGlossary("| English Term | Translation |\n|---|---|\n| agent | 智能体 |\n| two-cells | 两列 |\n|---|---|\n| after | 之后 |\n"), [
+    { en: "agent", zh: "智能体", aliases: [] },
+    { en: "two-cells", zh: "两列", aliases: [] },
+    { en: "after", zh: "之后", aliases: [] },
+  ]);
+  // 两张表之间的数据行：只钉"它没被吞"——第二张表的表头本身收不收是 TD3-T3 的事（旧树把它收成幻影条目），
+  // 所以把那一条滤掉再比整表：顺序与其余各行一条不少。若判法放宽成"紧邻分隔行的连续表格行都当表头"，between（紧贴表头）与 two-cells 都会被吞 → 红
+  const g2 = parseGlossary(
+    "| English Term | Translation |\n|---|---|\n| agent | 智能体 |\n| between | 两表之间 |\n| English Term | Translation |\n|---|---|\n| pipeline | 管线 |\n"
+  );
+  assert.deepEqual(
+    g2.filter((e) => e.en !== "English Term"),
+    [
+      { en: "agent", zh: "智能体", aliases: [] },
+      { en: "between", zh: "两表之间", aliases: [] },
+      { en: "pipeline", zh: "管线", aliases: [] },
+    ]
+  );
+  // 数据区中间首列是 term 的真条目：后面没有分隔行 → 不是表头
+  assert.deepEqual(parseGlossary("| English Term | Translation |\n|---|---|\n| Term | 术语 |\n| Terminal | 终端 |\n"), [
+    { en: "Term", zh: "术语", aliases: [] },
+    { en: "Terminal", zh: "终端", aliases: [] },
+  ]);
+  // 含表头字样但不是整格（Terms）：即使紧贴第二条分隔行也是条目——不认表头字面的真条目被静默吞掉，比多留一行表头危险
+  assert.deepEqual(parseGlossary("| English Term | Translation |\n|---|---|\n| Terms | 条款 |\n|---|---|\n"), [{ en: "Terms", zh: "条款", aliases: [] }]);
+});
+
+test("TD3-T5 【改前红】stripHeadingAnchors：围栏内的 `#` 行不当标题——``` 围栏、~~~ 围栏、带信息串的围栏（```md）、缩进的围栏行里的 `# 注释` 后跟 `*斜体*` 行原样保留；没闭合的围栏到文末都算围栏内；围栏字符不同不互关（``` 开的围栏里 ~~~ 不关）", () => {
+  const strip = termbase.stripHeadingAnchors;
+  const inner = "# 注释\n*斜体*\n";
+  // 改前：围栏内的 `# 注释` 被当标题、其后的 `*斜体*` 被当锚行置为一个空格
+  assert.equal(strip("```\n" + inner + "```\n"), "```\n" + inner + "```\n", "``` 围栏");
+  assert.equal(strip("~~~\n" + inner + "~~~\n"), "~~~\n" + inner + "~~~\n", "~~~ 围栏");
+  assert.equal(strip("```md\n" + inner + "```\n"), "```md\n" + inner + "```\n", "带信息串");
+  assert.equal(strip("  ```\n" + inner + "  ```\n"), "  ```\n" + inner + "  ```\n", "缩进的围栏行（trim 后起头）");
+  assert.equal(strip("```\n" + inner), "```\n" + inner, "没闭合的围栏到文末都算围栏内");
+  assert.equal(strip("```\n~~~\n" + inner), "```\n~~~\n" + inner, "围栏字符不同不互关");
+  assert.equal(strip("```\n~~~\n" + inner + "```\n"), "```\n~~~\n" + inner + "```\n", "同上，之后遇到 ``` 才关");
+  // 对照：去掉围栏行就剥——证明上面没剥是因为围栏，不是文本形态
+  assert.equal(strip(inner), "# 注释\n \n");
+});
+
+test("TD3-T6 （钉子，改前绿）stripHeadingAnchors：围栏外照剥——围栏之前的标题；围栏闭合之后的标题（``` 与 ~~~ 各一）；标题后隔空行的锚行照剥的既有行为不变；标题后紧跟围栏行（第一个非空行是围栏行、不是锚行）→ 不动", () => {
+  const strip = termbase.stripHeadingAnchors;
+  assert.equal(strip("# 之前\n*Anchor Before*\n\n```\ncode\n```\n"), "# 之前\n \n\n```\ncode\n```\n");
+  assert.equal(strip("```\ncode\n```\n# 之后\n*Anchor After*\n"), "```\ncode\n```\n# 之后\n \n");
+  assert.equal(strip("~~~\ncode\n~~~\n# 之后\n*Anchor After*\n"), "~~~\ncode\n~~~\n# 之后\n \n");
+  assert.equal(strip("# 标题\n\n*Anchor*\n正文"), "# 标题\n\n \n正文");
+  assert.equal(strip("# 标题\n```\n*不是锚*\n```\n"), "# 标题\n```\n*不是锚*\n```\n");
 });
