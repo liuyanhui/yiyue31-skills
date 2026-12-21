@@ -41,7 +41,7 @@ author: Yiyue31
 - 关卡：**拼接 sha === 原文 sha**（钉死分母）；尺寸分布落目标带，否则自动调参重分段。
 
 ### Step 2 译前分析 `[主+评审subagent×1]`
-- 主 agent 本地生成：`analysis-/glossary-/keep-list-/special-phrases-` + brief + **文风基准卡** + **标题树预译**（细则见 `{skill-dir}/references/analysis.md`）；terms.md 种子拷贝。
+- 主 agent 本地生成：`analysis-/glossary-/keep-list-/special-phrases-` + brief + **文风基准卡** + **标题树预译**（细则见 `references/analysis.md`）；terms.md 种子拷贝。
 - **标题双语锚（brief 默认开——全有或全无，非译者裁量）**：预译产出**双语对**（中文译名 + 英文**逐字**），全级别 H1-H6；标题行纯中文 + 次行弱化锚 `*English Heading*`；TOC 仅中文。
 - **special-phrases 精选表格式冻结**：一条一行 `<英文原句> :: <既定中文>`（`#`/空行忽略）——终检 R23 解析契约。
 - glossary **一条一译**（双选打回 ≤3 轮/投影/>64KB 分段提取——脚本执行守 O(1)）。
@@ -50,13 +50,13 @@ author: Yiyue31
 
 ### Step 3 翻译·阶段A `[subagent]` ×N
 - 派发前跑 `{skill-dir}/scripts/handoff.mjs <workdir>` 生成**机器件**：`handoff/projection-chunk-<NN>.md`（R8-b 投影）+ `handoff/context-chunk-<NN>.md`（串行增强段：邻 chunk 已审末段 + sha 锚）+ `handoff/style-card-proj.md`（风格卡投影 ≤2KB）；**判断件** `handoff/chunk-<NN>.md`（①地图②"留下了什么"④台账⑤文风卡引用）主 agent 组装。
-- prompt = `{skill-dir}/references/translate-prompt.md`。输入 = **交接包五件套**：①chunk 地图（含标题既定译名）②前 chunk 末段摘要③译法投影（含标题条目）④贯穿比喻/叙事台账⑤文风卡；另附 chunk 原文 + keep-list + special-phrases + brief。
-- 串行增强：脚本**追加邻 chunk 已审中文末段 300-500 字**（sha 绑定）；chunk 1 过审节选定稿入 `handoff/anchor.md` 作**范文锚点**。
+- prompt = `references/translate-prompt.md`。输入 = **交接包五件套**：①chunk 地图（含标题既定译名）②前 chunk 末段摘要③译法投影（含标题条目）④贯穿比喻/叙事台账⑤文风卡；另附 chunk 原文 + keep-list + special-phrases + brief。
+- 串行增强：脚本**追加邻 chunk 已审中文末段 300-500 字**（sha 绑定；前邻未过审时缺省——并行批次里这是常态）；chunk 1 过审节选定稿入 `handoff/anchor.md` 作**范文锚点**。
 - 输出带 `«english»` 标记的译文；**硬禁止直接括注**；金句按精选表；**标题锚按 Step 2 双语对执行**（锚行逐字取自原文）；**glossary 外自裁定术语写回传台账** `termbase/return-chunk-<NN>.md`（主 agent 逐条归并入表、更新下游投影）。
 - 关卡：无（信任后置到 Step 5/6）。
 
 ### Step 4 注释裁定·阶段B `[subagent]` ×N
-- prompt = `{skill-dir}/references/adjudicate-prompt.md`。输入：阶段A 译文 + chunk 原文（裁定需语境）+ special-phrases + 注释密度档（brief）+ **全文已裁定保留注释术语集**（括注全文唯一；精选表豁免——再现也须兑现）。
+- prompt = `references/adjudicate-prompt.md`。输入：阶段A 译文 + chunk 原文（裁定需语境）+ special-phrases + 注释密度档（brief）+ **全文已裁定保留注释术语集**（括注全文唯一；精选表豁免——再现也须兑现）。
 - 逐条裁定每个 `«»`：保留→`中文（English）`、删除→去标；扫直接括注违规；**裁定台账逐条落盘**（`adjudications/adjudication-chunk-<NN>.md`，行格式 `- «english» → 保留|删除`——格式冻结）。
 - 关卡：`«»` 残留 = 0（正则）；括注无重复保留。
 
@@ -68,24 +68,24 @@ author: Yiyue31
 - 关卡：全项通过。
 
 ### Step 6 审校 `[subagent]`
-- **四维独立、全覆盖、不合并、不抽样**：准确性 / 翻译腔 / AI 味 / 可读性——prompt 分别为 `{skill-dir}/references/evaluate-accuracy.md`、`evaluate-translationese.md`、`evaluate-ai-tone.md`、`evaluate-readability.md`；可读性维度**每 4 chunk 加文风对漂抽查**（派发消息注明触发）。
+- **四维独立、全覆盖、不合并、不抽样**：准确性 / 翻译腔 / AI 味 / 可读性——prompt 分别为 `references/evaluate-accuracy.md`、`evaluate-translationese.md`、`evaluate-ai-tone.md`、`evaluate-readability.md`；可读性维度**每 4 chunk 加文风对漂抽查**（派发消息注明触发）。
 - **送审单元（节级锚）**：首审 = **整 chunk × 4 维**一次送审（§8 选型）；修复后仅 **sha 变化节 × 4 维 delta 补审**（只审变化节 + 邻节只读语境）；单元经 `staging/` 统一物化同构派发；**派发附该 chunk 原文全文作只读对照**（逐项核对依据；探针单元无原文，正常）；分节报告 + 每节独立结论。
 - **C4 派发口径**（S2②）：staging 总行数/起止标题/节名枚举由 `status.mjs` 派发清单自动派生（`c4:` 行，随派发指令附给审校者——报告 sha 表逐字照抄）；派发前 `grep -n "^#" staging/<file>` 核对节序；终检随机抽核 ≥3 份兜底（`--seed N` 可复现）。
 - 输入含 **per-chunk glossary 投影** + brief + **文风卡投影（handoff/style-card-proj.md，≤2KB）+ anchor 节选**（判卷口径 = 对照文风卡判偏离，四维均附；卡全文仅主上下文——包预算红线 §5）+ 翻译腔维度另附**已裁定保留术语聚合视图**（括注 (a) 类首现口径）；**报告头三行 `sha:/model:/time:`，整 chunk 首审另附逐节 sha 表（`sec:` 行）**——`status.mjs` 派生、随派发指令附上，审校者**逐字照抄、禁手算**（机器解析契约）；undersize/模板签名阈值随单元大小缩放；异模型尽量，环境不可控时 REPORT 披露。
 - 关卡：四维报告齐备且非 stale。
 
 ### Step 7 修复闭环 `[主+脚本]`
-- 按报告修复→重跑 Step 5→**sha 实际变化的节 × 4 维 delta 重审**（未变节豁免；队列由 `status.mjs` 差集派生）；修复中**增删括注的同步补记/勾销裁定台账行**（终检按台账集合对账，只改译文不改台账即 FAIL）。
-- **fixer 闭环（S2④）**：审校 FAIL → `status.mjs <workdir> --verb fix --nn N [--dims …]` 物化 **fixer 包**（`staging/fixer-chunk-NN.md`=定位块+译文全文+FAIL 报告全文，≤40KB）→ 派 fixer subagent（**主上下文不进报告全文**，回传一行结论）→ 重跑 Step 5 → **复欠**=变化节 delta 队列自动回队列。包构成、C5 跨维采纳回核、升级出口与升级计数器三条款细则见 `{skill-dir}/references/fix-loop.md`。
+- 按报告修复→重跑 Step 5→**sha 实际变化的节 × 4 维 delta 重审**（未变节豁免；队列由 `status.mjs` 差集派生）；修复中**增删括注的同步补记/勾销裁定台账行**（终检按台账集合对账，只改译文不改台账即 FAIL；URL / 文件路径 / 裸域名的括注不计）。
+- **fixer 闭环（S2④）**：审校 FAIL → `status.mjs <workdir> --verb fix --nn N [--dims …]` 物化 **fixer 包**（`staging/fixer-chunk-NN.md`=定位块+译文全文+FAIL 报告全文，≤40KB）→ 派 fixer subagent（**主上下文不进报告全文**，回传一行结论）→ 重跑 Step 5 → **复欠**=变化节 delta 队列自动回队列。包构成、C5 跨维采纳回核、升级出口与升级计数器三条款细则见 `references/fix-loop.md`。
 - **修复环轮每 chunk ≤3**（`fix` 事件派生）：超限**停该 chunk** 登 `residue-chunk-NN.md`（项目不停）——与 Step 8 冻结窗补审轮分开计数，不挤占。
 
 ### Step 8 合并与统稿 `[脚本+subagent×1]`
 - merge **只由 `merge.mjs` 执行**（判据契约见 `scripts/test/README.md`）→ `merged-draft.md`；final-gate 重导出复用其纯函数。**统稿先于终轮**（终轮读到统稿后的稳定稿）。
-- 统稿三段式与变更 stale 分类（修复类/统稿替换类/句式级改写）细则见 `{skill-dir}/references/unify.md`；统稿轮 ≤2（冷读定点修计入，单套），超限转 PENDING-USER。
+- 统稿三段式与变更 stale 分类（修复类/统稿替换类/句式级改写）细则见 `references/unify.md`；统稿轮 ≤2（冷读定点修计入，单套），超限转 PENDING-USER。
 - **内容冻结窗（S2③）**：统稿完成后（冷读/PM 通读/终检阶段）内容冻结——pm-review 类发现**只登记不修**（落 analysis-notes / residue），**用户点名才修**；点名修复走 Step 7 fixer 闭环，其 delta 补审由 `status.mjs` 派发计数，**冻结窗补审轮项目级 ≤2 硬门：超限 dispatch 非零退出 + 写 pending.md 上报**。
 
 ### Step 9 全稿通读与验收准备 `[subagent×1-2 + 主]`（终检之前）
-- 终稿**冷读者** subagent ×1-2（prompt = `{skill-dir}/references/cold-reader.md`）：以读者身份对照**文风基准卡**通读全稿，找文风断裂/错误/跨章不一致；分段接力与多名独立通读细则见该 prompt。台账覆盖行格式冻结：`- chunk <NN>: sha <12hex>`（终检对账）。
+- 终稿**冷读者** subagent ×1-2（prompt = `references/cold-reader.md`）：以读者身份对照**文风基准卡**通读全稿，找文风断裂/错误/跨章不一致；分段接力与多名独立通读细则见该 prompt。台账覆盖行格式冻结：`- chunk <NN>: sha <12hex>`（终检对账）。
 - **发现分流**：错误类→Step 7 修复闭环；文风类→统稿式定点修 + 接缝复查 + 冷读者复核；**发现清零（或复核通过）才放行**；定点修**计入统稿轮 ≤2**（单套），超限转 PENDING-USER。
 - 主 agent PM 通读：**脚本化分层选样 ≥20%**（每 5 抽 1 + 升级/接缝必抽；final-gate 同规则重推导，漏抽即 FAIL）+ 标题快扫；结论写 `pm-review-<title>.md`（头部 `merged-sha: <12hex>` 锚不豁免 + 选样行 `- chunk <NN>: <实质结论>`——格式冻结）+ 步骤合规表（质量维度无 SKIPPED 合法标记）。
 - 关卡：冷读发现清零（或复核通过）+ pm-review 落盘。
@@ -95,7 +95,7 @@ author: Yiyue31
 - 探针：伪审校单元由 status 队列经 `staging/` 同构注入（与真 chunk 同构，照单派发）。
 - 新鲜度：豁免 glob 精确到文件（**pm-review 的 merged-sha 内容锚不豁免**）；固定顺序 = 冷读发现清零 → pm-review 最后写 → 终检最后跑；mtime 只作 WARN，硬判 = 内容 sha + 重执行结果。
 - FAIL **半径分级**：单 chunk 根因 = scoped 重做（回 Step 6/7 + 接缝复查 + pm-review 重生成，其余成果保留）；全局根因（拼接 sha/完备性/探针未命中）= 全局作废重走；登记类 = 补登记重跑终检（不作废、不重审）；连续 ≥3 次 FAIL 转 PENDING-USER。
-- PASS → 脚本**原子改名**为 `translated-<title>-zh.md`（已存在交付物时拒绝覆盖——手修保护）→ REPORT 定稿（**交付物 sha 内容锚入 REPORT**）+ **交付摘要内联聊天输出**（按 `{skill-dir}/references/delivery-template.md`）。
+- PASS → 脚本**原子改名**为 `translated-<title>-zh.md`（已存在交付物时拒绝覆盖——手修保护）→ REPORT 定稿（**交付物 sha 内容锚入 REPORT**）+ **交付摘要内联聊天输出**（按 `references/delivery-template.md`）。
 
 ## 横切机制
 
@@ -103,12 +103,12 @@ author: Yiyue31
 - **冷启动卡（S3③）**：`--verb dispatch` 自动再生 `handoff/cold-start.md`（机器生成视图：欠账表与 --json 同源、含下次动作口令；守卫收尾退出同样再生）——新会话先读它再跑 status.mjs 冷启动。
 - **节级锚与 delta 队列生于脚本**：审校锚 = 逐节 sha 表（`sectionSlices`——与分段同款 fence 感知节边界；status/final-gate/verify-mech 三脚本同源派生）；修复后重审队列 = 变化节 × 4 维差集。报告锚一律脚本从内容派生，**禁止人工拼接**。
 - **决策落盘纪律（S2③）**：审校建议/统稿清单/历史参考的**采纳或不采纳当场落 analysis-notes**（逐条一句理由）——禁口头决策、禁事后补记。
-- **D1 环境处置与限流保证**细则见 `{skill-dir}/references/env-playbook.md`。
+- **D1 环境处置与限流保证**细则见 `references/env-playbook.md`。
 - **探针注入**：run 开始跑 `{skill-dir}/scripts/probe.mjs` 生成源侧 truth（truth 不落工作区；新审校轮=`--run <name>`）；status 注入与 final-gate 命中比对均以 `--probe-truth` 传入。
 - **draft 导入（S2⑥）**：外部半成品目录经 `import-draft.mjs` 按边界清单受/拒/隔离导入；旧 status.md 无 `schema:` 戳非零拒收；events 归档新建禁补记。
-- **术语一致性**：候选与落位、义项下发、译者回传、括注重复、keep-list 正文保留的规则与已知局限见 `{skill-dir}/references/terminology.md`。
+- **术语一致性**：候选与落位、义项下发、译者回传、括注重复、keep-list 正文保留的规则与已知局限见 `references/terminology.md`。
 - **派发纪律**：派发指令 inputs/outputs 一律**绝对路径**（status 输出相对路径，subagent cwd 不定）；prompt 内相对路径以派发指令为准。
-- **用户动词表**（继续/进度/停止/重翻/重新翻译/样张/双语对照）逐动词出口见 `{skill-dir}/references/verbs.md`。
+- **用户动词表**（继续/进度/停止/重翻/重新翻译/样张/双语对照）逐动词出口见 `references/verbs.md`。
 - **brief 中途变更按性质分类**：注释密度档→不重翻（`«»` 仍在，按新档重跑 Step 4）；文风类→仅下游生效 + 登记统稿重点扫描；根本类（受众/用途）→披露代价由用户选。brief.md 更新落盘，status.md 记变更点。
 - **会话预算与派发守卫（S3①②）**：每会话 N 单元干净退出（N=保险丝兜底，水位为主信号）；dispatch 前置守卫——RAM 可用 <500MB 拒派发收尾退出（exit 4）、剩余上下文水位 <20% 干净退出（exit 0）再生交接卡（水位由主 agent 每轮派发前估算、经 GUARD_CTX_PCT 注入，缺省 WARN 放行）；守卫/水位/预算收尾均落 session-end 事件（R14 跨会话复位）。单元口径、估算方法与测试注入见 references/env-playbook.md。
 - **subagent 回传纪律**：仅回传 落盘路径 + 一行结论 + FAIL 项计数，报告/产物全文只落盘——保主上下文 O(1)。
@@ -120,6 +120,6 @@ author: Yiyue31
 ## 交付
 
 - 交付即止：不自动触发发布——refined-stock 的 Stop/SessionEnd hook 自然发布 PASS 交付物（只发 `-zh.md`）。
-- **双语对照**：入口两形态——brief `双语对照: 开`（PASS 后派生）或动词 `双语对照 <title>`。细则见 `{skill-dir}/references/bilingual.md`。
+- **双语对照**：入口两形态——brief `双语对照: 开`（PASS 后派生）或动词 `双语对照 <title>`。细则见 `references/bilingual.md`。
 - 动词 `审计翻译` / `查翻译质量`：以 REPORT.md 使用说明兜底（audit 脚本未实现）。
-- `REPORT.md`：final-gate 渲染机器段（首屏结论/覆盖矩阵/sha 锚/FAIL 清单）+ 主 agent 按 `{skill-dir}/references/delivery-template.md` 追加人工段；内部术语附人话括注。
+- `REPORT.md`：final-gate 渲染机器段（首屏结论/覆盖矩阵/sha 锚/FAIL 清单）+ 主 agent 按 `references/delivery-template.md` 追加人工段；内部术语附人话括注。
