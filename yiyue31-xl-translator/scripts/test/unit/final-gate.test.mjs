@@ -2080,6 +2080,11 @@ test("TD6-T1 【改前红】isMechanicalAnnotation 的类边界（直接调；�
   for (const s of ["https://example.com/x", "http://example.com/x", "chunks/03.md", ".claude/settings.json", "airstreet.com/event"]) {
     assert.equal(isMechanicalAnnotation(s), true, `应认：${s}`);
   }
+  // "以 http:// 或 https:// 开头"这一个判断本身：上面两个带 scheme 的样本不靠它也被 isPathOrDomain 认成文件路径
+  // （域名 example.com 像带扩展名的文件名段、主干全小写）——删掉那个判断，其余断言照样绿。下面两个只靠它才认。
+  for (const s of ["https://localhost:3000/docs", "https://192.168.0.1/admin"]) {
+    assert.equal(isMechanicalAnnotation(s), true, `应认（只靠 scheme 那一支）：${s}`);
+  }
   for (const s of ["Node.js", "the quick brown fox", "Claude.md", "", null, undefined]) {
     assert.equal(isMechanicalAnnotation(s), false, `不应认：${s}`);
   }
