@@ -1,17 +1,19 @@
-# xl-translator 术语一致性批 E（降噪与护栏）— 实施计划 v0
+# xl-translator 术语一致性批 E（降噪与护栏）— 实施计划 v1
 
-> 2026-12-23。基线：tag `yiyue31-xl-translator/v0.7.0`（`15fa6b4`）；run.sh 501/501（15 个文件）。**v0 = 草稿，§6 的六件等用户裁定**；裁定后规格逐字并入 HANDOFF §3（S32–S39）、卡面并入 HANDOFF §4.7，以 HANDOFF 为准。取证脚本：`measure/measure-e.mjs`（只读、确定性、可重跑；`node measure-e.mjs <refined-stock/xl-translator>`）。
+> v0 2026-12-23，v0.1 2026-12-24（记裁定），v1 2026-12-24（三角色评审后修订）。基线：tag `yiyue31-xl-translator/v0.7.0`（`15fa6b4`）；run.sh 501/501（15 个文件）。§6 的六件已裁定（2026-12-23，用户回"按建议"——六件都按建议，并同意送三角色评审）。**v1 = 定稿**：照 §11 的评审修订，必改项请三位评审者各自复判过。立卡时规格逐字并入 HANDOFF §3（S32–S39）、卡面并入 HANDOFF §4.7，以 HANDOFF 为准。取证脚本：`measure/measure-e.mjs`（只读、确定性、可重跑；`node measure-e.mjs <refined-stock/xl-translator>`）——[A] [B2] [E2] 三节里带着判法的原型，立卡后换成 import 真函数。
 
 ## 0. 结论
 
 - **这一批治"噪声"，外加一处"丢东西"**。取证角度换了：前一批是读已交付运行 REPORT 的"异常与升级记录"；这一批是把 v0.7.0 的四个 CLI（status / consistency / Step 5 / 终检）在 5 份已交付译文的 `/tmp` 拷贝上从头跑一遍，逐类看报出来的东西是译文的问题还是程序误报。结论是**多数信号在真实数据上是噪声**，另有一处会丢东西：
-  - 终稿清单 ①"正文仍残留裸英文"：23 个术语 / 39 处，**37 处在专名或标识符里、1 处在元信息行、其余 1 处**（§2 [A]）。决策 subagent 的纪律是"逐条 采纳/不采纳 + 一句理由"——cct 那次真实统稿的 notes 里为 14 条命中逐条写了处置（读到的几条都是"不采纳"）。
+  - 终稿清单 ①"正文仍残留裸英文"：23 个术语 / 39 处，**35 处是专名 / 标识符的写法（紧挨着另一个大写词或连字符标识符：`Claude Agent SDK`、`Meta-Harness` 这类）、1 处在元信息行、其余 3 处**（soai 的图表标签与品类名）（§2 [A]）。没有一处真漏译。决策 subagent 的纪律是"逐条 采纳/不采纳 + 一句理由"——cct 那次真实统稿的 notes 里为 14 条命中逐条写了处置（读到的几条都是"不采纳"）。
   - Step 5"括注数 > 10"告警：30 个 chunk 里 **21 个出声**；按"译者加的括注"算只剩 3 个（§2 [C]）。
-  - 括注重复（批 A 的 S9）落在**原文自己就重复的界面标签**上：13 个括注、54 处里 37 处在粗体标签行上（§2 [E]）。
+  - 括注重复（批 A 的 S9）：现行代码在 5 个运行上报 3 个括注、11 处，其中 7 处（全在 wsp 的 `**推理（Reasoning）**` 上）是没登记进精选表的界面标签（§2 [E]）。
   - status 的"审校派发 > 90（§12 重评线）"：**4 / 5 个已交付运行超过**（68–584），它来自 `docs/improvement-proposal.md` §12 的一次性迁移场景（§2 [D]）。
   - **终检每重跑一次都会把 `REPORT.md` 的人工段冲掉**（拷贝上实测：cct 97 → 56 行、"异常与升级记录"0 处）——SKILL.md"交付后"的术语统一轻命令就是重入终检（§2 [H]）。
-- **八张任务单**（规格 §3、卡面 §4）：TC-E-01 终稿清单降噪、TC-E-02 Step 5 括注数告警、TC-E-03 括注重复不判粗体标签行、TC-E-04 status 两条告警、TC-E-05 终检沿用 `REPORT.md` 的人工段、TC-E-06 用例补三处、TC-E-07 零碎小修三处、TC-E-08 文档与登记（收尾）。
-- **要用户裁定的六件**（§6）：① 清单 ① 把专名里的命中另列、不计入残留数；② 括注数告警改按"译者加的括注"计；③ 括注重复不判粗体标签行；④ 重评线退役；⑤ 终检重写 `REPORT.md` 时沿用旧件的人工段；⑥ `projectionFor` 认 `~~~` 围栏（backlog #21，上次留给用户定的）。**六件我都建议做**，理由各写在 §6。另问一件：裁定后要不要照批 D 送三角色评审。
+  - 终稿清单 ⑦ 的首段抽样：30 个里 5 个是机械块，另有 11 个（soai）是"标题 + 锚行"段——那篇译文把标题、锚行、页码注释和正文写在同一段里，取样按段首判，整段被跳过、回落到标题段（§2 [B]）。
+- **九张任务单**（规格 §3、卡面 §4）：TC-E-01 清单 ① 分层与出处、TC-E-02 清单 ③⑥⑦ 与剥离正则收成一份、TC-E-03 Step 5 括注数告警、TC-E-04 括注重复不判界面标签、TC-E-05 status 两条告警、TC-E-06 终检沿用 `REPORT.md` 的人工段、TC-E-07 用例补三处、TC-E-08 零碎小修三处、TC-E-09 文档与登记（收尾）。v0 / v0.1 是八张：评审指出原来的 01 捆了四样互不相干的行为，拆成 01 与 02，后面的顺延一位。
+- **六件已裁定**（§6；2026-12-23 用户回"按建议"，全部按建议）：① 清单 ① 把专名里的命中另列、不计入残留数——做；② 括注数告警改按"译者加的括注"计——做；③ 括注重复不判界面标签——做；④ 重评线——退役；⑤ 终检重写 `REPORT.md` 时沿用旧件的人工段——做；⑥ `projectionFor` 认 `~~~` 围栏——顺手修。
+- **评审带出的要紧改动**（§11）：清单 ① 的归类收紧——单个大写词要紧挨着另一个大写词才算专名，句首的裸术语留在计数的那一层（S32.2）；⑥ 只换视图、不改取法（S32.8）；⑦ 的取样对"标题 + 锚行 + 正文同段"也取得到正文（S32.9）；终检沿用人工段时在最前面留一行可见的标记，取不到边界时不静默覆盖（S36）；退役重评线时连没有使用方的计数器一起删（S35.1）。
 
 ## 1. 现状复核（批 D 之后）
 
@@ -27,21 +29,24 @@
 |---|---|---|---|---|
 | 1 | 终稿清单 ① 的命中几乎都在专名 / 标识符里，且不给出处 | ③ | `checkTerms`：术语整词、大小写不敏感地匹配 `stripMechanical(mergedText)`，只出计数（`consistency.mjs`） | TC-E-01（§6 ①） |
 | 2 | 元信息块（`> **原文**：…`）进了 ① 的视图 | ③ | `stripMechanical` 不剥引用块；交付物回落时"头以 `> **原文**：` 起才剥"，H1 + 元信息块的新写法不剥 | TC-E-01 |
-| 3 | 清单 ③"标题跳级"不对照原文 | ③ | `checkFormat(mergedText)` 只看译文 | TC-E-01 |
-| 4 | 清单 ⑥ 接缝、⑦ 首段抽样取到机械块 | ③ | 两处都用 `proseOnly`（只剥 ``` 与行内代码）；⑦ 的跳过表只有标题 / 锚行 / 围栏 / 表格 | TC-E-01 |
-| 5 | Step 5"括注数 > 10"告警 21 / 30 个 chunk 出声 | ③ | `countEnglishAnnotations(translatedText)`：整份译文、不看围栏、机械类与原文自带的括号都算（`verify-mech.mjs`） | TC-E-02（§6 ②） |
-| 6 | 括注重复落在原文自己就重复的界面标签上 | ③ | 同 chunk：`duplicateAnnotations`；跨 chunk：status 按各 chunk 台账保留集找同键（`findDuplicateKeeps`） | TC-E-03（§6 ③） |
-| 7 | "审校派发 > 90（§12 重评线）"4 / 5 个运行超过 | ③④ | `DISPATCH_WARN_MAX = 90`（`status.mjs`）；出处是提案 §12 的一次性迁移场景 | TC-E-04（§6 ④） |
-| 8 | 已交付运行出"S2⑤ 对账 WARN：mtime 晚于 events 末事件" | ③ | 比的是文件 mtime 与末事件时间；git 拉取 / 检出会把 mtime 刷新 | TC-E-04 |
-| 9 | 终检每重跑一次都冲掉 `REPORT.md` 的人工段 | ③ | `final-gate.mjs` 写 `REPORT.md` 时不看旧件（第 782 行）；人工段是主 agent 事后按 `references/delivery-template.md` §三追加的 | TC-E-05（§6 ⑤） |
-| 10 | 用例补缺（S30 的可选项；`evaluation-TC-A.md` §3.5 四处窄处） | ①② | 这次复做四个变异：三处还活着、一处已被后来的用例钉住 | TC-E-06 |
-| 11 | glossary 数据区带对齐冒号的分隔行成幻影条目 | ① §1.2 #19 | 跳过分隔行用"首列以 `-` 起头"（`termbase.mjs`） | TC-E-07 |
-| 12 | 选样结论带「结论：」前缀时终检 G4 不再报 | ① §1.2 #20 | `PM_SKIPPED_START_RE` 直接判结论串起头 | TC-E-07 |
-| 13 | `projectionFor` 只认 ``` 不认 `~~~` | ① §1.2 #21 | `handoff.mjs` 自带一条只剥 ``` 的正则 | TC-E-07（§6 ⑥） |
-| 14 | 文献块没有 KEEP 豁免（代码一半）、R23 子串触发 | ① §1.2 #14 #15 | 没变；已交付运行上 Step 5 的 en-residue 现为 0 | §5 |
-| 15 | staging 残留、re-keying 两件、6.5 段跳过条件、词典形译名、`stripMechanical` 副作用 | ① §1.2 #6 #12 #13 #16 #17 #18 | 没变；没有新证据 | §5 |
-| 16 | 重复 dispatch 误烧一轮冻结窗补审 | ④ wsp REPORT | 操作失误；事件流里两条派发无法机械分辨"误发" | §5 |
-| 17 | Step 5「译文独有代码（疑似误改）」的措辞 | ④ wsp notes | 原文被 Jina 拉平、译文补围栏时属预期，却写"疑似误改" | §5 |
+| 3 | 清单 ③"标题跳级"不对照原文 | ③ | `checkFormat(mergedText)` 只看译文 | TC-E-02 |
+| 4 | 清单 ⑥ 接缝、⑦ 首段抽样取到机械块；⑦ 对"标题 + 锚行 + 正文同段"取不到正文 | ③ | ⑥ 用 `proseOnly`（剥 ``` 围栏与行内代码），⑦ 用原文、什么都不剥；⑦ 的跳过表只有标题 / 锚行 / 围栏 / 表格，按段首判 | TC-E-02 |
+| 5 | Step 5"括注数 > 10"告警 21 / 30 个 chunk 出声 | ③ | `countEnglishAnnotations(translatedText)`：整份译文、不看围栏、机械类与原文自带的括号都算（`verify-mech.mjs`） | TC-E-03（§6 ②） |
+| 6 | 括注重复落在没登记进精选表的界面标签上（wsp 的 `Reasoning`） | ③ | 同 chunk：`duplicateAnnotations`；跨 chunk：status 按各 chunk 台账保留集找同键（`findDuplicateKeeps`） | TC-E-04（§6 ③） |
+| 7 | "审校派发 > 90（§12 重评线）"4 / 5 个运行超过 | ③④ | `DISPATCH_WARN_MAX = 90`（`status.mjs`）；出处是提案 §12 的一次性迁移场景 | TC-E-05（§6 ④） |
+| 8 | 已交付运行出"S2⑤ 对账 WARN：mtime 晚于 events 末事件" | ③ | 比的是文件 mtime 与末事件时间；git 拉取 / 检出会把 mtime 刷新 | TC-E-05 |
+| 9 | `dispatchTotal` 计数器除了那条 WARN 没有使用方 | 评审 | `deriveCounters` 里累加（`status.mjs` :269–275），只有 :575 的判定与它的用例读它；终检的 `REPORT.md` 不读（grep 为 0） | TC-E-05（随 WARN 一起删） |
+| 10 | 终检每重跑一次都冲掉 `REPORT.md` 的人工段 | ③ | `final-gate.mjs` 写 `REPORT.md` 时不看旧件（第 782 行）；人工段是主 agent 事后按 `references/delivery-template.md` §三追加的 | TC-E-06（§6 ⑤） |
+| 11 | 用例补缺（S30 的可选项；`evaluation-TC-A.md` §3.5 四处窄处） | ①② | 这次复做四个变异：三处还活着、一处已被后来的用例钉住 | TC-E-07 |
+| 12 | glossary 数据区带对齐冒号的分隔行成幻影条目 | ① §1.2 #19 | 跳过分隔行用"首列以 `-` 起头"（`termbase.mjs`） | TC-E-08 |
+| 13 | 选样结论带「结论：」前缀时终检 G4 不再报 | ① §1.2 #20 | `PM_SKIPPED_START_RE` 直接判结论串起头 | TC-E-08 |
+| 14 | `projectionFor` 只认 ``` 不认 `~~~` | ① §1.2 #21 | `handoff.mjs` 自带一条只剥 ``` 的正则 | TC-E-08（§6 ⑥） |
+| 15 | 剥离正则抄了三份（`stripMechanical`、`candidateView`、`fenceAwareAnnotationMatches` 各一份，`projectionFor` 还有半份） | 评审 | termbase.mjs 的注释写着"改其一必须同改另一" | TC-E-02（收成一份） |
+| 16 | 文献块没有 KEEP 豁免（代码一半）、R23 子串触发 | ① §1.2 #14 #15 | 没变；已交付运行上 Step 5 的 en-residue 现为 0 | §5 |
+| 17 | staging 残留、re-keying 两件、6.5 段跳过条件、词典形译名、`stripMechanical` 副作用 | ① §1.2 #6 #12 #13 #16 #17 #18 | 没变；没有新证据 | §5 |
+| 18 | 重复 dispatch 误烧一轮冻结窗补审 | ④ wsp REPORT | 操作失误；事件流里两条派发无法机械分辨"误发" | §5 |
+| 19 | Step 5「译文独有代码（疑似误改）」的措辞 | ④ wsp notes | 原文被 Jina 拉平、译文补围栏时属预期，却写"疑似误改" | §5 |
+| 20 | 清单 ③ 的 `checkFormat` 不看围栏（代码块里顶格的 `# 注释` 两边都算标题） | 评审 | 译文逐字保留代码块，假跳级两边相抵；5 个运行上量不出问题 | §5 |
 
 ## 2. 取证
 
@@ -49,34 +54,36 @@
 
 ### 2.1 [A] 终稿清单 ① 的命中落在什么上下文里
 
-`measure-e.mjs` [A]，视图与 ① 相同（`stripMechanical`）：
+`measure-e.mjs` [A]，视图与 ① 相同（`stripMechanical`）。归类按 S32.2 的判法（v0.1 的判法是"首字母大写就算专名"，评审后收紧，见 §11）：
 
 | 运行 | 术语 / 处 | 元信息行 | 专名 / 标识符 | 其余 |
 |---|---|---|---|---|
 | sdlc | 4 / 6 | 1 | 5 | 0 |
 | com | 4 / 7 | 0 | 7 | 0 |
 | cct | 2 / 4 | 0 | 4 | 0 |
-| soai | 13 / 22 | 0 | 21 | 1 |
+| soai | 13 / 22 | 0 | 19 | 3 |
 | wsp | 0 / 0 | 0 | 0 | 0 |
-| 合计 | 23 / 39 | 1 | 37 | 1 |
+| 合计 | 23 / 39 | 1 | 35 | 3 |
 
-- 专名 / 标识符的样子：产品名或专名的一部分——`Claude Agent SDK`、`Claude Design`、`Code Review 服务`、`OpenThoughts Agent`、`Agent Laboratory`、`Token Security`、`Frontier Security`、`Meta Compute`、`General Reasoning`、`Frozen Lake`；连字符标识符——`SWE-agent`、`Meta-Harness`、`memory-personalization`、`inventory-operations`、`pricing-promotions`。
+- 专名 / 标识符的样子：产品名或专名的一部分——`Claude Agent SDK`、`Claude Design`、`Code Review 服务`、`OpenThoughts Agent`、`Agent Laboratory`、`Token Security`、`Frontier Security`、`Meta Compute`、`General Reasoning`、`Frozen Lake`；连字符标识符——`SWE-agent`、`Meta-Harness`、`Agent-World`、`BioSecBench-Refusal`、`memory-personalization`、`inventory-operations`、`pricing-promotions`。
 - 元信息行那 1 处：sdlc 交付物开头 `> **原文**：The AI-Native SDLC playbook` 里的 `playbook`。
-- "其余"那 1 处：soai 的图表标签 `Linear attention`（大小写混排），按现规则留给决策者。
+- "其余"那 3 处都在 soai：图表标签 `Linear attention`（大小写混排）、单独一行的图表标签 `> AGENT`、品类名"当能力从 Chat 到 Coding、到 Agent、再到 Co-work"。按 v0.1 的判法后两处算专名；收紧后它们回到主表——都是不采纳一行的事。
 - **没有一处是真的漏译**。真实成本：cct 那次统稿的 notes 有一节"术语残留 14 条（区分机械保留区合法英文与散文区真残留）"，读到的几条（#01 review、#02 agent、#11 gate）都是"不采纳"；`references/unify.md` 的三段式第 2 步要求决策 subagent "逐条 采纳/不采纳 + 一句理由"。
 
-### 2.2 [B] 清单 ③⑥⑦ 取到机械块
+### 2.2 [B] 清单 ③⑥⑦ 的毛病
 
 - ③ 标题跳级（按清单同一算法量）：sdlc 原文 6 处、译文 6 处（逐项相同：2→4 ×4、1→4 ×2）；wsp 原文 2、译文 2（1→3 ×2）；cct 0 / 0。清单列出来的跳级**全是原文如此**。
 - ⑥ 接缝 25 条里 2 条的"上文末"是 SVG 源码（cct：chunk 01、03 以 `<svg>` 图结尾，`proseOnly` 不剥 SVG）。
-- ⑦ 首段抽样 30 个里 5 个是机械块：元信息引用块 2（sdlc c1、com c1：`> **原文**：…` / `> **来源**：…`）、HTML 注释 2（soai c1 `<!-- 由 …pdf 转换而来 -->`、c13 `<!-- p238 -->`）、YAML 头 1（cct c1：`--- title: …`——正是 TC-D-04 文档里不让写的那种头部）。
+- ⑦ 首段抽样 30 个里 5 个是机械块：元信息引用块 2（sdlc c1、com c1：`> **原文**：…` / `> **来源**：…`）、HTML 注释 2（soai c1 `<!-- 由 …pdf 转换而来 -->`、c13 `<!-- p238 -->`）、YAML 头 1（cct c1：`---\ntitle: …`——正是 TC-D-04 文档里不让写的那种头部）。
+- ⑦ 另有 11 个样本（soai c2–c12）是"标题 + 锚行"段，不是正文：那篇译文每一节写成 `### 标题` / `*锚行*` / `<!-- 页码 -->` / 正文，中间没有空行；跳过表按段首判，整段被跳过，样本回落到第一个段。给决策者看的是标题，不是文风。
+- 换成 S32.7–9 的取样视图与取法之后：⑥ 25 条里 6 条变、⑦ 30 个里 16 个变（`measure-e.mjs` [B2]，逐条列在 TC-E-02 的 (b) 里）。
 
 ### 2.3 [C] Step 5 的括注数告警
 
 `measure-e.mjs` [C]（每 chunk 三个数：现行计数 / 去机械类 / 原文散文里含英文的括号组）：
 
 - 现行：30 个 chunk 里 **14 个超 10、7 个"偏高"**，合计 21 个出声。
-- 机械类括注共 90 个（wsp c5 现行计数 53，去机械类后是 **0**——日志 chunk 里全是 URL）；去机械类后共 258 个；原文自带的括号共 191 个。
+- 现行计数合计 426（整份译文、不看围栏）；其中围栏外的机械类括注 90 个（wsp c5 现行计数 53，去机械类后是 **0**——日志 chunk 里全是 URL），围栏里的 78 个；去机械类后共 258 个；原文自带的括号共 191 个。
 - 只计非机械类：超 10 的 8 个 chunk。**再扣掉原文自带的括号：2 个**（wsp c1 13、c2 11——实验对话里逐句补的英文原话，正是这条告警想抓的"过注"）；"偏高"的 1 个（com c1 9）。
 
 ### 2.4 [D] status 的"审校派发 > 90"
@@ -93,12 +100,13 @@
 
 ### 2.5 [E] 括注重复落在什么上
 
-`measure-e.mjs` [E] [E2]：13 个括注、33 行（chunk × 括注）——soai 2、com 1、wsp 10。
+`measure-e.mjs` [E] [E2]（豁免集带精选表左值——与 status / 终检同一个口径）：**现行代码在 5 个运行上报 3 个括注、11 处**——soai 2 个（`AI-first`、`GPT-5.5`，各 2 处），wsp 1 个（`Reasoning`，7 处）。
 
-- wsp 的 10 个都是实验界面上的文字（按钮标签与提问原话）：`setup`、`answer`、`truth`、`reasoning`、`show the full prompt ▸`、`read full reasoning ▸`、`hide the prompt and astra's answer`……译文括注的次数与**原文里同一个英文串出现的次数基本相同**（`read full reasoning ▸`：四个 chunk 译文 1 / 3 / 1 / 2，原文 1 / 3 / 1 / 2）。
-- soai：`Codex（GPT-5.5）`、`十次中三次（GPT-5.5）`、`ai-first`——图表标签里的限定语。com：一句图注英文原话在两个 chunk 里各出现 2 次（原文也是 2 次）。
-- 所在行的形态（54 处）：**粗体标签行 37**（整行是 `**中文（English）**`），行内括注 17。
-- 这 5 个运行交付在批 A 之前，S9 是之后立的；按现在的代码，status 会把 soai 的 chunk 11、13 与 wsp 的 02–04 退回裁定（"须回 Step 4 删除该标记"），终检报 7 条 `annotation-dup`。
+- 不带精选表豁免时是 13 个括注、54 处（v0 写的是这个数）。多出来的 10 个括注 / 43 处是 wsp 实验界面上的按钮标签与提问原话（`Setup`、`Answer`、`Truth`、`Show the full prompt ▸`、`Read full reasoning ▸`……）——那次运行把它们逐个登记进了精选表，现行代码本来就豁免。译文括注的次数与**原文里同一个英文串出现的次数基本相同**（`Read full reasoning ▸`：四个 chunk 译文 1 / 3 / 1 / 2，原文 1 / 3 / 1 / 2）。
+- 漏登记的那一个：`Reasoning`（`**推理（Reasoning）**`，四个 chunk 1 / 3 / 1 / 2 处）。按现在的代码，status 出 5 行 ⚠（chunk 02 / 03 / 04"须回 Step 4 删除该标记"，chunk 02"出现 3 次"、chunk 04"出现 2 次"），终检报 5 条 `annotation-dup`。提示的修法（删标记）对界面标签是错的：原文每个实验单元都有这一行，译文每处都带才是对的。
+- 11 处的位置形态（按 S34.1 的判法量）：**粗体标签段上 7 处**（全是 wsp 的 `**推理（Reasoning）**`），**其余 4 处**都在 soai——作者简介整句里的 `（AI-first）` 2 处（`**Air Street Capital 普通合伙人，投资 AI 优先（AI-first）公司。**`，chunk 01 / 13）、图表标签的限定语 `（GPT-5.5）` 2 处（chunk 04 / 11）。
+- 另一个量过的运行 com：图注整句后附英文原话，一个 chunk 里出现 2 次——它的英文原话在精选表里，现行代码不报（不带精选表量时会算进去）。
+- 这 5 个运行交付在批 A 之前，S9 是之后立的。soai 的 2 个括注是术语括注（`AI-first` 是 作者简介里的术语、`GPT-5.5` 是模型名限定语），按 S9 该报；改译文或登记精选表都能消掉，不属于这一批。
 
 ### 2.6 [F] 留档（backlog #19 #20 #21 的现状）
 
@@ -120,112 +128,153 @@
 - 重入终检是文档里的正当流程：SKILL.md"交付后"一条的术语统一轻命令（glossary 更新 → 全稿手改 → 受影响 chunk 重跑 Step 5 → final-gate 重入），代码里也有幂等重入的分支。照现在的代码，重入一次这些人工段就没了。
 - 顺带量到的一条：已交付的 com 真实目录里 `verify-results.json` 的 mtime 是 2026-12-08（29 条记录都是 9 月的）——git 拉取 / 检出刷的；status 因此出"S2⑤ 对账 WARN … 疑有活动未落流"。在拷贝上重跑 Step 5 则会真的追加记录（com 的拷贝多了 3 条）——这是设计如此（轻命令要它记录），真实目录只读靠纪律（HANDOFF：先 `cp -a` 到 `/tmp`）。
 
-## 3. 规格（草稿——裁定后逐字并入 HANDOFF §3，S32–S39）
+## 3. 规格（定稿——立卡时逐字并入 HANDOFF §3，S32–S39）
 
-### S32 终稿清单降噪（TC-E-01；`consistency.mjs`）
+### S32 终稿清单降噪（TC-E-01 做共用件的第一步与第 1–5 条，TC-E-02 做共用件的第二步与第 6–10 条；`consistency.mjs`、`termbase.mjs`、`verify-mech.mjs`）
 
-1. **① 的视图另剥两样**：HTML 注释（`<!--[\s\S]*?-->`）与元信息行（以 `> **…**：` 起头的引用行）。只在 ① 这一处剥，`stripMechanical` 本体不动（它是 Step 5 残留英文的视图，改它会连带改判定）。
-2. **① 的命中逐处归类**，判定只有一处（新导出的纯函数 `classifyTermHit(token, left, right)`，入参是命中的词串与它左右紧邻的一个字符——判"与连字符标识符相连"要看上下文）：
-   - **专名 / 标识符**：词串里每个词都以大写字母起头，或词串与连字符标识符直接相连；
-   - **正文裸英文**：其余。
-   元信息行里的命中不归入任何一栏（视图里已经没有）。
-3. **清单 ① 分两层**：主表只列"正文裸英文"的术语，列不变，加一列**出处**（`translated-chunk-NN.md` 第 M 行，每个术语最多列前 3 处，多出的写"…共 K 处"）；主表下面一段"专名 / 标识符里的命中（不计入残留数，备查）"，每个术语一行：`术语 → 已定译法：N 处（chunk 05 L12「…上下文…」；…）`，同样最多 3 处。两层都没有时写"- 无残留。"
-4. CLI 人话行与 `--json` 的 `stats`：`术语残留 N` = 主表的术语数；另出 `stats.termFlagsProper`（专名那一层的条数）。
-5. **③ 标题跳级对照原文**：原文（`readOriginalChunks` 的拼接）里也有的跳级不列；只列译文多出来的（按"几 → 几"逐类做多次集相减）；另起一句"另有 N 处与原文相同（原文如此）"。原文不可得（`originalText == null`）时照旧全列，并写明"未对照原文"。
-6. **⑥ 接缝取样的视图**：新导出的纯函数 `sampleView(text)`——按顺序剥两种围栏、`<svg>…</svg>`、行内代码、HTML 注释、URL、裸域名（括注留着：接缝是给决策者看术语与译法的）；每项换成空格，不增删换行。
-7. **⑥ 的取法**：把 `sampleView` 的结果按空行切成段，"上文末" = 末尾起第一个去掉空白后非空的段（取其末 80 字符），"下文首" = 开头起第一个非空的段（取其首 80 字符）。整份都是机械块时写"（本 chunk 没有散文）"。
-8. **⑦ 首段抽样**：在 `sampleView` 上取第一个非空段；另外跳过以 `---` / `***` 起头的段（YAML 头与分隔线）。样本里的 HTML 注释与行内代码已由视图剥掉。
-9. 不动的：② 注释密度离群、④ 标题译法一致性、⑤ 间距清点、底料锚行（S26）、`proseOnly` 的其他调用方（只有底料锚的字符数在用）。
+**共用件**（分两步放，后面的卡取）：
 
-### S33 Step 5 的括注数告警按"译者加的括注"计（TC-E-02；`verify-mech.mjs`）
+- **保留版式的替换助手** `blankKeepNewlines(match)`（termbase 导出）：把一段替换成"等长的空白、换行照留"。掩码视图（S32 第 1 条）与 S34 的行号（S34.2）共用它。——**TC-E-01 放**，同一张卡放进 ① 的视图要用的两条正则常量（HTML 注释、元信息行）。
+- **剥离正则只留一份**：两种围栏、SVG、行内代码、HTML 注释、URL、裸域名、HTML 标签、元信息行（整行：`^[ \t]*>[ \t]*\*\*[^*]+\*\*[ \t]*[：:]` 起头到行尾）在 `termbase.mjs` 里各是一个常量（或小函数）。**TC-E-02 把其余的收拢**，各函数改取它，各取自己要的那几条：`stripMechanical` 与 `paragraphUnits` 里的 `noFence`（verify-mech）、`candidateView`、`fenceAwareAnnotationMatches`、`sampleView`；`proseOnly` 只取 ``` 围栏与行内代码两条（不加 `~~~`——它算的底料锚字符数才逐字节不变）；`projectionFor` 取两种围栏（TC-E-08，S38.3）。各函数剥离哪几样、什么顺序、替换成什么都不变，输出逐字节不变（TA10 的五个夹具、`candidateView` 的既有用例、底料锚的用例钉着）。为什么连 `stripMechanical` 与 `proseOnly` 也换：它们那两份就是 termbase.mjs 注释里"抄自 stripMechanical、改其一必须同改另一"的第二、三份，只抽一半等于再抄一遍。
 
-1. 现行 `annCount = countEnglishAnnotations(translatedText)` 换成三个数：
-   - `annTotal`：译文的英文括注总数（`countEnglishAnnotations`，口径不变，只披露）；
-   - `annTransl`：译文的**非机械类**括注数——`fenceAwareAnnotationMatches(stripHeadingAnchors(译文))` 去首尾空白后，去掉 `isExemptAnnotation(s, null)` 认定的（与括注重复、终检 G3 同一判据）；
-   - `srcParen`：原文散文里含英文的括号组数——`candidateView(原文).body` 里形如 `(…)` / `（…）` 且含 ≥ 2 个 ASCII 字母的括号组。
-2. 告警按 `added = max(0, annTransl − srcParen)` 判，阈值不动：`added > maxAnnotations` 出声，`added > maxAnnotations × 0.7` 出"偏高"。文案：`（英文）括注数：译者加的 ${added} 个（译文非机械类 ${annTransl}，原文自带 ${srcParen}）> ${maxAnnotations}：…`（后半句不变）。
-3. `--max-annotations` 与 brief 里同名键的语义随之变成"译者加的括注数上限"；"只能收紧不能放宽"的 clamp 不变。
-4. 不动的：其它告警、所有 FAIL 项、`--json` 里 `warns` / `fails` 的结构（`stats` 里加这三个数）。
+TC-E-01：
 
-### S34 括注重复不判粗体标签行（TC-E-03；`termbase.mjs`、`status.mjs`）
+1. **① 的掩码视图**：`stripMechanical(底料, [], { keepLayout: true })` 再剥 HTML 注释与元信息行（同样保留版式）。`keepLayout` 是新加的第三个参数、缺省关——开的时候每个替换串走 `blankKeepNewlines`。只在 ① 用：`stripMechanical` 的剥离规则不变（它是 Step 5 残留英文的视图，改规则会连带改判定），缺省路径逐字节不变。为什么要掩码：下面要按位置报行号，而现在的替换串是单个空格，围栏里的换行会被吃掉。
+2. **① 的命中逐处归类**，判定只有一处（`consistency.mjs` 导出的纯函数 `classifyTermHit({ token, before, after })`；token = 术语在这一处的写法，before / after = 掩码上命中所在行里命中之前 / 之后的两段文字——机械部分在掩码上是空白）→ `"proper"`（专名 / 标识符）或 `"prose"`（正文裸英文）：
+   - **专名 / 标识符**，满足其一：(a) 与连字符标识符直接相连——左右紧邻的字符是 `-`、连字符另一侧是字母或数字（`SWE-agent`、`Meta-Harness`）；(b) 词串有两个以上的词、每个词都以大写字母起头；(c) 词串只有一个词、以大写字母起头，且左右紧邻的英文词（中间只隔空白或一个顿号 / 逗号——句号不算，它隔开的是两句）以大写字母起头。
+   - **正文裸英文**：其余——小写的、大小写混排的、单独一个大写词（句首的裸术语、品类名、单独一行的图表标签）。
+   为什么 (c) 要"紧挨着另一个大写词"：单个大写词只凭首字母分不出"专名的一部分"与"句首的裸术语"，后者是真残留，要留在计数的那一层。代价：真实数据上多出 2 处进主表（§2.1），各是一行不采纳的事。与 `measure-e.mjs` [A] 的 `classifyHit` 同一判法。
+3. **清单 ① 分两层**：主表只列"正文裸英文"的术语，列不变，加一列**出处**（底料第 M 行「该行去首尾空白后的前 40 字」；底料 = 与底料锚同一份文本——`merged-draft.md`，回落时是交付物；每个术语最多列前 3 处，多出的写"…共 K 处"）；主表下面一段"专名 / 标识符里的命中（不计入残留数，备查）"，每个术语一行：`术语 → 已定译法：N 处（第 M 行「…」；…）`，同样最多 3 处。两层都没有时写"- 无残留。"
+4. CLI 与 `--json`：人话行的 `术语残留 N` = 主表的术语数；`stats.termFlags` **只含主表的术语**（每项 `{ term, declared, rawCount, sourceCount, zhCount, sites }`，sites = 出处数组）；另出 `stats.termFlagsProper: [{ term, declared, count, sites }]`。
+5. 文档：`references/unify.md` 三段式第 1 步补一句（① 分两层、专名那一层不必逐条判）。
 
-1. **粗体标签行**：括注所在的行（去首尾空白后）整行是 `**…（…）**`——以 `**` 起头、以 `**` 收尾，中间可以有另一个 `**…**` 片段；行尾允许跟 `：` / `:` / 空白。判定是新导出的纯函数 `isBoldLabelLine(line)`。
-2. 同 chunk（`duplicateAnnotations`）与终检 6.5 段：粗体标签行上的括注不进计数。做法——匹配仍用 `fenceAwareAnnotationMatches`，另按行扫一遍译文，把落在粗体标签行上的括注串收成集合，从匹配结果里去掉（不看围栏与锚行的口径不变）。
-3. 跨 chunk（status 的 `findDuplicateKeeps`）：某 chunk 台账里的保留键，如果它在这个 chunk 译文里的**每一处**括注都在粗体标签行上，就不进跨 chunk 的重复判定（它不是术语括注，是界面标签的原文）。有一处在行内，照旧判。
-4. 文档：讲括注重复的 `references/terminology.md` 离字节门 4B，**不动**；规则与理由写进 `--help` 与代码注释，运行时文档那一半放在 `references/analysis.md`——新开一小节「括注重复与界面标签」，一两句（预算够）。
-5. 不动的：机械类豁免（S9）、`annoKey`、锚行不判、阶段回落的规则、跨 chunk 的首现归属。
+TC-E-02：
 
-### S35 status 的两条告警（TC-E-04；`status.mjs`）
+6. **③ 标题跳级对照原文**：原文（`readOriginalChunks` 的拼接）里也有的跳级不列；只列译文多出来的（按"几 → 几"逐类做多次集相减）；另起一句"另有 N 处与原文相同（原文如此）"。原文不可得（`originalText == null`）时照旧全列，并写明"未对照原文"。已知局限不修：`checkFormat` 不看围栏，代码块里顶格的 `# 注释` 两边都算标题（原文里 sdlc 91 行"标题"有 24 行在围栏内、wsp 45 行有 17 行）；译文逐字保留代码块，假跳级两边相抵。
+7. **⑥⑦ 的取样视图** `sampleView(text)`（termbase 导出）：原文去掉机械块——两种围栏（整块，取共用件的常量；比 `proseOnly` 多认一种 `~~~`，已交付运行里行首 `~~~` 围栏 0 行）、`<svg>…</svg>`、HTML 注释、元信息行（整行）、文件开头的 YAML 头（首行是 `---`、到下一条 `---` 线，含两头；**第一条 `---` 之后那一行得是"键: 值"**——以分隔线开头的 chunk 不算，否则会把开头的正文整段剥掉）。行内代码、括注、URL、裸域名、HTML 标签都留着——取样是给决策者看术语、译法与文风的，剥掉会剩下 `[ ]( ) 公开了…`、`属于  或提示词` 这种残句。与现行比：⑥ 原来用 `proseOnly`（剥 ``` 围栏与行内代码）——换视图后多剥四样、多认 `~~~`、行内代码回来；⑦ 原来用原文、什么都不剥。
+8. **⑥ 的取法不变**：视图 `trim()` 后的末 / 首 80 字符。只换视图，不按段取——按段取的话，以一行短标记收尾的 chunk（`__02__`、`实验 2`）就只剩那几个字。
+9. **⑦ 首段抽样**：保留现有的跳过表（标题 / 锚行 / 围栏 / 表格行起头的段）；每一段先去掉开头的标题行与锚行（连续几行都去），剩下的部分才参与判断——否则"标题 + 锚行 + 正文同段"的 chunk（soai）永远落到标题段；在视图上取第一个非空段；另外跳过以 `---` / `***` 起头的段（分隔线）。所有段都被跳过时回落到第一个段（现行行为）。
+10. 不动的：② 注释密度离群（五份清单上都是"无离群"，原始计数不动）、④ 标题译法一致性、⑤ 间距清点、底料锚行（S26）。`proseOnly` 只换正则的来源（取共用的 ``` 围栏与行内代码两条常量），输出不变——它算的底料锚字符数逐字节不变。
 
-1. **重评线退役**：删掉 `DISPATCH_WARN_MAX` 与它那条 WARN（人话行与 `--json` 的 `state.warnings` 同源）；`dispatchTotal` 计数器留着（`REPORT.md` 的消耗对账在用）。`scripts/test/README.md` 的 P3 行与 `status.test.mjs` 那条用例随之删。
-2. **已交付不出对账 WARN**：交付物在场（`globals.delivered`）时不出"S2⑤ 对账 WARN … 疑有活动未落流"——已交付的运行没有活动可丢，mtime 晚是 git 拉取 / 检出的常态。
+### S33 Step 5 的括注数告警按"译者加的括注"计（TC-E-03；`verify-mech.mjs`）
 
-### S36 终检沿用 `REPORT.md` 的人工段（TC-E-05；`final-gate.mjs`）
+1. 三个数（与 `measure-e.mjs` [C] 同一算法）：
+   - `annTransl`：译文的非机械类括注数——`fenceAwareAnnotationMatches(stripHeadingAnchors(译文))` 去首尾空白后，去掉 `isExemptAnnotation(s, null)` 认定的（与括注重复、终检 G3 同一个函数；豁免集给空：Step 5 不读精选表，机械类之外的一律算译者的）；
+   - `srcParen`：原文散文里含英文的括号组数——`candidateView(原文).body` 里形如 `(…)` / `（…）` 且含 ≥ 2 个 ASCII 字母的括号组；
+   - `added = max(0, annTransl − srcParen)`。
+   现行的 `annCount`（`countEnglishAnnotations(译文)`：整份、不看围栏）保留为披露用的 `annotationCount`，不再参与判定。
+   为什么按 chunk 总数相减就够：方向是少报（原文自带而译文照录的括号只会压低 added），它是提示不是 FAIL。
+2. 告警按 `added` 判，阈值不动：`added > maxAnnotations` → `（英文）括注数：译者加的 ${added} 个（原文自带的 ${srcParen} 个已扣除）> ${maxAnnotations}：含金句原文/引用/专名括注时正常，需语义层判定是否真过注（--max-annotations / brief 可调）`；`added > maxAnnotations × 0.7` → `（英文）括注数偏高：译者加的 ${added}/${maxAnnotations}（原文自带的 ${srcParen} 个已扣除），接近阈值`。
+3. 通过行：`✅ 机械校验通过（注释（译者加的）${added}/${maxAnnotations}，…）`。`--max-annotations` 与 brief 同名键的名字不变、语义变成"译者加的括注数上限"——`--help` 里加一句"自批 E 起按译者加的括注数计（译文的非机械类括注 − 原文自带的括号组）"；"只能收紧不能放宽"的 clamp 不变。
+4. `--json`：`warns` / `fails` 的结构不变；`stats` 保留 `annotationCount`（原始总数）与 `maxAnnotations`，加三个键 `annotationAdded` / `annotationTransl` / `sourceParens`。落盘的 `verify-results.json` 记录不带 `stats`（核过：记录的键是 failChecks / warnCount / thresholds / projectionSha…），形状不变。**既有钉子会红**：`verify-mech.test.mjs` 的 TB5-1 把 `verify()` 的 JSON 逐字节钉住——改钉住的两串：在原串的 `stats` 里按夹具手算补三个键（夹具译文没有括注；`O_BASE` 原文的括号组数手数一次、写进注释），不改成子集比较；标题里加带日期的订正注（§8 明示例外）。其它告警、所有 FAIL 项不动。
 
-1. 写 `REPORT.md` 之前，若工作目录里已有 `REPORT.md`：取**人工尾段** = 旧件里机器段最后一节（`## audit 使用说明`——与本次渲染的机器段最后一节同名；取它在旧件里的**第一次**出现，人工段末尾可能再有一个同名标题——交付的 com、cct 就是这样）之后，从第一个二级标题（`## `）起到文件末尾的全部文本；取不到（没有这个标题、或它之后没有二级标题）= 没有人工尾段。
-2. 新 `REPORT.md` = 本次渲染的机器段 + 人工尾段（原样，前面的空行一并带着）。没有旧件、或旧件没有人工尾段时，与现在逐字节相同。
-3. 沿用时在 stdout 的摘要后出一行 `ℹ REPORT.md 沿用了旧件的人工段（N 行，从「<第一个标题>」起）——重入后请复核`；`--json` 里带 `carriedHumanLines: N`。
-4. 不动的：机器段的内容、PASS 时的改名与守卫（R18-⑥）、事件、退出码；`verify-mech.mjs` 不动（追加记录是术语统一轻命令要的）。
+### S34 括注重复不判界面标签（TC-E-04；`termbase.mjs`、`status.mjs`、`final-gate.mjs`）
 
-### S37 用例补三处（TC-E-06；`termbase.test.mjs`、`final-gate.test.mjs`）
+1. **粗体标签段**：括注所在的行以粗体起头（前面只允许空白或列表符号），括注落在这行开头连着的某个粗体段里（段与段之间只允许空白），该段的内容是「中文（English）」加可选的冒号（`：` / `:`），且**中文部分不含句号「。」与分号「；」**。为什么这样划：界面标签是词组或问句，不带句号——`**实验设置（Setup）**`、`**回答（Answer）** 游戏：…`（标签后跟同行的说明文字）、`*   **真值（Truth）：**每个头…`（列表项）、`**…？（Which game …?）**`（界面上的提问）；粗体整句——图注、作者简介——带句号，其中的括注是术语括注或照录的原文，不是标签的一部分（§2.5 的 soai 两处）。不做"是不是中文"的判定：「中文部分」只是括号前的一段非括号字符，可以是 `Claude Code`、带问号 / 顿号 / 逗号的一句；粗体整句的句号在粗体外面时（`**…（Term）**。`）也会算标签——已知边界，不处理。
+2. **判法只有一处**：新导出的纯函数 `labelAnnotationMatches(text)`（`termbase.mjs`）→ `[{ s, lineNo, onLabel }]`。括注的取法与 `fenceAwareAnnotationMatches(stripHeadingAnchors(text))` 是同一条正则、同样不看围栏与锚行；为了拿到行号，它在"围栏换成等长空白、换行照留"的掩码上取（用 S32 共用件的替换助手）——不是字面复用那个把围栏换成一个空格的函数。用例钉：多行围栏的夹具上，它给出的括注串序列与 `fenceAwareAnnotationMatches(stripHeadingAnchors(text))` 逐条相同，行号与原文对得上。
+3. 同 chunk（`duplicateAnnotations`）与终检 6.5 段：**按位置**去掉 `onLabel` 的那些再计数——不按括注串去掉。同一个括注串在同一 chunk 里既出现在标签段上、又出现在别处时，别处那一处照数。返回值与现在同形（`[{ key, count }]`）。
+4. 跨 chunk（status 与终检的 `findDuplicateKeeps`）：某 chunk 台账里的保留键，在这个 chunk 译文里**至少有一处、且每一处**括注都在标签段上时，不进跨 chunk 的重复判定（它不是术语括注，是界面标签的原文）；有一处在别处，照旧判。零处不算——台账有、译文无是另一种不一致（终检 G3 另报），不能在这里被静默放过。做法：两个调用方在组 ledgers 时，用同一个纯函数的薄封装 `labelOnlyKeys(text)` 把这样的键从该 chunk 的 `keep` 里减掉再传；`findDuplicateKeeps` 的签名与既有用例一字不动。
+5. 文档：讲括注重复的 `references/terminology.md` 离字节门 4B，**不动**；规则与理由写进代码注释与 `references/analysis.md`——新开一小节「括注重复与界面标签」，两三句；`final-gate.mjs` 的 `--help` 里列豁免项的那一句同步加上"粗体标签段上的括注"。
+6. 不动的：机械类豁免（S9）、`annoKey`、锚行不判、阶段回落的规则、跨 chunk 的首现归属。
 
-只加断言，不改判定：① `candidateView` 剥 URL——`https://localhost:8080/AdminPanel`、`http://192.168.1.1/AdminPanel` 里的 `AdminPanel` 不进正文视图；② 剥 HTML 标签——`<img alt="OpenRouter">` 里的 `OpenRouter` 不进正文视图；③ 终检门槛的下沿——频次 2 的未落位候选必须不报（在 `runGate` 上实跑，作"频次 3 必须报"的对照）。
+### S35 status 的两条告警（TC-E-05；`status.mjs`）
 
-### S38 零碎小修三处（TC-E-07；`termbase.mjs`、`final-gate.mjs`、`handoff.mjs`）
+1. **重评线退役**：删掉 `DISPATCH_WARN_MAX` 与它那条 WARN，连同 `dispatchTotal` 计数器（核过：除了这条 WARN 与它的用例，没有别的地方读它——终检的 `REPORT.md` 不读）；`deriveCounters` 的其余计数器不动。随之改：`status.mjs` :62–64 / :267 / :573–577 的注释与代码、`status.test.mjs` 的"S2⑦ 派发计数 >90 WARN"整条、`scripts/test/README.md` 的 P3 行与第 13 行目录树注释。`docs/improvement-proposal.md` 是当时的提案（历史文档）：§3 机械验收表 ⑦（:74）、§12 第 2 条（:204）、§13 的"P1 熔断双计量"（:209）三处各加一个带日期的括注"（≥90 重评线的观测点已于批 E 退役，HANDOFF S35）"，正文不改（TC-E-09 做）。`docs/eval-S2.md` 是当时的评估记录，不动。
+2. **已交付不出对账 WARN**：交付物在场（`inv.globals.delivered`）时 `mtimeAudit` 直接返回 null。为什么：这条检测比的是文件 mtime 与事件流末事件，分不清 git 检出与真活动（com 真实目录的 mtime 是 2026-12-08、记录全是 9 月的）；已交付的目录里前一种占压倒多数，这条 WARN 在那里只剩噪声。交付后仍然有活动（术语统一轻命令重跑 Step 5 会追加记录、终检重入），那一段靠流程自己留痕（Step 5 的 verify 事件、终检的事件），不靠这条 WARN——代码注释写这个理由，不写"没有活动可丢"。
 
-1. #19：glossary 数据区跳过分隔行的判法由"首列以 `-` 起头"换成 `SEPARATOR_RE.test(首列去空白)`——带对齐冒号的分隔行（`| :---: | ---: |`）不再成幻影条目。
-2. #20：G4 判"无实质结论"与"标 SKIPPED"之前，先去掉结论串 / 单元格起头的「结论：」「结论:」（大小写不敏感，允许「状态：」在前）。
-3. #21（§6 ⑥）：`projectionFor` 剥围栏的那条正则换成与 `candidateView` 同一条（``` 与 `~~~` 两种）——抽成 termbase 的一个常量或小函数，两处共用，不留第二份。
+### S36 终检沿用 `REPORT.md` 的人工段（TC-E-06；`final-gate.mjs`）
 
-### S39 文档与登记（TC-E-08）
+1. **取人工尾段**：导出的纯函数 `humanTailOf(oldText, machineText)`（oldText = 工作目录里已有的 `REPORT.md`，没有就传 null；machineText = 本次渲染的机器段）→ `{ tail, from, mode }`：
+   - 没有旧件 → `mode: "none"`；
+   - **常规**：旧件里第一个 `## audit 使用说明`（标题文字放进 `final-gate.mjs` 的一个常量，渲染机器段与这里共用）之后，从第一个二级标题（`^## `）那一行起到文件末尾 = 人工尾段，`from` = 那个标题的文字；
+   - **兜底**（只在旧件里**没有** `## audit 使用说明` 这一个标题时才走）：旧件里有本次机器段没有的二级标题（把机器段里全部 `^## ` 行收成集合，取旧件里不在这个集合里的第一个 `^## ` 行）→ 从那一行起到末尾照样沿用，`mode: "unknown-heading"`；
+   - 其余情况 → `mode: "none"`：有 `## audit 使用说明`、但它之后没有二级标题（旧件只有机器段——哪怕上一轮的状态不同、带着这一轮没有的「遗留 WARN」或「FAIL 清单」节，也不走兜底）；或者没有那个标题、而旧件的二级标题机器段里都有。
+   为什么兜底只认"没有那个标题"：机器段的二级标题随状态变（「FAIL 清单与打回指令」「遗留 WARN」「章 ↔ chunk 映射对账（R5）」都是条件出）——按"旧件里有机器段没有的标题"去判的话，一份只有机器段、状态不同的旧件会把旧的「遗留 WARN」整节当成人工段沿用。
+2. **新 `REPORT.md`** = 机器段（与现在逐字节相同，以单个换行收尾）+ 空行 + 标记行 + 人工尾段（从标题行起到旧件末尾，逐字节；com 机器段与人工段之间的那条 `---` 不带）。没有人工尾段时与现在逐字节相同。标记行：`> ⚠ 以下人工段沿用自旧件（重入于 <ISO 时间>，本次终检 <PASS|FAIL>）——重入后请复核，复核后删除本行`。标记行写在尾段之前、尾段从二级标题行起，所以上一次重入留下的旧标记不会落进取到的尾段——再次重入后文件里的标记行仍然只有一行。为什么要有标记：沿用的内容可能已经过期（消耗对账、遗留问题），只在 stdout 提示的话，读报告的人看不到。
+3. stdout：沿用后出 `ℹ REPORT.md 沿用了旧件的人工段（N 行，从「<标题>」起）——重入后请复核`；兜底那一路改成 `⚠ REPORT.md：没找到人工段的边界，但旧件里有本次机器段没有的二级标题——从「<标题>」起照旧沿用，请复核`。`--json` 加 `carriedHumanLines: N`（标记行不计）与 `carriedHumanMode`。
+4. 不动的：机器段的内容、PASS 时的改名与守卫（R18-⑥）、事件、退出码；FAIL 的那次重入同样沿用——人工段不该因为机器段这一轮没过就丢，标记行里写着本次是 PASS 还是 FAIL。
+5. 用例五条（标记行带时间，比对时标记行按正则匹配，其余逐字节）：(i) 来回——夹具目录 `runGate` 一次，在 `REPORT.md` 末尾追加一段人工尾段，再 `runGate` 一次，新件 = 第一遍的机器段 + 空行 + 标记行 + 那一段；(ii) 四份交付件的结构（内联夹具：机器段、`## audit 使用说明`、人工段、末尾又一个同名标题）→ 取到的从 `## 四维各一句（人工结论）` 那一行起；(iii) 兜底——旧件没有 `## audit 使用说明`、但有**两个**机器段里没有的二级标题 → `unknown-heading`，`from` 是第一个（防"取最后一个"的实现）；(iv) 不沿用——没有旧件；只有机器段的旧件（同一状态，与另跑一份的新件逐字节相同）；只有机器段、但状态不同的旧件（旧件带「遗留 WARN」节，这一轮没有）→ `mode: none`、新件与没有旧件时逐字节相同；没有 `## audit 使用说明`、其余二级标题机器段里都有的旧件 → `none`；(v) 第二次重入后文件里的标记行仍只有一行。
 
-`references/unify.md` 三段式第 1 步补一句（① 分两层、专名里的命中不必逐条判；⑥⑦ 取样已避开机械块），"交付后"那一句补半句（重入终检会沿用 `REPORT.md` 的人工段、要复核）；`references/analysis.md` 补 S34 的理由一句与 #21 的说法订正（若 ⑥ 选"修"）；`SKILL.md` 不动（离门 73B）；`scripts/test/README.md` 新开 `## TC-E 判据`、改 P3 行；WORKLOG 加批 E 条目；HANDOFF 的登记。
+### S37 用例补三处（TC-E-07；`termbase.test.mjs`、`final-gate.test.mjs`）
+
+只加断言，不改判定：① `candidateView` 剥 URL——`https://localhost:8080/AdminPanel`、`http://192.168.1.1/AdminPanel` 里的 `AdminPanel` 不进正文视图；② 剥 HTML 标签——`<img alt="OpenRouter">` 里的 `OpenRouter` 不进正文视图；③ 终检门槛的下沿——频次 2 的未落位候选必须不报（在 `runGate` 上实跑，作"频次 3 必须报"的对照）。三个变异（§2.7 的 M1 / M2 / M4）评审时在代码副本里重做过，仍然全绿。
+
+### S38 零碎小修三处（TC-E-08；`termbase.mjs`、`final-gate.mjs`、`handoff.mjs`）
+
+1. #19：glossary 数据区跳过分隔行的判法由"首列以 `-` 起头"换成"首列去掉**所有**空白后命中 `SEPARATOR_RE`"（与表头判定 :89、第二张表头 :99 同一个判法）。**两处行为变化**：带对齐冒号的分隔行（`| :---: | ---: |`）不再成幻影条目；首列以 `-` 起头的非分隔行（夹具里的 `-dash-first`）开始成条目——后者是接受的：这种行以前是靠"以 `-` 起头就跳"顺带跳掉的，不是规则。既有用例 `termbase.test.mjs` :208–226 的期望值因此要加一行（§8 明示例外，标题加带日期的订正注），两处变化各钉一条用例。
+2. #20：G4 判"无实质结论"与"标 SKIPPED"之前，先去掉结论串 / 单元格起头的「结论：」「结论:」（允许「状态：」在前）。
+3. #21（§6 ⑥）：`projectionFor` 剥围栏改用 S32 共用件里的两条围栏常量（``` 与 `~~~`）——这张卡只换 import，不留第二份。
+
+### S39 文档与登记（TC-E-09）
+
+运行时文档的句子归各自的卡：`references/unify.md` 三段式第 1 步那一句（TC-E-01）、"交付后"那一句——重入终检会沿用 `REPORT.md` 的人工段，最前面多一行标记，复核后删掉（TC-E-06）；`references/analysis.md` 的小节「括注重复与界面标签」（TC-E-04）与 #21 的说法订正——`projectionFor` 现在认 `~~~`（TC-E-08）。TC-E-09 做其余的并核过前面各卡写的句子都在：`docs/improvement-proposal.md` 三处带日期的括注（S35.1）、`scripts/test/README.md` 新开 `## TC-E 判据`、WORKLOG 加批 E 条目、HANDOFF 的登记——**S9、S11 各加一条带日期的订正注**（S34 改了 S9"同一括注出现 ≥2 次"的字面：标签段上的不计；S32 改了 S11"① 的视图"的字面：再剥 HTML 注释与元信息行），S32–S39 进 §3，卡进 §4.7。`SKILL.md` 不动（离门 73B）。
 
 ## 4. 卡片划分、顺序与依赖
 
-顺序：01 → 02 → 03 → 04 → 05 → 06 → 07 → 08。01–07 互不依赖（03 与 07 都动 `termbase.mjs`，串行做）；08 收尾。每张卡的"评估标准"四条同型：(a) 新用例对改前的树实跑、恰红在该卡新增行为的那条断言上（钉子全绿）；(b) 5 个已交付运行的 `/tmp` 拷贝上按下面的口径对拍；(c) 变异各有用例变红；(d) 完整 run.sh、sizes。下面只写各卡特有的部分。
+顺序：01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09。按这个顺序做。依赖：02 取 01 放进 `termbase.mjs` 的共用件；04 取 01 的替换助手与 02 收拢的围栏常量；08 取 02 收拢的围栏常量——所以 01 在 02 前、02 在 04 与 08 前，不能换；03 / 05 / 06 / 07 不依赖别的卡（01 / 02 / 04 / 08 都动 `termbase.mjs`，01 / 02 / 03 都动 `verify-mech.mjs`，串行不冲突）；09 收尾。每张卡的"评估标准"四条同型：(a) 新用例对改前的树实跑——下面逐卡写明哪些断言改前必须红、哪些改前就是绿（钉子）；(b) 5 个已交付运行的 `/tmp` 拷贝上按下面的口径对拍；(c) 变异各有用例变红；(d) 完整 run.sh、sizes。
 
-### TC-E-01 终稿清单降噪（S32）
+### TC-E-01 清单 ① 分层与出处（S32 共用件与第 1–5 条）
 
-- **任务产出**：`scripts/consistency.mjs`、`scripts/test/unit/consistency.test.mjs`、`references/unify.md`。
-- **(b) 对拍口径**（五份清单 diff）：① 主表 sdlc / com / cct / soai / wsp = 0 / 0 / 0 / 1 / 0 行（soai 留 `linear attention`），专名那一层 = 5 / 7 / 4 / 21 / 0 处，与 `measure-e.mjs` [A] 逐处相同；③ sdlc 6 → 0、wsp 2 → 0（各多一句"另有 N 处与原文相同"）；⑥ cct 两条接缝的"上文末"不再是 SVG；⑦ 5 个机械块样本换成正文段；②④⑤ 与底料锚行逐字不变。
-- **(c) 变异**：归类函数改成"只认全大写"→ 恰红（`Agent SDK` 那类落回主表）；③ 不做多次集相减而做整类清零 → 恰红（原文 1 处、译文 3 处的夹具）；`sampleView` 不剥 SVG → 恰红。
+- **任务产出**：`scripts/consistency.mjs`、`scripts/verify-mech.mjs`（`stripMechanical` 的 `keepLayout` 选项）、`scripts/termbase.mjs`（替换助手、HTML 注释与元信息行两条正则常量）、`scripts/test/unit/consistency.test.mjs`（另在 `verify-mech.test.mjs`、`termbase.test.mjs` 各加几条断言）、`references/unify.md`。
+- **(a) 改前必须红**：主表只含正文裸英文、专名层另列（`这是 Introduction 的正文` 在主表；`Claude Agent SDK` 里的 `Agent` 在专名层；单独一句的 `Agent` 在主表）；出处的行号（多行围栏之后的命中，行号与底料原文相同）；`stats.termFlags` 只含主表、`stats.termFlagsProper` 在；`keepLayout` 开时行数与输入相同。**改前就是绿**（钉子）：`consistency.test.mjs` TA11-2 的 `scan("这是 Introduction 的正文。")` → `["Introduction×1"]`（:231）与同条里"括注 / 锚行 / URL 不算残留"（:225–230）——收紧判法就是为了让这一条不动；`verify-mech.test.mjs` TA10 的五个夹具（`keepLayout` 缺省关）。
+- **既有断言要改**（三处，都是 ① 的表多了出处列）：TA11-1 :204–205（表头、整行）、TA11-3 :296、TA11-5 :320。
+- **(b) 对拍口径**：五份清单 diff——① 主表 sdlc / com / cct / soai / wsp = 0 / 0 / 0 / 2 / 0 行（soai 留 `agent` 2 处、`linear attention` 1 处），专名层 = 5 / 7 / 4 / 19 / 0 处。对拍对象是 `--json` 的 `stats`（两张表的条数、每个术语的处数与出处行号——清单文本每个术语最多列 3 处，列不出全部），与 `measure-e.mjs` [A] 相同；清单文本只有 ① 那一节变。Step 5 的 30 份 `--json` 逐字节不变。
+- **(c) 变异**：归类函数改成"只认全大写" → 恰红（`Agent SDK` 那类落回主表）；去掉 (c) 里"紧邻大写词"那一条（回到 v0.1 的判法）→ 恰红（单独一个大写词进了专名层）；掩码视图不保留换行 → 恰红（多行围栏之后的命中，行号错）；元信息行不剥 → 恰红。
 
-### TC-E-02 Step 5 括注数告警（S33）
+### TC-E-02 清单 ③⑥⑦ 与剥离正则（S32 第 6–10 条）
+
+- **任务产出**：`scripts/consistency.mjs`（③⑥⑦ 的改动；`proseOnly` 改取常量）、`scripts/termbase.mjs`（`sampleView`；其余剥离正则常量；`candidateView`、`fenceAwareAnnotationMatches` 改取常量）、`scripts/verify-mech.mjs`（`stripMechanical`、`paragraphUnits` 的 `noFence` 改取常量）、`scripts/test/unit/consistency.test.mjs`（另在 `termbase.test.mjs`、`verify-mech.test.mjs` 各加几条）、`references/unify.md`（三段式第 1 步里"⑥⑦ 取样已避开机械块"半句）。
+- **(a) 改前必须红**：③ 原文也有的跳级不列（原文 1 处、译文 3 处的夹具 → 只列 2 处）；⑥ 末尾是 SVG 的 chunk，"上文末"是 SVG 之前的正文；⑦ 开头是元信息块 / HTML 注释 / YAML 头的 chunk，样本是正文段；⑦ "标题 + 锚行 + 正文同段"的 chunk，样本是正文首句；以 `---` 分隔线开头、下一行不是"键: 值"的 chunk，视图不剥它（反例）；行内代码留在样本里（`属于 `CLAUDE.md` 或提示词`）。**改前就是绿**（钉子）：`candidateView`、`stripMechanical`、`paragraphUnits`、`proseOnly` 的既有用例（含底料锚的字符数）——改取常量后输出逐字节不变。
+- **(b)**：③ sdlc 6 → 0、wsp 2 → 0（各多一句"另有 N 处与原文相同"）；⑥ 25 条里 6 条变——cct 的 2 条（1↔2、3↔4）"上文末"从 SVG 源码变成它前面的正文，sdlc 的 2 条（1↔2、2↔3）是窗口里原先被剥掉的行内代码回来了（`c.md`、`intent.md`），soai 的 2 条（3↔4、8↔9）只是窗口里的页码注释被去掉——其余 19 条逐字不变；⑦ 30 个里 16 个变——5 个机械块样本（sdlc c1、com c1、soai c1、soai c13、cct c1）换成正文段，soai 另外 11 个（c2–c12）从"标题 + 锚行"段换成正文首句——其余 14 个逐字不变（`measure-e.mjs` [B2]）；②④⑤ 与底料锚行逐字不变。
+- **(c) 变异**：③ 不做多次集相减而做整类清零 → 恰红；`sampleView` 不剥 SVG / 不剥元信息行 / 不剥 YAML 头 → 各恰红一条；把以 `---` 分隔线开头的 chunk 当 YAML 头剥掉 → 恰红；⑦ 不去掉段首的标题行 → 恰红（同段的夹具）。
+
+### TC-E-03 Step 5 括注数告警（S33）
 
 - **任务产出**：`scripts/verify-mech.mjs`、`scripts/test/unit/verify-mech.test.mjs`。
-- **(b)**：30 个 chunk 的 `fails` 逐条不变（16 条）；`warns` 里括注数告警 21 → **3**（wsp c1 13、c2 11 超阈值，com c1 9 偏高），"译文独有代码" 3 条不变。
-- **(c) 变异**：不扣原文括号 → 恰红（夹具原文自带 8 个括号、译文 9 个）；不去机械类 → 恰红（夹具译文里 3 个 URL 括注）。
+- **(a) 改前必须红**：原文自带括号的夹具按 `added` 判；clamp（原文括号多于译文非机械类 → `stats.annotationAdded === 0`、通过行写 `注释（译者加的）0/N`）；两条告警文案与通过行；`stats` 的三个新键。**改前就是绿**（钉子）：TB5-1 的 `KEEP_PINNED`——keep-list 的 FAIL 一条不变。
+- **既有断言要改**：TB5-1 的两串（`stats` 手算补三个键；标题加带日期的订正注）。
+- **(b)**：30 个 chunk 的 `fails` 逐条不变（16 条）；`warns` 里括注数告警 21 → 3（wsp c1 13、c2 11 超阈值，com c1 9 偏高），"译文独有代码" 3 条不变；`stats.annotationAdded` 与 `measure-e.mjs` [C] 的逐 chunk 数相同。
+- **(c) 变异**：不扣原文括号 → 恰红（夹具原文自带 8 个括号、译文非机械类 9 个）；不去机械类 → 恰红（夹具译文里 3 个 URL 括注）；去掉 `max(0, …)` → 恰红（夹具原文括号 8 个、译文非机械类 3 个——30 个真实 chunk 里 20 个是这种形态）。
 
-### TC-E-03 括注重复不判粗体标签行（S34）
+### TC-E-04 括注重复不判界面标签（S34）
 
-- **任务产出**：`scripts/termbase.mjs`、`scripts/status.mjs`、`scripts/test/unit/termbase.test.mjs`、`scripts/test/unit/status.test.mjs`、`scripts/test/unit/final-gate.test.mjs`（6.5 段的用例）、`references/analysis.md`。
-- **(b)**：status 的括注重复 ⚠ 与终检 `annotation-dup`：落在粗体标签行上的不再报（wsp 的 10 个括注里以 `measure-e.mjs` [E2] 量的形态为准，立卡时先数一遍写进卡面），行内的照报（soai 2 条）；其余输出不变。
-- **(c) 变异**：`isBoldLabelLine` 放宽成"含粗体就算" → 恰红（行内带粗体片段的括注仍应判重复）；跨 chunk 那头不查"每一处都在标签行" → 恰红。
+- **任务产出**：`scripts/termbase.mjs`、`scripts/status.mjs`、`scripts/final-gate.mjs`（6.5 段的调用点与 `--help`）、`scripts/test/unit/termbase.test.mjs`、`scripts/test/unit/status.test.mjs`、`scripts/test/unit/final-gate.test.mjs`、`references/analysis.md`（新开一小节）、`docs/term-consistency/measure/measure-e.mjs`（[E2] 的逐行副本换成 import）。
+- **(a) 改前必须红**：标签段上的括注不进同 chunk 计数（`**推理（Reasoning）**` 出现两次 → 不报；同行后面的说明文字不影响）；不进跨 chunk 判定；粗体整句（`**Air Street Capital …（AI-first）公司。**`）、行中加粗片段、表格单元格里的括注照判；"至少一处"（台账有 «foo»、译文无 → 照旧进跨 chunk 判定）；行号（多行围栏之后的括注，行号与原文相同）；`labelAnnotationMatches` 与现行取法在多行围栏夹具上逐条相同。**改前就是绿**（钉子）：`final-gate.test.mjs` TA8-1/2/3 与 `status.test.mjs` TA7-1——散文句里的括注照判重复（五个测试文件里没有标签形态的夹具，QA 位 grep 核过）。
+- **(b)**：status 的括注重复 ⚠：wsp 5 行 → 0，soai 2 行不变；终检 `annotation-dup`：7 条 → 2 条（剩 soai 的 `ai-first`、`gpt-5.5`）；其余输出不变。以新函数的实跑为准——`measure-e.mjs` [E2] 的 `onLabelSegment` 是取证用的逐行副本，与规格的文字定义一致，但不是将来的代码路径。
+- **(c) 变异**：标签段判成"行里有粗体就算" → 恰红；跨 chunk 那头不查"每一处都在标签段上" → 恰红；不查"至少一处" → 恰红；按括注串去掉而不按位置 → 恰红（同一括注串既有标签段上的一处、又有别处的一处）。
 
-### TC-E-04 status 的两条告警（S35）
+### TC-E-05 status 的两条告警（S35）
 
-- **任务产出**：`scripts/status.mjs`、`scripts/test/unit/status.test.mjs`、`scripts/test/README.md`（P3）。
-- **(b)**：sdlc / cct / soai / wsp 的人话段少一行"审校派发 N >90"；com 少一行"S2⑤ 对账 WARN"；其余行逐字不变（`--json` 的 `state.warnings` 同步）。
+- **任务产出**：`scripts/status.mjs`、`scripts/test/unit/status.test.mjs`、`scripts/test/README.md`（P3 行与第 13 行）。
+- **(a) 改前必须红**：91 次派发不出声；交付物在场时不出对账 WARN。**改前就是绿**（钉子）：`status.test.mjs:902`（未交付的运行照出对账 WARN）；其余计数器（`dispatchedSinceSessionEnd` 等）的既有用例。
+- **既有用例删除**：`status.test.mjs:926–947` 整条（全批唯一删掉的一条）。
+- **(b)**：sdlc / cct / soai / wsp 的人话段少一行"审校派发 N >90"；com 少一行"S2⑤ 对账 WARN"；其余行逐字不变（`--json` 的 `state.warnings` 同步；`state.counters` 少一个 `dispatchTotal` 键）。
 
-### TC-E-05 终检沿用 `REPORT.md` 的人工段（S36）
+### TC-E-06 终检沿用 `REPORT.md` 的人工段（S36）
 
-- **任务产出**：`scripts/final-gate.mjs`、`scripts/test/unit/final-gate.test.mjs`、`references/unify.md`。
-- **(b)**：五份**新鲜**拷贝上跑终检：`REPORT.md` = 现行代码渲染的机器段（与 §2 取证时那份逐字节相同）+ 旧件的人工尾段（与交付件里从「四维各一句（人工结论）」起到末尾逐字节相同；sdlc 没有人工尾段 → 整份与现行输出逐字节相同）；stdout 多一行 ℹ。
-- **(c) 变异**：人工尾段的起点改成"旧件里第一个二级标题"→ 恰红（机器段的「覆盖明细」被当成了人工段）。
+- **任务产出**：`scripts/final-gate.mjs`、`scripts/test/unit/final-gate.test.mjs`、`references/unify.md`（"交付后"那一句）。
+- **(a) 改前必须红**：S36.5 的五个用例（来回、四份交付件的结构、兜底、不沿用的四种旧件、标记行只有一行）。
+- **(b)**：五份新鲜拷贝上跑终检：`REPORT.md` = 现行代码渲染的机器段（与 §2 取证时那份逐字节相同）+ 空行 + 标记行（按正则比）+ 旧件从「四维各一句（人工结论）」标题行起到末尾（逐字节；com 的那条 `---` 不带）；sdlc 没有人工尾段 → 整份与现行输出逐字节相同；stdout 多一行 ℹ。
+- **(c) 变异**：尾段起点改成"旧件里第一个二级标题" → 恰红（机器段的「覆盖明细」被当成了人工段）；兜底那一路删掉 → 恰红；兜底的触发写成"旧件里没有那个标题、或者它之后没有二级标题" → 恰红（状态不同的旧件被当成有人工段）；兜底取最后一个未知标题 → 恰红；不写标记 → 恰红；取尾段那一头不读共用的常量 → 恰红。
 
-### TC-E-06 用例补三处（S37）
+### TC-E-07 用例补三处（S37）
 
-- 只动两个测试文件。验收 = §2.7 的 M1、M2、M4 各恰红新增的那一条，其余全绿。
+- **任务产出**：`scripts/test/unit/termbase.test.mjs`（`candidateView` 剥 URL、剥 HTML 标签的两条断言）、`scripts/test/unit/final-gate.test.mjs`（门槛下沿的对照）。只加断言，不改判定，不动 `scripts/` 下的程序。
+- **(a) 改前就是绿**：三条新断言钉的是现行判定——`https://localhost:8080/AdminPanel`、`http://192.168.1.1/AdminPanel` 里的 `AdminPanel` 不在正文视图；`<img alt="OpenRouter">` 里的 `OpenRouter` 不在正文视图；频次 2 的未落位候选不报（"频次 3 必须报"的既有用例是对照）。
+- **(b)**：没有对拍（不改程序）；两个测试文件各自跑一遍，除新增的三条外全绿（预计 `termbase.test.mjs` 98 → 100、`final-gate.test.mjs` 75 → 76）。
+- **(c) 变异**：§2.7 的 M1 / M2 / M4 各在代码副本里做一遍——恰红新增的那一条、其余全绿（M1 删"剥 URL"、M2 删"剥 HTML 标签"、M4 把 `minFreq: 3` 改成 2）。
 
-### TC-E-07 零碎小修三处（S38）
+### TC-E-08 零碎小修三处（S38）
 
+- **任务产出**：`scripts/termbase.mjs`（#19）、`scripts/final-gate.mjs`（#20）、`scripts/handoff.mjs`（#21）、`scripts/test/unit/termbase.test.mjs`、`scripts/test/unit/final-gate.test.mjs`、`scripts/test/unit/handoff.test.mjs`、`references/analysis.md`（#21 的说法订正）。
+- **(a) 改前必须红**：四条新断言（带对齐冒号的分隔行不成条目；`-` 起头的非分隔首列成条目；「结论：跳过」判无实质结论；`~~~` 围栏里的词不进投影）。
+- **既有断言要改**：`termbase.test.mjs:208–226`「parseGlossary：数据行迁移前后逐条不变」——夹具里的 `-dash-first` 开始成条目，期望值加一行、标题加带日期的订正注（S38.1）。
 - **(b)**：已交付运行上 glossary 解析、终检 G4、投影重推导逐字节不变（三处在 5 个运行里都是 0 命中）。
 - **(c)**：三处各自的变异就是"不做这个修复"——新用例对改前的树恰红。
 
-### TC-E-08 文档与登记（S39）
+### TC-E-09 文档与登记（S39）
 
-主会话做（照 TC-D-04 的做法）：文档四件 + HANDOFF + WORKLOG；每条写进运行时文档的说法先拿真实 CLI 核。
+主会话做（照 TC-D-04 的做法）：`docs/improvement-proposal.md` 三处括注、`scripts/test/README.md` 新开 `## TC-E 判据`、WORKLOG 加批 E 条目、HANDOFF 的登记；核过 01 / 02 / 04 / 06 / 08 写进运行时文档的句子都在。每条写进运行时文档的说法先拿真实 CLI 核。
 
 ## 5. 留在 backlog（不做卡）
 
@@ -233,45 +282,54 @@
 - 新登记：
   - 已交付目录里重跑 CLI 会改写可重建的产物（清单、合并稿、投影、`status.md`）并往 `verify-results.json` 追加记录——只读靠纪律；程序这一批只管住"重入终检丢人工段"这一件。
   - Step 5「译文独有代码（疑似误改）」：原文被 Jina 拉平、译文补围栏时属预期（wsp 3 条），措辞可改成"原文没有对应的围栏块——译者补的围栏请人工确认"。
-  - 括注重复豁免粗体标签行之后仍会报的行内括注：图表标签的限定语（soai 的 `（GPT-5.5）`）、逐字保留的图注原话（com）。
+  - 括注重复豁免标签段之后仍会报的（设计如此——改译文或登记精选表）：粗体整句里的括注（soai 作者简介里的 `（AI-first）`）、图表标签的限定语（soai 的 `（GPT-5.5）`）。**不豁免的两种真实形态**：不带粗体的标签行（wsp c3 的"它是怎么做到的（How does it do it）：Astra 会先…"——同一个标签在另一处带粗体；那次运行靠精选表豁免了它）——"术语（English）：说明"也是正文里术语括注的常见写法，放宽会把真括注一起豁免；表格单元格、标题行里同形的界面标签（5 个运行里没有）。界面标签作为候选仍要落位（S8），这一条不变。
+  - 终稿清单 ⑦ 对另一种元信息写法无能为力：wsp c1 的元信息块写成 `标题：…` / `URL 来源：…` / `发布时间：…` 各占一段（不是 `> **…**：` 的引用行），新旧取样视图都不剥，那个样本仍是「标题：权重空间编程的火花：…」——非本批引入（QA 位复判 n3）；要治就把元信息行的判法扩到这几种键，另立。
+  - 清单 ③ 的 `checkFormat` 不看围栏：代码块里顶格的 `# 注释` 两边都算标题（原文里 sdlc 91 行"标题"有 24 行在围栏内、wsp 45 行有 17 行）；译文逐字保留代码块，假跳级两边相抵，量不出问题——不修；要修就原文侧与译文侧都先剥围栏再判，届时 (b) 的 sdlc 6 → 0、wsp 2 → 0 要重量。
+  - `--max-annotations` 与 brief 同名键的名字没改、语义变了（S33.3）；读旧 `verify-results.json` 的人看不到区别（记录里本来就不带 stats）。
   - 候选噪声：`PAGE`（cct 站点导航残留）、`Maintain`（sdlc 生命周期列表里的词）——零信任要求显式落位，设计如此；成本是 Step 2 多写两行 keep-list。
   - 重复 dispatch 误烧一轮冻结窗补审（wsp REPORT）：操作失误；两条派发事件机械上分不出"误发"。
 
-## 6. 待裁定（v0；每件：选项用白话、建议、为什么）
+## 6. 裁定（2026-12-23，用户回"按建议"——六件全部按建议）
+
+v0 在这里列了六件，每件给白话选项与一句建议；用户 2026-12-23 回"按建议"：①②③⑤ 做、④ 退役、⑥ 顺手修，并同意送三角色评审。下表留作当时问的是什么、为什么建议这样做。③ 的"为什么"按订正后的证据改写过（豁免集带精选表：13 个括注 / 54 处 → 3 个 / 11 处，§2.5）——裁定不受影响，受益面比向用户报的时候小，向用户报评审结果时一并说明。评审没有改动任何一件裁定。
 
 | # | 事项 | 选项 | 建议 | 为什么 |
 |---|---|---|---|---|
-| ① | 清单 ① 把专名 / 标识符里的命中另列、不计入残留数（S32） | 做 / 不做 | **做** | 39 处里 37 处是专名、0 处真漏译；不做的话每个新运行的决策 subagent 都要为十几条假命中逐条写不采纳。代价：行文中大写的概念词（"Agent 数量"这种）会被归到专名那一层——它仍在清单上，只是不计数 |
+| ① | 清单 ① 把专名 / 标识符里的命中另列、不计入残留数（S32） | 做 / 不做 | **做** | 39 处里 35 处是专名的写法、3 处是标签 / 品类名、1 处在元信息行，没有一处真漏译；不做的话每个新运行的决策 subagent 都要为十几条假命中逐条写不采纳。代价：行文中大写的概念词（"Agent 数量"这种）——单个大写词留在计数的那一层（评审后收紧的判法），仍会在主表里出现 |
 | ② | Step 5 括注数告警改按"译者加的括注"计（S33） | 做 / 不做 | **做** | 21 / 30 出声的告警没人看；改后 3 / 30，剩下的正是逐句补英文原话的"过注"。阈值与 brief 键不动 |
-| ③ | 括注重复不判粗体标签行（S34） | 做 / 降为 WARN / 不做 | **做** | 界面标签的英文是标签的一部分，不是术语括注；原文自己就重复的标签，译文每处都带才是对的（wsp 那次为了迎合同类规则把单元改得不一致）。降为 WARN 治不了"退回裁定"；不做则界面多的文章每个都撞 |
+| ③ | 括注重复不判界面标签（S34——按"粗体标签段"认） | 做 / 降为 WARN / 不做 | **做** | 界面标签的英文是标签的一部分，不是术语括注；原文自己就重复的标签，译文每处都带才是对的（wsp 那次为了迎合同类规则把单元改得不一致）。现状靠把每个重复的标签登记进精选表来豁免——wsp 的 10 个标签登记了 9 个，漏掉的 `Reasoning` 就是现在的 5 行 ⚠ 与 5 条终检 FAIL，提示的修法（删标记）对标签是错的。降为 WARN 治不了"退回裁定"；不做则界面多的文章每个标签都要手工登记、漏一个就撞。代价：判法是一条行形态规则（S34.1），粗体整句、不带粗体的标签行、表格单元格、标题行里的同形括注不在豁免内 |
 | ④ | "审校派发 > 90"重评线退役（S35） | 退役 / 改按 chunk 数标定 / 不动 | **退役** | 它是提案 §12 为一次性迁移设的观测点，4 / 5 个真实运行过线；派发量由文档大小决定，不是返工成本。要留观测，补审占比才是对的量——那是另一张卡 |
 | ⑤ | 终检重写 `REPORT.md` 时沿用旧件的人工段（S36） | 做 / 不做 | **做** | 重入终检是文档里的正当流程（术语统一轻命令），现在重入一次"异常与升级记录 / 遗留问题"就没了（拷贝上实测 97 → 56 行）；没有旧件时输出不变 |
 | ⑥ | `projectionFor` 认 `~~~` 围栏（S38；backlog #21） | 这一批顺手修 / 只补文档一句 / 都不做 | **顺手修** | 一行加一条用例，和候选视图用同一条正则；修了文档那句就不用补 |
 
-另问：裁定之后要不要照批 D 的做法送三角色评审（架构 / 工程师 / QA）再定稿？**建议送**——这一批动的都是判定面和写盘，值得再看一眼；评审约需三个并行 subagent、20–30 分钟。
+评审：送（用户同意）——做法照批 D（架构 / 工程师 / QA 三个并行、互不知晓的只读评审者），记录在 §11。
 
-## 7. 判据草案（定稿后登记进 `scripts/test/README.md`）
+## 7. 判据（立卡时登记进 `scripts/test/README.md`）
 
 | # | 判据 | 防什么 |
 |---|---|---|
-| TE1 | ① 主表只列"正文裸英文"并带出处；专名 / 标识符里的命中另列、不计入；元信息行与 HTML 注释不进视图；③ 只列译文多出来的跳级；⑥⑦ 取样不含围栏 / SVG / 行内代码 / HTML 注释 / URL / YAML 头 | 把专名当漏译；原文如此的跳级；给决策者看 SVG 源码 |
-| TE2 | 括注数告警按 `max(0, 译文非机械类 − 原文括号组)` 判，阈值不变；FAIL 项一条不变 | 告警常开等于没有 |
-| TE3 | 粗体标签行上的括注不进同 chunk / 跨 chunk 重复判定；同一术语有一处在行内照判；机械类豁免不变 | 界面标签被当成重复括注 |
-| TE4 | 重评线不再出声、`dispatchTotal` 仍在；已交付的运行不出对账 WARN，未交付的照出 | 过了期的观测点；git 拉取后的假告警 |
-| TE5 | 已有 `REPORT.md` 时，重跑后人工尾段逐字节沿用、机器段与没有旧件时相同；取不到人工尾段时输出不变 | 重入终检丢掉交付报告的人工段 |
+| TE1 | ① 主表只列"正文裸英文"并带出处（底料第 M 行 + 该行前 40 字）；专名 / 标识符里的命中另列、不计入（三条判法：连字符标识符相连、多词全以大写起头、单个大写词且紧邻另一个大写词）；元信息行与 HTML 注释不进视图；③ 只列译文多出来的跳级；⑥⑦ 的取样视图不含围栏 / SVG / HTML 注释 / 元信息行 / 文件开头的 YAML 头（以分隔线开头的不算），⑦ 的样本不是标题段、锚行、表格 | 把专名当漏译；句首的裸术语被藏进不计数的那一层；原文如此的跳级；给决策者看 SVG 源码、元信息块、标题段 |
+| TE2 | 括注数告警按 `max(0, 译文非机械类 − 原文括号组)` 判（clamp 有用例），阈值不变；通过行与 `stats` 报译者加的数；FAIL 项一条不变 | 告警常开等于没有；扣成负数 |
+| TE3 | 标签段上的括注不进同 chunk / 跨 chunk 重复判定（按位置，不按括注串）；跨 chunk 要"至少一处、且每一处"都在标签段上；粗体整句（中文部分带句号 / 分号，或括注后还有字）不算标签；机械类豁免不变 | 界面标签被当成重复括注；台账有、译文无的键被静默放过 |
+| TE4 | 重评线不再出声、`dispatchTotal` 随之删除、其余计数器不变；已交付的运行不出对账 WARN，未交付的照出 | 过了期的观测点；git 拉取后的假告警 |
+| TE5 | 已有 `REPORT.md` 时，重跑后人工尾段（从标题行起）逐字节沿用、前面多一行标记，机器段与没有旧件时相同；旧件里没有边界标题、而它有机器段没有的二级标题时照样沿用并出 ⚠（有边界标题的纯机器段旧件不沿用，哪怕上一轮状态不同）；只有机器段的旧件 / 没有旧件时输出不变；渲染与取尾段共用同一个边界标题 | 重入终检丢掉交付报告的人工段；沿用的旧段没人知道它没复核 |
 | TE6 | M1 / M2 / M4 三个变异各恰红一条 | 候选视图的两步剥离与终检门槛下沿没被钉住 |
-| TE7 | 带对齐冒号的分隔行不成条目；「结论：跳过」判无实质结论；`~~~` 围栏里的词不进投影 | 三处零发生的边界 |
+| TE7 | 带对齐冒号的分隔行不成条目；`-` 起头的非分隔首列开始成条目；「结论：跳过」判无实质结论；`~~~` 围栏里的词不进投影 | 三处零发生的边界；分隔行判法的第二处变化没人知道 |
 
 ## 8. 基线影响（既有断言或夹具被改变，而不是新增）
 
-- `status.test.mjs`："S2⑦ 派发计数 >90 WARN"整条删除（④ 选退役时；`scripts/test/README.md` 的 P3 行同删）。
-- `verify-mech.test.mjs`：括注数告警的既有用例若夹具原文自带括号，期望值要按新口径改（以实现时的红绿清单为准，登记为明示例外）。
-- `consistency.test.mjs`：① 的既有夹具若命中词是大写专名，期望从主表挪到专名那一层；⑥⑦ 的夹具同理。
+逐条对到既有测试上（工程师位与 QA 位各核过一遍，主会话对着测试文件复核）：
+
+- `verify-mech.test.mjs`：TB5-1（:766 前后）钉住的 `verify()` JSON 因 `stats` 加三个键而变——重钉，标题加带日期的订正注（S33.4；明示例外）。括注数告警与通过行现在没有直接用例（只有 TB5-1 里的空 `warns`），为它们新增的用例都是新增。TA10 的五个夹具不变。
+- `consistency.test.mjs`：① 的表多了出处列——TA11-1 :204–205（表头、整行）、TA11-3 :296、TA11-5 :320 要改。① 的既有夹具命中的词全是小写（`pipeline`、`agent`、`pair`），没有一处会挪到专名那一层；TA11-2 :231 的 `Introduction`（单独一个大写词）在收紧后的判法下仍在主表，不动。
+- `termbase.test.mjs`：「parseGlossary：数据行迁移前后逐条不变」（:208–226）的夹具里有 `-dash-first`，S38.1 之后它开始成条目——期望值加一行、标题加带日期的订正注（明示例外）。
+- `status.test.mjs`："S2⑦ 派发计数 >90 WARN"（:926–947）整条删除——全批唯一删掉的一条（`scripts/test/README.md` 的 P3 行、第 13 行同删）。:902 的对账用例夹具不带交付物，不受 S35.2 影响。
+- 括注重复的既有用例（`final-gate.test.mjs` TA8-1/2/3、`status.test.mjs` TA7、`termbase.test.mjs` 里 `duplicateAnnotations` / `findDuplicateKeeps` 的用例）：夹具里没有标签形态的括注（五个测试文件 grep 为 0），S34 之后仍绿，是"防过度豁免"的钉子。
 - 其余只追加。条数变化：501 → 501 + 新增 − 1。
 
 ## 9. 约束
 
-- 测试严格串行、一次一个文件；低内存机器，subagent 至多 2–3 个（评审时）。
+- 测试严格串行、一次一个文件；低内存机器，subagent 至多 2–3 个（评审时三个并行）。
 - 字节门：`SKILL.md` 19,927B（余 73B，这一批不动它）、`references/*.md` 单件 ≤ 6,000B（`terminology.md` 余 4B，不动）。
 - 没有向后兼容分支；真实运行只读（先 `cp -a` 到 `/tmp`）。
 - 版本号与 tag 等用户开口（D12）。
@@ -283,3 +341,88 @@
 - v0 第一稿把第 9 条立成"已交付目录里终检与 Step 5 不落盘"；核对 SKILL.md 时发现它和"交付后"的术语统一轻命令打架（轻命令就是要重入终检、重跑 Step 5）——改成 S36"沿用人工段"。
 - 几条内联命令出错（读 Step 5 JSON 时把字符串当对象；两次路径写错；一条 jq 与一条 grep 在多字节文本上报错），按"出错就停"改用 `jq` 与直接命令，没有重写。
 - 规划中途用户让"停在检查点"（现场是未提交的计划、取证脚本与 HANDOFF 的检查点注），回"继续"后改完计划里五处小订正（归类函数的入参、S34 第 4 条的措辞、S36 的边界、§0 两处措辞）再入库。
+- 2026-12-23 夜：用户对 §6 回"按建议"（六件全部按建议，并同意送三角色评审）。记裁定的时候对着代码与真实数据自查，v0 → v0.1 改了八处：
+  1. **③ 的证据口径**：`measure-e.mjs` [E] 的豁免集没带精选表——13 个括注 / 54 处是"不带精选表"的数；按 status / 终检的口径是 3 个括注 / 11 处（wsp 的 10 个界面标签里 9 个登记在精选表里，本来就豁免；漏登记的 `Reasoning` 才是报出来的那一个）。脚本已改成带精选表，§2.5 与 §6 ③ 的"为什么"照新数改写。
+  2. **"粗体标签行"的定义两头不对**：v0 是"整行是 `**中文（English）**`"。真实数据里最常见的写法是"标签 + 同行的说明文字"（`**回答（Answer）** 游戏：…`），不算；粗体整句（作者简介、图注）反而算。改成"粗体标签段"（S34.1），并且按位置判、不按括注串判（S34.3）。
+  3. **① 要报行号，但 `stripMechanical` 不保留换行**（每段换成单个空格）→ 加 `keepLayout` 选项做掩码视图（S32.2）。
+  4. `sampleView` 与 `candidateView` 共用的五条正则抽成常量，不抄第三份（S32.7）。
+  5. Step 5 的 `stats` 加键会弄红钉子 TB5-1；通过行的"注释 N/M"v0 没写（S33.3–4、§8）。
+  6. S9、S11 的字面被 S34 / S32 改了，要加带日期的订正注（S39）。
+  7. S35 漏了三处还提着重评线的地方：`scripts/test/README.md` 第 13 行、`docs/improvement-proposal.md` 两处（S35.1）。
+  8. S36 的边界标题放进常量并钉一个来回用例（S36.5）。
+- 2026-12-24：v0.1 送三角色评审（三个并行、互不知晓的只读评审者，各自 8–11 分钟写完）→ 主会话复核进文档的事实 → v1（§11）。
+- 2026-12-24：修订稿交回三位复判——架构位通过（三条小的）；工程师位与 QA 位的复判在 00:52 被用量上限打断，用户让停在检查点（06:08，状态写进 HANDOFF §0.1），上限重置后、用户回"继续"时用同两位续完（没有重读）——工程师位"有条件通过"（N1 必改）、QA 位通过（8 条 minor）。按复判改完：兜底的触发收紧、标记行按正则比、YAML 头收紧、**取样视图改成保留行内代码**（⑥ 6 条 / ⑦ 16 个）、`paragraphUnits` 进共用件名单、依赖写清；请工程师位确认 N1 → 三位都通过。
+- 复核时自己查出的三处（评审没提）：① v0.1 的 S35.1 写"`dispatchTotal` 计数器留着（`REPORT.md` 的消耗对账在用）"不对——grep 全部脚本，除了那条 WARN 与它的用例没有人读它，改成一起删；② ⑦ 的首段抽样对 soai 的"标题 + 锚行 + 正文同段"取不到正文（11 个样本是标题段）——评审只看了 5 个机械块样本，这一处是拿原型对拍时才量出来的，S32.9 加了"去掉段首的标题行 / 锚行"；③ 落盘的 `verify-results.json` 记录不带 `stats`（S33 加键不改记录的形状）——工程师位列为"没核到的"，主会话对着真实记录的键核过。
+- 取样视图的写法改了两轮才对。第一版原型（照 v0.1 的 S32.7–9：剥 URL / 裸域名、⑥ 按段取尾）在 5 个运行上量出 ⑥ 8 条、⑦ 13 个样本会变，而且变得更差：链接被剥成 `[ ) 公开了…`、以短标记收尾的 chunk 只剩 `__02__`（QA 位的 M1 说的是同一件事）；第二版发现元信息行只剥到冒号、值还留着。复判后的定稿写法（只多剥 SVG / HTML 注释 / 元信息行 / YAML 头，⑥ 取法不变，⑦ 去掉段首的标题行）并进 `measure-e.mjs` [B2] 复量：⑥ 6 条、⑦ 16 个，逐条写在 TC-E-02 的 (b) 里。（第二轮原型连行内代码也照 `proseOnly` 剥掉，量出 ⑥ 4 条、⑦ 17 个；QA 位复判 n8 指出那会把 `属于 `CLAUDE.md` 或提示词` 剥成残句、与"链接不剥"的理由不对称，改成保留行内代码。）
+- 过程里的两个小插曲：第二版原型脚本第一次 `node --check` 没过（注释第二行漏了 `//`），没有修它，判法并进取证脚本后一次跑通；一条 `node -e` 误把 `consistency.mjs` 当入口执行、在读目录时报错退出（没有写盘），没有再试。
+## 11. 评审记录（2026-12-24，三角色并行、互不知晓）
+
+被评审对象是 v0.1。三个评审 subagent 各自拿到同一份草稿与同一组材料（HANDOFF 的指定行段、skill 源码与既有测试、5 个已交付运行、取证脚本），互不通信；skill 目录与 refined-stock 全程只读。三份报告全文在 `/tmp/tce/review/{arch,eng,qa}.txt`（易失）；进本文的发现都已落到 §1–§9，这里只留取舍。
+
+| 角色 | 只关心 | 判定 | 主要发现 |
+|---|---|---|---|
+| 架构 | 设计是否对、是否够小、是否与既有架构自洽 | 有条件通过 | ⑦ 的元信息引用块没有任何一条会剥掉，(b) 的"5 个机械块样本换成正文段"做不到；归类函数只给左右一个字符、单词术语全靠首字母判专名，与句首漏译不可分；剥离正则只抽了一半；`findDuplicateKeeps` 不必加选项；S36 取不到边界时会静默覆盖、沿用没有可见痕迹；文档句两头认领、01 捆了四样行为 |
+| 工程师 | 能否照草案落地、风险在哪 | 有条件通过 | S38.1 还有第二处行为变化（`-` 起头的真条目开始成条目），既有迁移钉子会红而没登记；`fenceAwareAnnotationMatches` 拿不到行号；"每一处都在标签段上"零处也算；S36 尾段边界自相矛盾（真实交付件尾段前有 `---`）、`renderReport` 没导出；`consistency.test.mjs` 里会红的四处现在就能数出来 |
+| QA | 判据可否证伪、会否放过坏实现、基线与证据 | 有条件通过 | ⑥"按段取尾"在真实数据上另有 7 条接缝跟着变且更差；没有变异钉 `max(0, …)`；`stats.termFlags` 分两层后装什么没说；§2.3 的"机械类共 90"与同行数字不同基 |
+
+三位独立复核的共同结论：§2 的数字全部复算得出（QA 位实跑 `measure-e.mjs`，并在三份新鲜拷贝上复现了 status 的 ⚠ 行数、终检的 `annotation-dup` 条数与 `REPORT.md` 的行数变化；架构位复跑了 [A] [B] [C] 的合计）；§2.7 的三个变异（M1 / M2 / M4）在代码副本里重做，仍然全绿（QA 位）；规格引用的函数、签名、调用点、行号属实（工程师位逐条核过）；新函数的落点与 S1 的依赖方向相容、没有新的环（架构位）。
+
+**主会话的复核**（对三份报告里进文档的事实）：
+
+- 架构 M1：sdlc / com 的 chunk-01 开头读过（H1、锚行、空行、`> **原文**：` / `> **来源**：`……）。
+- 架构 m1、工程师 m2、QA m4（归类函数的入参）：39 处命中连同上下文全部打出来看过；按收紧后的判法（S32.2）soai 有 2 处回到主表（"到 Agent"、`> AGENT`），其余 35 处仍是专名——`measure-e.mjs` [A] 已改成这个判法，合计 35 / 3 / 1。
+- 架构 m4、工程师 m4：com 的 `REPORT.md` 第 33–40 行读过（机器段的 `## audit 使用说明` 之后是一条 `---`，再是 `## 四维各一句（人工结论）`）；`renderReport` 确实没有导出。
+- 架构 m7：`docs/improvement-proposal.md` :204 与 :209 读过（:209 是"≥90（重评）/≥120（绝对上限）/窗 >3.5"）；≥120 与窗数在 `status.mjs` 里没有对应实现。
+- 工程师 M1：`termbase.test.mjs:208–226` 读过——夹具里有 `-dash-first`，期望值不含它。
+- 工程师 m8、QA m2：`consistency.test.mjs` 的 :204–205、:225–231、:296、:320 读过。
+- QA M1、M2：按定稿的 S32.7–9 写进 `measure-e.mjs` [B2] 复量——⑥ 25 条里 6 条变、⑦ 30 个里 16 个变（逐条在 TC-E-02 的 (b) 里）；⑦ 另有 11 个 soai 样本是"标题 + 锚行"段，是这一步才量出来的。
+- 主会话自己核的三处见 §10（`dispatchTotal` 没有使用方；记录不带 `stats`；⑦ 对 soai 的形态取不到正文）。
+- 复判之后补核的两处：工程师位 N3——`scripts/*.mjs`（不含测试）里围栏 / 行内代码的正则一共六处、五个函数（`consistency.mjs:36` 的 `proseOnly`、`handoff.mjs:50` 的 `projectionFor`、`termbase.mjs:255` 的 `fenceAwareAnnotationMatches`、`termbase.mjs:440–441` 与 `verify-mech.mjs:226–228` 的两份 `stripMechanical`、`verify-mech.mjs:370` 的 `paragraphUnits`），都在 S32 共用件的名单里，没有名单以外的副本（`verify-mech.mjs:87` 的 `extractSvg` 是提取、不是剥离，不收）；工程师位 N1——`final-gate.mjs` 渲染的二级标题里 `## 章 ↔ chunk 映射对账（R5）`、`## FAIL 清单与打回指令`、`## 遗留 WARN` 三节是条件出的（:842 / :854 / :860），边界标题 `## audit 使用说明` 在 :865。
+
+**逐条取舍**（编号为各角色报告里的编号；未列的 minor 一并采纳）：
+
+| 发现 | 取舍 |
+|---|---|
+| 架构 M1、QA M2（⑦ 的元信息块剥不掉、跳过表没写保留） | 采纳：`sampleView` 也剥元信息行与文件开头的 YAML 头，⑦ 写明保留现有跳过表（S32.7、S32.9）；TE1 补上 |
+| 架构 m1、工程师 m2、QA m4（归类函数的入参与判法） | 采纳，并按架构位的建议收紧：单个大写词要紧挨着另一个大写词才算专名；入参给命中前后的整段文字（S32.2）。真实数据上主表从 1 行变成 2 行（soai） |
+| 架构 m2（剥离正则只抽了一半） | 采纳：全批只抽一次，`stripMechanical` / `candidateView` / `sampleView` / ① 的视图 / `projectionFor` 都取 termbase 的常量（S32 共用件） |
+| 架构 m3（不给 `findDuplicateKeeps` 加选项） | 采纳：调用方预过滤（S34.4） |
+| 架构 m4（S36 取不到时静默覆盖、沿用没有可见痕迹）、工程师 m6（FAIL 的重入也沿用） | 采纳 (1)：找不到常规边界、旧件里又有机器段没有的二级标题时照样沿用并出 ⚠（S36.1、S36.3）；采纳 (2)：人工尾段最前面加一行标记，PASS / FAIL 都写明（S36.2）；**不采纳 (3)**（把边界改锚在人工段自己的首个标题）：边界仍锚在机器段最后一节，标题改名由兜底那一路与共用常量管 |
+| 架构 m5、工程师 m9（文档句两头认领；01 太大） | 采纳：运行时文档的句子归各自的卡，09 只核（S39）；01 拆成两张，全批九张 |
+| 架构 m6（"没有活动可丢"的理由不准） | 采纳：理由改写（S35.2） |
+| 架构 m7（提案里第三处提 90 线） | 采纳：:209 也加括注（S35.1） |
+| 架构 m8（`--max-annotations` 改语义） | 采纳：不改名，`--help` 加一句（S33.3） |
+| 工程师 M1（S38.1 的第二处行为变化、迁移钉子会红） | 采纳：写明两处变化，§8 登记，期望值加一行、标题加订正注，各钉一条用例（S38.1） |
+| 工程师 m1（拿不到行号） | 采纳：掩码助手进 termbase；S34.2 在保留换行的掩码上取，用例钉与现行取法逐条相同 |
+| 工程师 m3（零处也算"每一处"） | 采纳："至少一处、且每一处"（S34.4） |
+| 工程师 m4（尾段边界自相矛盾） | 采纳：尾段从标题行起到末尾，`---` 不带，S36.2 那半句删掉 |
+| 工程师 m5（`renderReport` 没导出） | 采纳：取尾段做成导出的纯函数 `humanTailOf`；来回用例走 `runGate` 两次（S36.1、S36.5） |
+| 工程师 m7（`checkFormat` 不看围栏） | **记一笔不修**：译文逐字保留代码块，假跳级两边相抵；写进 S32.6 与 §5 |
+| 工程师 m8、QA m2（`consistency.test.mjs` 里会红的断言） | 采纳：三处写进卡面与 §8；TA11-2 在收紧后的判法下不动 |
+| 工程师 m10（`status.mjs:267` 的注释） | 采纳 |
+| 工程师 m11（取样视图剥不剥 HTML 标签） | **定：都不剥**——HTML 标签、URL、裸域名留在取样视图里（QA M1 的对拍显示剥掉会把链接剥成残句），只多剥 SVG / HTML 注释 / 元信息行 / YAML 头；行内代码也留着（S32.7） |
+| 工程师 m12（对拍对象） | 采纳：写明对拍 `stats`（TC-E-01 (b)） |
+| 工程师 m13（TB5-1 重钉的做法） | 采纳：手算补键，不放松成子集（S33.4） |
+| QA M1（⑥ 按段取尾更差） | 采纳：只换视图、取法不变（S32.8）；(b) 按 [B2] 写成 6 条变 |
+| QA M3（clamp 没有变异） | 采纳：第三个变异（TC-E-03 (c)） |
+| QA M4（`stats.termFlags` 装什么） | 采纳：只含主表，专名层另出 `termFlagsProper`（S32.4） |
+| QA m1（"机械类共 90"不同基） | 采纳：§2.3 改写 |
+| QA m3（不带粗体的标签行） | **记一笔不放宽**：写进 §5——"术语（English）：说明"也是正文里术语括注的常见写法 |
+| QA m5（去掉所有空白） | 采纳（S38.1） |
+| QA m6（文案并排两个不同基的数；"偏高"的文案） | 采纳（S33.2） |
+| QA m7（不做中文判定） | 采纳（S34.1 写明） |
+| QA m8（[E2] 不是将来的代码路径） | 采纳：TC-E-04 (b) 写明以新函数实跑为准，做完后 [E2] 换成 import |
+
+**复判**（修订稿交回同三位评审者，只问各自的必改项与涉及它们的改动；报告在 `/tmp/tce/review/{arch,eng,qa}-recheck.txt`，易失）：
+
+过程：架构位先回；工程师位与 QA 位的复判在 00:52 被用量上限打断，用户让停在检查点（06:08，状态写进 HANDOFF §0.1），上限重置后、用户回"继续"时用同两位续完（没有重读）。工程师位给出"修掉 N1 即可通过"之后，主会话改完又请它只看 N1 涉及的三处，判定升为通过。
+
+| 角色 | 必改项 | 复判后的判定 | 复判带出的 |
+|---|---|---|---|
+| 架构 | M1 已解决 | **通过** | R1（取样视图对 `~~~` 的两句话不一致；`proseOnly` 自己还留着一份正则）、R2（归类 (c) 把句号算进可隔的标点）、一处措辞（§4"01–08 互不依赖"）——都已改进 v1：取样视图取两种围栏的常量，`proseOnly` / `paragraphUnits` 也改取常量；可隔的标点只剩顿号 / 逗号（[A] 复算仍是 35 / 3 / 1）；依赖写清 |
+| 工程师 | M1 已解决；m1–m5、m8、m10–m13 都落到位 | **通过**（先是"有条件通过、修掉 N1 即可通过"；N1 改后请它确认，升为通过） | N1（必改：兜底的触发有歧义，一份只有机器段、状态不同的旧件会被当成有人工段）→ 兜底只在旧件里没有边界标题时才走，(iv) 加状态不同的夹具（S36.1、S36.5）；N2（标记行带时间，"逐字节"要把它排除）；N3（`paragraphUnits` 里还有一份围栏正则）；N4（04 还取 02 的围栏常量）——四条都已改进 v1；一处行号（迁移钉子是 :208–226）已改 |
+| QA | M1–M4 全部已解决 | **通过**（附 8 条 minor，无必改） | n1（YAML 头的判法会把以分隔线开头的正文剥掉）→ 收紧成"第一条 `---` 之后那一行得是键: 值"并加反例；n8（取样视图连行内代码一起剥，会剩残句）→ **改成保留行内代码**，⑥ 变 6 条、⑦ 变 16 个；n4（没写所有段都被跳过时回落到第一段）、n5 / n6（"不叠加"那句到不了；标记行带时间）、n7（兜底夹具要两个未知标题，另加一个反例）→ 都改进 v1；n3（wsp c1 的另一种元信息写法）→ 记进 §5 |
+
+复判带出的两处设计取舍，QA 位与架构位没有再看到改后的文字：行内代码留在取样视图里（S32.7；理由与"链接不剥"相同——剥掉会剩残句）；兜底的触发收紧（S36.1；工程师位确认过）。[B2] 按改后的判法复量是 6 / 16，`measure-e.mjs` 的原型与 S32.7–9 同步改了。QA 位的 8 条 minor 没有逐条请它复核（n7 是它给出"通过"的前提，已照办）。
+
+**没核到的**（三位评审者合计，如实留档；主会话补核了的注明）：架构位——37 处专名命中只逐处看了 sdlc 的 6 处（主会话已全量核），没在拷贝上实跑 CLI、没跑测试；工程师位——没实跑 CLI 与测试，(b) 里的数字取自草稿与取证脚本（QA 位与主会话复算了其中的清单 / 括注 / 终检部分，Step 5 的 30 份 `--json` 没有人重跑），`handoff.test.mjs` 的 8 条夹具没逐条看，`dispatchTotal` 在 `REPORT.md` 里的使用与记录是否带 `stats` 没核（主会话已核）；QA 位——Step 5 的 30 份 `--json` 没重跑，final-gate 的 G4 / 6.5 段用例没逐条读（只 grep 了标签形态），HANDOFF 的相关节没读，[E2] 的反例只做了纸面推演。复判这一轮：架构位——35 处去掉句号后没有逐处重看（主会话用 [A] 复算，35 / 3 / 1 不变）、没实跑；工程师位——没实跑 CLI 与测试，(b) 的数字取自草稿与取证脚本（⑥ 4 条 / ⑦ 17 个是改成保留行内代码之前的数），`verify-mech.mjs` 里 `paragraphUnits` 以外有没有第四份剥离正则没全文件扫（主会话 grep 过，见上）；QA 位——没实跑 CLI 与测试，架构位复判后改的三处只读了文字，TC-E-06 的五个用例与 TC-E-02 的夹具只做了纸面推演；改成保留行内代码与收紧兜底之后的文字，三位都没有通读（工程师位只看了 N1 涉及的三处）。
