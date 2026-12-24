@@ -8,6 +8,9 @@
 //   - CLI 冒烟（--json / 异常目录退出 2）
 //   - TC-A-08（S11）TA11-1 / 2 / 3 / 5：① 的判定视图改 stripMechanical（括注对不算残留）+ 原文 / 译名出现次数两列
 //     （TA11-4 不适用——卡上写明 ⑧ 不接入）
+//   - TC-E-01（S32 第 1–5 条）TE1-A1…A9：① 分两层与出处——classifyTermHit 三条判法、主表只含正文裸英文 + stats.termFlagsProper、
+//     出处行号（多行围栏之后 / 截断 / 竖线转义 / 多处）、元信息行与 HTML 注释不进视图、人话行与 --json、两层都有、主表空、回落交付物；
+//     TA11-1 / 3 / 5 的三处断言加上出处列（TE1 的明示例外）；TA11-2 是钉子（单独一个大写词的 Introduction 仍在主表）
 //
 // 运行：node --test scripts/test/unit/consistency.test.mjs
 
@@ -201,8 +204,8 @@ test("TA11-1：无 chunks/ 时行为保持——exit 0、termFlags 仍 1 条、�
     // 原文未知 ≠ 原文里出现 0 次：是 null，不是 0
     assert.equal(f.sourceCount, null);
     assert.equal(f.zhCount, null);
-    assert.ok(r.checklist.includes("| 术语 | 已定译法 | 正文裸英文出现次数 | 原文出现次数 | 译名出现次数 |"), "① 表头五列");
-    assert.ok(r.checklist.includes("| pipeline | 管线 | 1 | — | — |"), "新两列渲染成 —");
+    assert.ok(r.checklist.includes("| 术语 | 已定译法 | 正文裸英文出现次数 | 原文出现次数 | 译名出现次数 | 出处 |"), "① 表头六列（TC-E-01：多了出处列）");
+    assert.ok(r.checklist.includes("| pipeline | 管线 | 1 | — | — | 第 8 行「智能体运行管线，pipeline 裸残留一处。」 |"), "新两列渲染成 —；出处 = 底料第 8 行（merged-draft.md = c1 + c2，命中在 c2 的正文行）");
     // chunks/ 在、但没有文件名匹配的文件（个位编号 / 不以 chunk- 起头）→ 原文仍未知，清单逐字不变
     fs.mkdirSync(path.join(dir, "chunks"));
     fs.writeFileSync(path.join(dir, "chunks", "chunk-1-x.md"), "pipeline pipeline\n", "utf-8");
@@ -293,7 +296,7 @@ test("TA11-3：有 chunks/ 时 n、m 为整数，且等于按 S11 口径手算�
       assert.ok(Number.isInteger(f.sourceCount), `${f.term} 的原文出现次数是整数`);
       assert.ok(Number.isInteger(f.zhCount), `${f.term} 的译名出现次数是整数`);
     }
-    assert.ok(r.checklist.includes("| agent | 智能体 | 1 | 4 | 3 |"), "① 表按五列出");
+    assert.ok(r.checklist.includes("| agent | 智能体 | 1 | 4 | 3 | 第 11 行「智能体调用管线。agent 仍在。向量库与 vector store 并存，ve…」 |"), "① 表按六列出（出处：该行 trim 后 55 个码元 > 40 → 前 40 个 + …）");
     assert.ok(!r.checklist.includes("原文对照不可得"), "有 chunks/ 时不披露降级");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -317,7 +320,7 @@ test("TA11-5：正则元字符——术语按字面整词匹配，译名与别�
     originalText: "A pair appears. Pairs too.",
   });
   assert.deepEqual(stats.termFlags.map((f) => [f.term, f.rawCount, f.sourceCount, f.zhCount]), [["pair", 1, 2, 2]]);
-  assert.ok(checklist.includes("| pair | 配对 | 1 | 2 | 2 |"));
+  assert.ok(checklist.includes("| pair | 配对 | 1 | 2 | 2 | 第 1 行「配对一处，成双(pair) 一处。正文残留 pair。」 |"), "出处：底料只有一行");
 });
 
 // ---------- TC-D-01（S26）：清单带合并稿锚（TD1-C）----------
@@ -455,6 +458,195 @@ test("TD3-C3 （钉子，改前绿）选表（S28 第 2 处）：四份 glossary
     }
     // (b) findGlossaryFile 选的是同一个文件（规格说的"同义反复，留作钉子"）
     assert.equal(findGlossaryFile(dir), path.join(dir, first));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- TC-E-01（S32 第 1–5 条）：清单 ① 分两层与出处 ----------
+// 新名字走 namespace import（文末这一行，ESM 的 import 声明提升、位置不限）：具名 import 一个改前的树上不存在的导出会让整个文件
+// 加载失败，红就落不到断言上；namespace import 下 cons.xxx 是 undefined，调用即抛、该条红，其余照常。
+// 【改前红】= 对改前的树（f78d44c）实跑的颜色；TE1-A8 是钉子（空层的两句写法与改前逐字相同）。
+import * as cons from "../../consistency.mjs";
+
+test("TE1-A1 【改前红】classifyTermHit 三条判法（纯函数）：(a) 与连字符标识符相连 → proper；(b) 多词且每个词以大写起头 → proper、否则 prose；(c) 单个大写词只在紧邻另一个大写词（可隔空白 / 一个顿号或逗号，句号不算）时 → proper，否则 prose", () => {
+  // 手算（按次序判，命中即返回）：
+  //  (a) before 以「字母或数字 + -」结尾（基于 SWE- / BioSecBench-）或 after 以「- + 字母或数字」起头 → proper
+  //  (b) "Code Review" 两词都大写起头 → proper；"Linear attention" 第二词小写 → prose；"agent sdk" → prose
+  //  (c) "Agent" 左邻 Claude → proper；左邻「，到 」、右邻「、再到 Co-work」——两侧紧邻的都不是英文词（、再到 不在 [A-Za-z0-9+#.-] 里）→ prose；
+  //      "Introduction" 左「这是 」右「 的正文。」都没有英文邻词 → prose（单独一个大写词留在主表——TA11-2 那条钉子的根据）；
+  //      "Superintelligence、" 隔一个顿号 → 左邻 Superintelligence → proper；"Superintelligence、 " 顿号后带空白 → 同；
+  //      "The End. " 以句号结尾 → 没有左邻，右邻「登场」不是英文 → prose（句号隔开的是两句）；右邻 Laboratory → proper
+  const c = cons.classifyTermHit;
+  assert.equal(c({ token: "agent", before: "基于 SWE-", after: " 的" }), "proper");
+  assert.equal(c({ token: "Refusal", before: "BioSecBench-", after: "" }), "proper");
+  assert.equal(c({ token: "Code Review", before: "", after: " 服务" }), "proper");
+  assert.equal(c({ token: "Linear attention", before: "> ", after: "/ 维持" }), "prose");
+  assert.equal(c({ token: "agent sdk", before: "用 ", after: " 跑" }), "prose");
+  assert.equal(c({ token: "Agent", before: "由 Claude ", after: " SDK 提供" }), "proper");
+  assert.equal(c({ token: "Agent", before: "，到 ", after: "、再到 Co-work" }), "prose");
+  assert.equal(c({ token: "Introduction", before: "这是 ", after: " 的正文。" }), "prose");
+  assert.equal(c({ token: "Agent", before: "Superintelligence、", after: " 登场" }), "proper");
+  assert.equal(c({ token: "Agent", before: "Superintelligence、 ", after: " 登场" }), "proper");
+  assert.equal(c({ token: "Agent", before: "The End. ", after: " 登场" }), "prose");
+  assert.equal(c({ token: "Agent", before: "由 ", after: " Laboratory 提供" }), "proper");
+});
+
+test("TE1-A2 【改前红】分层：主表只含正文裸英文（stats.termFlags）、专名层另列（stats.termFlagsProper）、两层各按术语表条目的次序；① 整节逐字（两层都非空时的版式）", () => {
+  // 手算：底料三行。agent 两处——第 2 行「由 Claude Agent SDK 提供。」里的 Agent 左邻 Claude → proper；第 3 行「单独一句 Agent。」
+  //       左右没有英文邻词 → prose。Introduction 一处——第 1 行「这是 Introduction 的正文。」单独一个大写词 → prose。
+  //       术语表次序 agent、Introduction → 主表 [agent rawCount 1, Introduction rawCount 1]；专名层 [agent count 1，第 2 行]。
+  //       originalText: null → 主表两项 sourceCount / zhCount 都是 null、表里渲染成 —；主表前有「原文对照不可得」那一句。
+  const mergedText = "这是 Introduction 的正文。\n由 Claude Agent SDK 提供。\n单独一句 Agent。\n";
+  const glossaryEntries = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| agent | 智能体 | c |\n| Introduction | 引言 | c |\n");
+  const { checklist, stats } = cons.buildChecklist({ mergedText, glossaryEntries, chunkTexts: [], hasStyleCard: false, originalText: null });
+  assert.deepEqual(stats.termFlags.map((f) => f.term), ["agent", "Introduction"]);
+  assert.deepEqual(stats.termFlags.map((f) => f.rawCount), [1, 1]);
+  assert.deepEqual(stats.termFlagsProper, [{ term: "agent", declared: "智能体", count: 1, sites: [{ line: 2, text: "由 Claude Agent SDK 提供。" }] }]);
+  assert.ok(checklist.includes("| agent | 智能体 | 1 |"), "主表有 agent");
+  assert.ok(checklist.includes("| Introduction | 引言 | 1 |"), "主表有 Introduction（单独一个大写词留在主表）");
+  assert.ok(checklist.includes("  - agent → 智能体：1 处（第 2 行「由 Claude Agent SDK 提供。」）"), "专名层一行一处");
+  assert.equal(
+    checklist.slice(checklist.indexOf("## ①"), checklist.indexOf("## ②")),
+    "## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）\n\n" +
+      "- 原文对照不可得（读不到 chunks/ 的 chunk 文件）——后两列记 —，不是 0。\n\n" +
+      "| 术语 | 已定译法 | 正文裸英文出现次数 | 原文出现次数 | 译名出现次数 | 出处 |\n" +
+      "|------|----------|----------------------|--------------|--------------|------|\n" +
+      "| agent | 智能体 | 1 | — | — | 第 3 行「单独一句 Agent。」 |\n" +
+      "| Introduction | 引言 | 1 | — | — | 第 1 行「这是 Introduction 的正文。」 |\n" +
+      "\n" +
+      "- **专名 / 标识符里的命中（不计入残留数，备查）**\n" +
+      "  - agent → 智能体：1 处（第 2 行「由 Claude Agent SDK 提供。」）\n\n",
+    "① 整节逐字"
+  );
+});
+
+test("TE1-A3 【改前红】出处：(i) 多行围栏之后的命中行号与底料相同；(ii) 该行 trim 后长于 40 个码元 → 前 40 个 + …；(iii) 竖线转义成 \\|；(iv) 多处只列前 3 处 + 「…共 K 处」、恰好 3 处不带", () => {
+  const glossaryEntries = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| agent | 智能体 | c |\n");
+  const scan = (mergedText) => cons.buildChecklist({ mergedText, glossaryEntries, chunkTexts: [], hasStyleCard: false, originalText: null });
+  // (i) 手算：底料 8 行——1「# 标题」2 空 3「```」4「code」5「agent」6「```」7 空 8「正文 agent 一处。」。
+  //     围栏（第 3–6 行）整块剥掉、换行原位 → 掩码仍是 8 行、与底料等长；第 5 行的 agent 在掩码上是空白、不算；第 8 行的 agent 小写 → prose，
+  //     line = 命中之前有 7 个换行 + 1 = 8。若掩码不保留换行（缺省路径的单空格替换），围栏那 4 行并成 1 行，第 8 行的命中会落到第 5 行——行号错。
+  const fenced = ["# 标题", "", "```", "code", "agent", "```", "", "正文 agent 一处。"].join("\n");
+  assert.equal(cons.termMask(fenced).split("\n").length, 8, "掩码 8 行");
+  assert.equal(cons.termMask(fenced).length, fenced.length, "掩码与底料等长");
+  const r1 = scan(fenced);
+  assert.equal(r1.stats.termFlags.length, 1);
+  assert.equal(r1.stats.termFlags[0].rawCount, 1);
+  assert.deepEqual(r1.stats.termFlags[0].sites, [{ line: 8, text: "正文 agent 一处。" }]);
+  assert.ok(r1.checklist.includes("| agent | 智能体 | 1 | — | — | 第 8 行「正文 agent 一处。」 |"), "清单出处写第 8 行");
+  // (ii) 手算：该行 = 41 个「甲」+ 空格 + agent → trim 后 47 个码元 > 40 → text = 前 40 个「甲」+ 「…」
+  const r2 = scan(`${"甲".repeat(41)} agent\n`);
+  assert.deepEqual(r2.stats.termFlags[0].sites, [{ line: 1, text: `${"甲".repeat(40)}…` }]);
+  // (iii) 手算：底料一行「| agent | 说明 |」→ text 里的竖线写成 \| → 出处格 = 第 1 行「\| agent \| 说明 \|」
+  const r3 = scan("| agent | 说明 |");
+  assert.ok(r3.checklist.includes("| 第 1 行「\\| agent \\| 说明 \\|」 |"), "竖线转义：" + r3.checklist.split("\n").find((l) => l.includes("智能体")));
+  assert.ok(!r3.checklist.includes("「| agent | 说明 |」"), "未转义的竖线不在");
+  // (iv) 手算：agent 在 4 行里各一处（行首，after「 X。」没有英文邻词 → 全 prose）→ 出处串 = 第 1 / 2 / 3 行 + 「 …共 4 处」；3 行时三处都列、不带「…共」
+  const four = scan("agent 一。\nagent 二。\nagent 三。\nagent 四。\n");
+  assert.ok(four.checklist.includes("| agent | 智能体 | 4 | — | — | 第 1 行「agent 一。」；第 2 行「agent 二。」；第 3 行「agent 三。」 …共 4 处 |"), four.checklist.split("\n").find((l) => l.includes("智能体")));
+  const three = scan("agent 一。\nagent 二。\nagent 三。\n");
+  assert.ok(three.checklist.includes("| agent | 智能体 | 3 | — | — | 第 1 行「agent 一。」；第 2 行「agent 二。」；第 3 行「agent 三。」 |"), three.checklist.split("\n").find((l) => l.includes("智能体")));
+  assert.ok(!three.checklist.includes("…共"), "恰好 3 处不带「…共」");
+});
+
+test("TE1-A4 【改前红】元信息行与 HTML 注释不进视图：「> **原文**：…」与 <!-- … --> 里的术语不算命中，其后的正文行照常是命中；半角冒号 / 行首空白 / > 后无空格的元信息行同判", () => {
+  const glossaryEntries = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| playbook | 手册 | c |\n");
+  const scan = (mergedText) => cons.buildChecklist({ mergedText, glossaryEntries, chunkTexts: [], hasStyleCard: false, originalText: null });
+  // 手算：第 1 行元信息行（> **原文**： 起头到行尾）整行剥；第 2 行 HTML 注释整段剥；第 3 行「正文 playbook 一处。」小写 → prose。
+  //       termFlags 1 条 rawCount 1、sites = [{ line: 3 }]；专名层空。若元信息行不剥 → 第 1 行多一处 prose、rawCount 2。
+  const r = scan("> **原文**：The playbook\n<!-- playbook 注释 -->\n正文 playbook 一处。\n");
+  assert.equal(r.stats.termFlags.length, 1);
+  assert.equal(r.stats.termFlags[0].rawCount, 1);
+  assert.deepEqual(r.stats.termFlags[0].sites, [{ line: 3, text: "正文 playbook 一处。" }]);
+  assert.deepEqual(r.stats.termFlagsProper, []);
+  // 手算：「  > **Source**: playbook」（行首空白 + 半角冒号）与「>**来源**：playbook」（> 后无空格）都整行剥 → 只有第 3 行 1 处
+  const r2 = scan("  > **Source**: playbook\n>**来源**：playbook\n正文 playbook 一处。\n");
+  assert.equal(r2.stats.termFlags[0].rawCount, 1);
+  assert.deepEqual(r2.stats.termFlags[0].sites, [{ line: 3, text: "正文 playbook 一处。" }]);
+});
+
+test("TE1-A5 【改前红】stats 与人话行（真实 CLI）：一个正文命中 + 一个专名命中 → --json 的 stats.termFlags 长度 1、stats.termFlagsProper 是长度 1 的数组；不带 --json 时 stdout「术语残留 1」= 主表的术语数", () => {
+  // 手算：第 1 行「正文 agent 一处。」小写 → prose；第 2 行「由 Claude Agent SDK 提供。」左邻 Claude → proper。
+  //       主表 [agent] 长度 1；专名层 [agent] 长度 1；人话行数的是 stats.termFlags.length → 「术语残留 1」。
+  const { dir } = workdir();
+  try {
+    fs.writeFileSync(path.join(dir, "merged-draft.md"), "正文 agent 一处。\n由 Claude Agent SDK 提供。\n", "utf-8");
+    fs.writeFileSync(path.join(dir, "glossary-cct.md"), "| English Term | Translation | C |\n|---|---|---|\n| agent | 智能体 | c |\n", "utf-8");
+    const run = spawnSync(process.execPath, [SCRIPT, dir, "--json"], { encoding: "utf-8" });
+    assert.equal(run.status, 0, run.stderr);
+    const j = JSON.parse(run.stdout);
+    assert.equal(j.stats.termFlags.length, 1);
+    assert.equal(j.stats.termFlags[0].rawCount, 1);
+    assert.deepEqual(j.stats.termFlags[0].sites, [{ line: 1, text: "正文 agent 一处。" }]);
+    assert.ok(Array.isArray(j.stats.termFlagsProper) && j.stats.termFlagsProper.length === 1, "stats.termFlagsProper 在、长度 1：" + JSON.stringify(j.stats.termFlagsProper));
+    assert.equal(j.stats.termFlagsProper[0].count, 1);
+    const cli = spawnSync(process.execPath, [SCRIPT, dir], { encoding: "utf-8" });
+    assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+    assert.match(cli.stdout, /术语残留 1｜/, cli.stdout);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TE1-A6 【改前红】同一术语两层都有：「Claude Agent SDK 与 agent 并存，Agent Laboratory 也在。」→ 主表 agent rawCount 1（第 1 行）、专名层 agent count 2", () => {
+  // 手算：三处 agent——「Claude Agent SDK」左邻 Claude → proper；「与 agent 并存，」小写 → prose；「，Agent Laboratory 也在」
+  //       左邻 agent（小写，不算）右邻 Laboratory（大写）→ proper。主表 rawCount 1；专名层 count 2；两层都有 agent。
+  const mergedText = "Claude Agent SDK 与 agent 并存，Agent Laboratory 也在。\n";
+  const glossaryEntries = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| agent | 智能体 | c |\n");
+  const { checklist, stats } = cons.buildChecklist({ mergedText, glossaryEntries, chunkTexts: [], hasStyleCard: false, originalText: null });
+  assert.deepEqual(stats.termFlags.map((f) => [f.term, f.rawCount]), [["agent", 1]]);
+  assert.deepEqual(stats.termFlags[0].sites.map((s) => s.line), [1]);
+  assert.deepEqual(stats.termFlagsProper.map((f) => [f.term, f.count]), [["agent", 2]]);
+  assert.ok(checklist.includes("| agent | 智能体 | 1 |"), "主表有它");
+  assert.ok(checklist.includes("  - agent → 智能体：2 处（"), "专名层也有它");
+});
+
+test("TE1-A7 【改前红】主表空、专名层非空：① 只写「- 正文无残留。」、不出表，下面接专名层的标题行与各行（整节逐字）", () => {
+  // 手算：只有「由 Claude Agent SDK 提供。」一处 → proper；主表空 → 「- 正文无残留。」（不是「无残留」——专名层还有）；
+  //       版式：标题、空行、「- 正文无残留。」、空行、专名层标题行、缩进两格的一行、空行 → 然后 ## ②。
+  const mergedText = "由 Claude Agent SDK 提供。\n";
+  const glossaryEntries = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| agent | 智能体 | c |\n");
+  const { checklist, stats } = cons.buildChecklist({ mergedText, glossaryEntries, chunkTexts: [], hasStyleCard: false, originalText: null });
+  assert.deepEqual(stats.termFlags, []);
+  assert.equal(stats.termFlagsProper.length, 1);
+  assert.ok(!checklist.includes("- 无残留。"), "不是「无残留」");
+  assert.ok(!checklist.includes("| 术语 | 已定译法 |"), "主表空时不出表");
+  assert.equal(
+    checklist.slice(checklist.indexOf("## ①"), checklist.indexOf("## ②")),
+    "## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）\n\n" +
+      "- 正文无残留。\n\n" +
+      "- **专名 / 标识符里的命中（不计入残留数，备查）**\n" +
+      "  - agent → 智能体：1 处（第 1 行「由 Claude Agent SDK 提供。」）\n\n",
+    "① 整节逐字"
+  );
+});
+
+test("TE1-A8 （钉子，改前绿）空层的写法：(a) 两层都空 → 「- 无残留。」恰一次、没有专名层的标题行、整节与改前逐字相同；(b) 主表非空、专名层空 → 出表、没有「- 无残留。」与「- 正文无残留。」、没有专名层标题行", () => {
+  const glossaryEntries = parseGlossary("| English Term | Translation | C |\n|---|---|---|\n| agent | 智能体 | c |\n");
+  const run = (mergedText) => cons.buildChecklist({ mergedText, glossaryEntries, chunkTexts: [], hasStyleCard: false, originalText: null }).checklist;
+  // (a) 手算：底料没有 agent → 两层都空 → 「- 无残留。」（与改前同一句）
+  const a = run("正文没有术语。\n");
+  assert.equal(a.split("- 无残留。").length - 1, 1, "「- 无残留。」恰一次");
+  assert.ok(!a.includes("专名 / 标识符里的命中"), "没有专名层");
+  assert.equal(a.slice(a.indexOf("## ①"), a.indexOf("## ②")), "## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）\n\n- 无残留。\n\n");
+  // (b) 手算：「正文 agent 一处。」小写 → 只在主表
+  const b = run("正文 agent 一处。\n");
+  assert.ok(b.includes("| 术语 | 已定译法 |") && b.includes("| agent | 智能体 | 1 |"), "出表");
+  assert.ok(!b.includes("- 无残留。") && !b.includes("- 正文无残留。"), "没有两句无残留");
+  assert.ok(!b.includes("专名 / 标识符里的命中"), "没有专名层标题行");
+});
+
+test("TE1-A9 【改前红】回落交付物时行号以底料（去元信息头后的文本）起算：交付物「> **原文**：T / --- / 正文 pipeline 一处。」→ sites = [{ line: 1 }]", () => {
+  // 手算：交付物去头（> **原文**： 起头、首个 --- 止、再去掉开头的一个换行）→ 底料 = 「正文 pipeline 一处。\n」→ 命中在第 1 行。
+  const { dir } = workdir();
+  try {
+    fs.rmSync(path.join(dir, "merged-draft.md"));
+    fs.writeFileSync(path.join(dir, "translated-cct-zh.md"), "> **原文**：T\n\n---\n\n正文 pipeline 一处。\n", "utf-8");
+    const r = runConsistency(dir);
+    assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+    assert.equal(r.stats.termFlags.length, 1);
+    assert.deepEqual(r.stats.termFlags[0].sites, [{ line: 1, text: "正文 pipeline 一处。" }]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

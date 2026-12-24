@@ -12,6 +12,10 @@
 //   表上加「原文出现次数 / 译名出现次数」两列——决策 subagent 只读清单、不读整篇译文，没有这组对照分不清
 //   一处残留是漏译还是可接受的保留。无 chunks/ 时两列记 —：原文未知 ≠ 原文里出现 0 次。
 //
+// ① 分两层（S32 第 1–5 条，TC-E-01）：主表只列"正文裸英文"并带出处（底料第 M 行），专名 / 标识符里的命中（Claude Agent SDK 里的
+//   Agent、SWE-agent 里的 agent 这类）另列、不计入残留数——已交付译文上 39 处命中里 35 处是专名、没有一处真漏译，而决策 subagent
+//   的纪律是逐条判。归类的判定只有 classifyTermHit 一处，checkTerms 本体不动（术语级判据仍走它）。
+//
 // 清单哲学（fork 源不变）：机械只拼料不判语义——决策 subagent 只读清单下结论，不读整篇译文。
 //
 // CLI: node consistency.mjs <workdir> [--output <path>] [--json]
@@ -26,7 +30,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractCode, countEnglishAnnotations, spacingViolations, stripMechanical, stripHeadingAnchors } from "./verify-mech.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
-import { parseGlossary, candidateView, surfaceVariants, sha12, findGlossaryFile } from "./termbase.mjs";
+import { parseGlossary, candidateView, surfaceVariants, sha12, findGlossaryFile, blankKeepNewlines, HTML_COMMENT_RE, META_LINE_RE } from "./termbase.mjs";
 
 // ---------- ① 术语表面形式（fork 源继承；判定视图与对照两列是 S11 的修正） ----------
 
@@ -96,6 +100,92 @@ function withTermContext(termFlags, mergedText, originalText) {
     f.zhCount = [f.declared, ...(f.aliases ?? [])].reduce((sum, z) => sum + countLiteral(translated, z), 0);
   }
   return termFlags;
+}
+
+// ---------- ① 的分层与出处（S32 第 1–5 条；TC-E-01） ----------
+//
+// 为什么分两层：已交付的五份译文上，① 报出的 39 处命中里 35 处是专名 / 标识符的写法（Claude Agent SDK 里的 Agent、
+// SWE-agent 里的 agent 这类），没有一处真漏译；而决策 subagent 的纪律是逐条判——把专名当漏译就是在耗它的轮次。
+// 主表只列"正文裸英文"并带出处；专名那一层另列、不计入残留数，备查。
+// 为什么要掩码：出处要按位置报行号，而 stripMechanical 的替换串是单个空格，围栏里的换行会被吃掉、行号错位；
+// 掩码视图要与底料逐行对齐（每段被剥的串换成等长的空白、换行原位）才报得出"底料第 M 行"。
+
+// ① 的掩码视图：stripMechanical 开 keepLayout（等长的空白、换行原位），再剥 HTML 注释与元信息行（同样保留版式）。
+// 先 HTML 注释、后元信息行：从元信息行里起头的多行注释先被整段剥掉，该行剩下的「> **标签**：」仍命中元信息行。
+// 只在 ① 用——stripMechanical 的剥离规则不变（它是 Step 5 残留英文的视图，改规则会连带改判定）。
+export function termMask(text) {
+  let s = stripMechanical(text, [], { keepLayout: true });
+  s = s.replace(HTML_COMMENT_RE, blankKeepNewlines);
+  s = s.replace(META_LINE_RE, blankKeepNewlines);
+  return s;
+}
+
+// 一处命中的归类：→ "proper"（专名 / 标识符）或 "prose"（正文裸英文）。token = 术语在这一处的写法；
+// before / after = 掩码上命中所在行里命中之前 / 之后的两段文字（机械部分在掩码上是空白）。判定只有这一处，按次序判、命中即返回：
+//   (a) 与连字符标识符直接相连：before 以「字母或数字 + -」结尾，或 after 以「- + 字母或数字」起头 → proper（SWE-agent、Meta-Harness）
+//   (b) 词串有两个以上的词、每个词都以大写字母起头 → proper；否则 prose（Linear attention 是正文）
+//   (c) 只有一个词、以大写字母起头，且左右紧邻的英文词（中间只隔空白或一个顿号 / 逗号——句号不算，它隔开的是两句）
+//       以大写字母起头 → proper（Claude Agent SDK 里的 Agent）
+//   其余 → prose：小写的、大小写混排的、单独一个大写词（句首的裸术语、品类名、单独一行的图表标签）。
+// 为什么 (c) 要"紧挨着另一个大写词"：单个大写词只凭首字母分不出"专名的一部分"与"句首的裸术语"，后者是真残留，
+// 要留在计数的那一层。代价：真实数据上多出 2 处进主表，各是一行不采纳的事。
+export function classifyTermHit({ token = "", before = "", after = "" } = {}) {
+  // (a) 连字符：照规格字面，连字符另一侧是字母或数字即可，不要求大写
+  if (/[A-Za-z0-9]-$/.test(before) || /^-[A-Za-z0-9]/.test(after)) return "proper";
+  // (b) 词数
+  const words = String(token).trim().split(/\s+/);
+  if (words.length >= 2) return words.every((w) => /^[A-Z]/.test(w)) ? "proper" : "prose";
+  // 小写起头的单义词 → 正文
+  if (!/^[A-Z]/.test(token)) return "prose";
+  // (c) 紧邻的大写词：先去掉命中两侧「可选空白 + 可选一个 、 或 ， + 可选空白」的间隔
+  const b = before.replace(/[ \t]*[、，]?[ \t]*$/, "");
+  const a = after.replace(/^[ \t]*[、，]?[ \t]*/, "");
+  // 左邻词 = b 末尾的标识符串（b 以句号结尾则没有左邻——句号隔开的是两句）；右邻词 = a 起头的标识符串
+  const lw = b.endsWith(".") ? null : (b.match(/[A-Za-z0-9+#.-]+$/)?.[0] ?? null);
+  const rw = a.match(/^[A-Za-z0-9+#.-]+/)?.[0] ?? null;
+  return (lw !== null && /^[A-Z]/.test(lw)) || (rw !== null && /^[A-Z]/.test(rw)) ? "proper" : "prose";
+}
+
+// 出处串：每处「第 M 行「text」」，处与处之间用全角分号「；」；超过 3 处只列前 3 处，后面接「 …共 K 处」（一个半角空格 + …；
+// K = 这一层里这个术语的处数）。恰好 3 处或更少时不带「…共」。text 里的竖线写成 \|：主表是 Markdown 表格，不转义会把单元格切开。
+// 两层共用。
+function renderSites(sites) {
+  const shown = sites.slice(0, 3).map((s) => `第 ${s.line} 行「${s.text.replace(/\|/g, "\\|")}」`);
+  return sites.length > 3 ? `${shown.join("；")} …共 ${sites.length} 处` : shown.join("；");
+}
+
+// ① 的扫描：逐处归类，分两层。mergedText = 底料（与底料锚同一份文本），glossaryEntries = termbase parseGlossary 的条目。
+// 术语级的判据（译法含英文的不报、整词、大小写不敏感）仍只有 checkTerms 一处：先由它在掩码上定「哪些术语有命中」，
+// 再对每个术语按同一条整词正则（wholeWordRe）取位置——不在 scan 里另抄一份判据，判据变了只改 checkTerms。
+// 返回 { prose, proper }：两层各自按术语表条目的次序，同一术语的出处按在底料里的先后。
+//   prose  每项 { term, declared, aliases, rawCount, sites }   rawCount = 正文裸英文的处数
+//   proper 每项 { term, declared, count, sites }               count    = 专名 / 标识符里的处数；恰这四个键
+// 同一术语两类都有命中时两张表各出一行。
+export function scanTermHits(mergedText, glossaryEntries) {
+  const text = String(mergedText ?? "");
+  const mask = termMask(text);
+  const lines = text.split("\n");
+  const prose = [];
+  const proper = [];
+  for (const f of checkTerms(mask, glossaryEntries)) {
+    const hits = { prose: [], proper: [] };
+    for (const m of mask.matchAll(wholeWordRe(f.term))) {
+      const s = m.index;
+      const e = s + m[0].length;
+      const nl = mask.indexOf("\n", e);
+      const lineStart = mask.lastIndexOf("\n", s - 1) + 1;
+      const lineEnd = nl === -1 ? mask.length : nl;
+      // 掩码与底料行数相同（换行原位；标题锚行被整行置成一个空格，行本身不变），所以也是底料的行号，1 起
+      const line = mask.slice(0, s).split("\n").length;
+      const cls = classifyTermHit({ token: m[0], before: mask.slice(lineStart, s), after: mask.slice(e, lineEnd) });
+      // 出处取底料原文的那一行（不是掩码——出处是给人定位用的）：trim 后的前 40 个码元，更长的末尾加「…」
+      const raw = (lines[line - 1] ?? "").trim();
+      hits[cls].push({ line, text: raw.length > 40 ? `${raw.slice(0, 40)}…` : raw });
+    }
+    if (hits.prose.length) prose.push({ term: f.term, declared: f.declared, aliases: f.aliases, rawCount: hits.prose.length, sites: hits.prose });
+    if (hits.proper.length) proper.push({ term: f.term, declared: f.declared, count: hits.proper.length, sites: hits.proper });
+  }
+  return { prose, proper };
 }
 
 // ---------- ② 注释密度离群（fork 源继承） ----------
@@ -200,8 +290,11 @@ export function styleSamples(chunkTexts) {
 
 export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard, originalText = null }) {
   const prose = proseOnly(mergedText); // 底料锚用：去代码后的底料量
-  // ① 的判定视图另取 stripMechanical：proseOnly 不剥括注，首现括注「中文（English）」会被算成裸英文残留
-  const termFlags = glossaryEntries ? withTermContext(checkTerms(stripMechanical(mergedText), glossaryEntries), mergedText, originalText) : [];
+  // ① 分两层（S32 / TC-E-01）：scanTermHits 在掩码上逐处归类——判定视图不是 proseOnly（它不剥括注，首现括注「中文（English）」
+  // 会被算成裸英文残留）。主表 = 正文裸英文（带出处）；专名层另列、不计入残留数。withTermContext 只给主表的项补 sourceCount / zhCount。
+  const scan = glossaryEntries ? scanTermHits(mergedText, glossaryEntries) : { prose: [], proper: [] };
+  const termFlags = withTermContext(scan.prose, mergedText, originalText);
+  const termFlagsProper = scan.proper;
   const outliers = annotationOutliers(chunkTexts);
   const fmt = checkFormat(mergedText);
   const pairs = headingPairs(mergedText);
@@ -219,12 +312,18 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
   L.push(`- 底料锚：merged sha ${sha12(mergedText)}｜merged ${prose.length} 字符｜chunk ${chunkTexts.length} 个｜双语锚对 ${pairs.length} 个`, "");
 
   L.push("## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）", "");
-  if (!termFlags.length) L.push("- 无残留。");
-  else {
+  if (termFlags.length) {
     // 披露降级：决策 subagent 只读这一页，不写明的话 — 会被读成 0 次
     if (originalText == null) L.push("- 原文对照不可得（读不到 chunks/ 的 chunk 文件）——后两列记 —，不是 0。", "");
-    L.push("| 术语 | 已定译法 | 正文裸英文出现次数 | 原文出现次数 | 译名出现次数 |", "|------|----------|----------------------|--------------|--------------|");
-    for (const t of termFlags) L.push(`| ${t.term} | ${t.declared} | ${t.rawCount} | ${t.sourceCount ?? "—"} | ${t.zhCount ?? "—"} |`);
+    L.push("| 术语 | 已定译法 | 正文裸英文出现次数 | 原文出现次数 | 译名出现次数 | 出处 |", "|------|----------|----------------------|--------------|--------------|------|");
+    for (const t of termFlags) L.push(`| ${t.term} | ${t.declared} | ${t.rawCount} | ${t.sourceCount ?? "—"} | ${t.zhCount ?? "—"} | ${renderSites(t.sites)} |`);
+  } else {
+    // 主表空：专名层也空 → 与改前同一句；只有专名层有 → 写明「正文无残留」（下面还接着备查的那几行，不能说「无残留」）
+    L.push(termFlagsProper.length ? "- 正文无残留。" : "- 无残留。");
+  }
+  if (termFlagsProper.length) {
+    L.push("", "- **专名 / 标识符里的命中（不计入残留数，备查）**");
+    for (const t of termFlagsProper) L.push(`  - ${t.term} → ${t.declared}：${t.count} 处（${renderSites(t.sites)}）`);
   }
   L.push("");
 
@@ -263,7 +362,9 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
   L.push(`## ⑦ 文风遵从拼料（每 chunk 首段抽样；判卷锚 = style-card.md${hasStyleCard ? "" : "（⚠ 文件缺失）"}，文体变化轴明示的分章变化不算漂移）`, "");
   for (const s of style) L.push(`- ${s.file}：${s.opening}…`);
 
-  return { checklist: L.join("\n") + "\n", stats: { termFlags, outliers, headingFlags, spacingCount: spacing.count, seams: seams.length } };
+  // stats.termFlags 只含主表（每项 { term, declared, rawCount, aliases, sourceCount, zhCount, sites }——CLI 人话行的「术语残留 N」数的是它）；
+  // termFlagsProper = 专名层（scanTermHits 的 proper，每项恰 term / declared / count / sites 四个键），不计入残留数
+  return { checklist: L.join("\n") + "\n", stats: { termFlags, termFlagsProper, outliers, headingFlags, spacingCount: spacing.count, seams: seams.length } };
 }
 
 // ---------- glossary 解析：fork 源自带的一份（{ english, translation, isKeep }）已退役，统一用 termbase.mjs 的

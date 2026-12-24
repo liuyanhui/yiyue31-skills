@@ -285,6 +285,28 @@ export function stripHeadingAnchors(text) {
   return lines.join("\n");
 }
 
+// ---------- 保留版式的替换助手 + ① 掩码视图的两条正则（S32 共用件第一步；TC-E-01） ----------
+//
+// 为什么要有它：consistency ① 要按位置报出处（底料第 M 行），掩码视图必须与底料逐行对齐——每段被剥的串换成等长的空白、换行原位。
+// stripMechanical 的替换串是单个空格，围栏里的换行会被吃掉，行号就错位。所以 keepLayout 开时每个替换串走这里；
+// S34（status 的行号）也共用它。围栏 / SVG / 行内代码 / URL / 裸域名 / HTML 标签那几条的收拢是 TC-E-02 的事，
+// 这里只放 ① 视图要用的两条。
+
+// 保留版式的替换助手：返回与 String(match) 等长的空白——\n 原位保留，其余每个 UTF-16 码元换成半角空格。
+// 不要加 u 标志：星平面字符占两个码元，要换成两个空格长度才相等。
+// 作 String.prototype.replace 的替换函数用，多余实参（偏移、整串）忽略。
+export function blankKeepNewlines(match) {
+  return String(match).replace(/[^\n]/g, " ");
+}
+
+// HTML 注释（整段，可跨行）。
+// 只配 String.prototype.replace 用：带 g 标志的正则拿去 test / exec 会带着 lastIndex，同一个常量连着用两次结果就不一样。
+export const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
+
+// 元信息行（整行：`> **标签**：` 起头到行尾——交付物头的「> **原文**：…」那一类；冒号全半角都认）。
+// 只配 String.prototype.replace 用（同上）。
+export const META_LINE_RE = /^[ \t]*>[ \t]*\*\*[^*]+\*\*[ \t]*[：:][^\n]*$/gm;
+
 // ---------- 括注重复（S9；TC-A-06） ----------
 //
 // 为什么：首现括注全文只该保留一处（adjudicate-prompt.md），但裁定是逐 chunk 并行做的——同一术语会在

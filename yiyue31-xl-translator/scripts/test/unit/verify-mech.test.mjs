@@ -5,6 +5,7 @@
 //   - fork 源对照测试：同一夹具上本脚本与 yiyue31-translator/scripts/verify-mechanical.js 判定一致
 //   - 新四项各有单测：数字保真 / 散文残留英文 / 中英间距 / 防空洞化
 //   - CLI 冒烟：退出码 / --json / verify-results.json 落盘（含 _note 与译文 sha）/ brief 阈值生效
+//   - TC-E-01（S32 共用件）TE1-V1…V3：stripMechanical 的 keepLayout（等长的空白、换行原位）；缺省路径逐字节不变（钉子）
 //
 // 运行：node --test scripts/test/unit/verify-mech.test.mjs
 
@@ -1491,4 +1492,56 @@ test("TD4-V4 【改前绿·钉子】extractNumbers / numberVariants 的输出不
   assert.deepEqual(numberVariants("1.5"), ["1.5"]);
   assert.equal(numberVariants.length, 1, "签名不变：一个位置参数");
   assert.equal(extractNumbers.length, 1, "签名不变：一个位置参数");
+});
+
+// ---------- TC-E-01（S32 共用件）：stripMechanical 的 keepLayout ----------
+// keepLayout 缺省关、开的时候每个替换串换成 termbase 的 blankKeepNewlines（与被剥的串等长的空白、换行原位）——只有 consistency ① 的
+// 掩码视图用它。TE1-V1【改前红】= 对改前的树（f78d44c）实跑的颜色（改前第三个实参被忽略、输出仍是单空格替换）；TE1-V2 / V3 是钉子。
+
+test("TE1-V1 【改前红】keepLayout 开：stripMechanical(t, keep, { keepLayout: true }) 的输出与输入行数相同、长度相同、换行原位；输出与输入不同的位置输出必是空格（没有字符挪位——保留的词 indexOf 不变）", () => {
+  // 夹具：多行 ``` 围栏、多行 ~~~ 围栏、SVG、括注、URL、链接定义行、行内代码、HTML 标签，再带一个 keepTerms（bravo）。
+  // 手算：每个被剥的串换成等长的空白、\n 原位 → 输出长度 = 输入长度、行数 = 输入行数；只有被剥的那些位置与输入不同、且都是空格。
+  const t = [
+    "# T",
+    "",
+    "```js",
+    "const a = 1;",
+    "```",
+    "~~~",
+    "tilde",
+    "~~~",
+    '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>',
+    "保留词 alpha（beta gamma）bravo https://example.com/x charlie `code` delta <b>bold</b> echo",
+    "[ref]: https://example.com/def",
+    "omega",
+  ].join("\n");
+  const out = stripMechanical(t, ["bravo"], { keepLayout: true });
+  assert.equal(out.split("\n").length, t.split("\n").length, "行数相同");
+  assert.equal(out.length, t.length, "长度相同");
+  const newlines = (s) => [...s].map((c, i) => (c === "\n" ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(newlines(out), newlines(t), "换行原位");
+  for (let i = 0; i < t.length; i++) if (out[i] !== t[i]) assert.equal(out[i], " ", `位置 ${i}：被剥的只变成空格`);
+  // 被剥的都不在了；保留的词在输出里的位置与输入里相同
+  for (const gone of ["const a = 1;", "tilde", "<svg", "beta gamma", "example.com/x", "bravo", "`code`", "<b>", "</b>", "[ref]:"]) {
+    assert.ok(!out.includes(gone), `${gone} 被剥`);
+  }
+  for (const kept of ["alpha", "charlie", "delta", "echo", "omega"]) assert.equal(out.indexOf(kept), t.indexOf(kept), `${kept} 位置不变`);
+});
+
+test("TE1-V2 （钉子，改前绿）缺省路径不变：TA10 的五个夹具上 stripMechanical(t) === stripMechanical(t, []) === stripMechanical(t, [], {}) === stripMechanical(t, [], { keepLayout: false })", () => {
+  for (const c of TA10_CASES) {
+    const t = c.lines.join("\n");
+    const base = stripMechanical(t);
+    assert.equal(stripMechanical(t, []), base, `${c.name}：[] 等同缺省`);
+    assert.equal(stripMechanical(t, [], {}), base, `${c.name}：{} 等同缺省`);
+    assert.equal(stripMechanical(t, [], { keepLayout: false }), base, `${c.name}：keepLayout 关 = 缺省`);
+  }
+});
+
+test("TE1-V3 （钉子，改前绿）只改版式、不改内容：TA10 的五个夹具上 keepLayout 开的输出把连续空白压成一个空格并 trim 后 === 缺省输出同样处理的结果", () => {
+  const sq = (s) => s.replace(/\s+/g, " ").trim();
+  for (const c of TA10_CASES) {
+    const t = c.lines.join("\n");
+    assert.equal(sq(stripMechanical(t, [], { keepLayout: true })), sq(stripMechanical(t)), c.name);
+  }
 });

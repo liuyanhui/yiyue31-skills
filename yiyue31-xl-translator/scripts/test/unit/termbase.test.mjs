@@ -25,6 +25,8 @@
 //     parseReturnLedger（S17）、归并判定 resolveReturns 与 coverage 的 returned / returns（S18；含 CLI 读回传件）
 //   - TB6-T1 / TB6-T2：projectionBody（S19）与 findGlossaryFile（S19 / S20 共用的选表规则）——两者是 TB6 那一路的地基，
 //     前缀归 TB6，编号带 T 标明用例在 termbase.test（verify-mech.test 的 TB6 用例从 TB6-1 起号，互不相扰）
+//   - TC-E-01（S32 共用件第一步）TE1-T1 / TE1-T2：保留版式的替换助手 blankKeepNewlines、HTML 注释与元信息行两条正则常量
+//     （只配 String.prototype.replace 用）——consistency ① 的掩码视图取它们
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -2523,4 +2525,45 @@ test("TD3-T6 （钉子，改前绿）stripHeadingAnchors：围栏外照剥——
   assert.equal(strip("~~~\ncode\n~~~\n# 之后\n*Anchor After*\n"), "~~~\ncode\n~~~\n# 之后\n \n");
   assert.equal(strip("# 标题\n\n*Anchor*\n正文"), "# 标题\n\n \n正文");
   assert.equal(strip("# 标题\n```\n*不是锚*\n```\n"), "# 标题\n```\n*不是锚*\n```\n");
+});
+
+// ---------- TC-E-01（S32 共用件第一步）：保留版式的替换助手 + ① 掩码视图的两条正则 ----------
+// 【改前红】= 对改前的树（f78d44c）实跑的颜色：改前的树上 termbase.blankKeepNewlines / HTML_COMMENT_RE / META_LINE_RE 都不存在
+// （namespace import 下是 undefined——replace 的替换值是 undefined 时会被当成字符串 "undefined"、pattern 是 undefined 时按字面 "undefined" 找）。
+
+test("TE1-T1 【改前红】blankKeepNewlines：与被替换的串等长的空白——\\n 原位保留、其余每个 UTF-16 码元换成半角空格（星平面字符占两个码元 → 两个空格）", () => {
+  // 手算：匹配串「```x\ny```」= 9 个码元——「```x」4 个 → 4 个空格；\n 原位；「y```」4 个 → 4 个空格。结果 = "a" + 4 空格 + "\n" + 4 空格 + "b"。
+  assert.equal("a```x\ny```b".replace(/```[\s\S]*?```/g, termbase.blankKeepNewlines), "a" + "    " + "\n" + "    " + "b");
+  // 手算："中文\n😀\n" = 6 个码元（中 1、文 1、\n 1、😀 2、\n 1）→ 返回值长 6；\n 仍在下标 2、5；其余 4 个码元都是空格
+  const r = termbase.blankKeepNewlines("中文\n😀\n");
+  assert.equal(r.length, 6);
+  assert.equal(r.indexOf("\n"), 2);
+  assert.equal(r.lastIndexOf("\n"), 5);
+  assert.ok([...r].every((c) => c === " " || c === "\n"), "除换行外全是空格：" + JSON.stringify(r));
+  assert.equal(r.replace(/\n/g, ""), " ".repeat(4));
+  // 作 replace 的替换函数用：多余实参（偏移、整串）不影响；「<!-- a -->」10 个码元 → 10 个空格
+  assert.equal("x<!-- a -->y".replace(/<!-- a -->/g, termbase.blankKeepNewlines), "x" + " ".repeat(10) + "y");
+});
+
+test("TE1-T2 【改前红】HTML_COMMENT_RE 与 META_LINE_RE（只配 String.prototype.replace 用）：HTML 注释整段剥、没闭合的只剥前一处的；元信息行整行剥（全 / 半角冒号、行首空白、> 后无空格都认），非元信息行原样；同一个常量连着 replace 两次结果相同", () => {
+  // 手算：flags——HTML_COMMENT_RE 只有 g；META_LINE_RE 有 g、m（^ $ 按行）
+  assert.equal(termbase.HTML_COMMENT_RE.flags, "g");
+  assert.equal(termbase.META_LINE_RE.flags, "gm");
+  // 手算：「<!-- a -->」→ " "；"x" 留；跨行的「<!-- 多\n行 -->」→ " "；"y" 留 → " x y"。
+  //       没闭合的：「<!-- a -->」剥掉；「x<!-- 没闭合」里没有 -->、整段不剥 → " x<!-- 没闭合"
+  assert.equal("<!-- a -->x<!-- 多\n行 -->y".replace(termbase.HTML_COMMENT_RE, " "), " x y");
+  assert.equal("<!-- a -->x<!-- 没闭合".replace(termbase.HTML_COMMENT_RE, " "), " x<!-- 没闭合");
+  // 手算（元信息行逐行）：
+  //   「> **原文**：The Book」   > + 空格 + **原文** + ：+ 到行尾   → 剥
+  //   「  > **Source**: x」      行首空白、半角冒号                → 剥
+  //   「>**来源**：y」           > 后没有空格                      → 剥
+  //   「> 普通引用」             没有 **…**                         → 留
+  //   「> **原文**」             没有冒号                           → 留
+  //   「> 见 **原文**：z」       ** 不在 > 之后                     → 留
+  //   「正文 **原文**：w」       不以 > 起头                        → 留
+  const meta = "> **原文**：The Book\n  > **Source**: x\n>**来源**：y\n> 普通引用\n> **原文**\n> 见 **原文**：z\n正文 **原文**：w\n";
+  assert.equal(meta.replace(termbase.META_LINE_RE, " "), " \n \n \n> 普通引用\n> **原文**\n> 见 **原文**：z\n正文 **原文**：w\n");
+  // 同一个常量连着 replace 两次结果相同（replace 每次从头匹配，不留 lastIndex 状态）
+  assert.equal(meta.replace(termbase.META_LINE_RE, " "), meta.replace(termbase.META_LINE_RE, " "));
+  assert.equal("<!-- a -->x<!-- 多\n行 -->y".replace(termbase.HTML_COMMENT_RE, " "), "<!-- a -->x<!-- 多\n行 -->y".replace(termbase.HTML_COMMENT_RE, " "));
 });

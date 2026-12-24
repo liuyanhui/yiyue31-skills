@@ -54,7 +54,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
-import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors, wholeRe } from "./termbase.mjs";
+import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors, wholeRe, blankKeepNewlines } from "./termbase.mjs";
 import { findGlossaryFile, loadRegistry, parseGlossary, parseReturnLedger, projectionBody, resolveReturns, sha12 } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
@@ -221,23 +221,27 @@ export function checkKeepList(original, translated, keepList, chunkNn) {
 // 剥离机械元素后的"纯散文"视图，供漏译/间距/长度检测。
 // 剥离序：标题双语锚行 → ~~~/``` 围栏 → SVG → 行内代码 → URL → markdown 链接定义行 → 括注 → keep-list 条目 → HTML 标签。
 // 每项替换为空格而非空串，防止拼接出新的伪相邻（如间距误报）。
-export function stripMechanical(text, keepTerms = []) {
+// keepLayout（S32 共用件；TC-E-01）：缺省关——本函数是 Step 5 残留英文 / 间距 / 长度的判定视图，改规则会连带改判定，
+// 所以缺省路径的替换串仍是字面量 " "、输出逐字节不变（TA10 的五个夹具钉着）。开的时候（目前只有 consistency ① 的掩码视图
+// termMask 用）每个替换串换成 termbase 的 blankKeepNewlines：与被剥的串等长的空白、换行原位——掩码要与底料逐行对齐才报得出出处行号。
+export function stripMechanical(text, keepTerms = [], { keepLayout = false } = {}) {
+  const blank = keepLayout ? blankKeepNewlines : " ";
   let s = stripHeadingAnchors(text);
-  s = s.replace(/```[^\n`]*\n?[\s\S]*?```/g, " ").replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, " ");
-  s = s.replace(/<svg\b[\s\S]*?<\/svg>/g, " ");
-  s = s.replace(/`[^`\n]+`/g, " ");
-  s = s.replace(/https?:\/\/[^\s)"'`，。、）]+/g, " ");
+  s = s.replace(/```[^\n`]*\n?[\s\S]*?```/g, blank).replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, blank);
+  s = s.replace(/<svg\b[\s\S]*?<\/svg>/g, blank);
+  s = s.replace(/`[^`\n]+`/g, blank);
+  s = s.replace(/https?:\/\/[^\s)"'`，。、）]+/g, blank);
   // 裸域名 URL 豁免（2026-09-07 M3 实证）：源文存在无 scheme 的地址（code.claude.com/docs/…），
   // 词切分把点/斜杠当分隔符 → 连续英文 run 误报"整句漏译"。域名形 = 至少一段点分隔 + 字母尾段
   // （spec.md/CLAUDE.md 等文件名会被同剥，但它们本属 keep-list 剥离序下游，等效无害）。
-  s = s.replace(/(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(\/[^\s)"'`，。、）]*)?/g, " ");
-  s = s.replace(/^\[[^\]]*\]:\s.*$/gm, " ");
-  s = s.replace(/[（(][^()（）]*[)）]/g, " ");
+  s = s.replace(/(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(\/[^\s)"'`，。、）]*)?/g, blank);
+  s = s.replace(/^\[[^\]]*\]:\s.*$/gm, blank);
+  s = s.replace(/[（(][^()（）]*[)）]/g, blank);
   for (const t of keepTerms) {
     const esc = String(t).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (esc) s = s.replace(new RegExp(esc, "g"), " ");
+    if (esc) s = s.replace(new RegExp(esc, "g"), blank);
   }
-  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, " ");
+  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, blank);
   return s;
 }
 
