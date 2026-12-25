@@ -27,6 +27,9 @@
 //     前缀归 TB6，编号带 T 标明用例在 termbase.test（verify-mech.test 的 TB6 用例从 TB6-1 起号，互不相扰）
 //   - TC-E-01（S32 共用件第一步）TE1-T1 / TE1-T2：保留版式的替换助手 blankKeepNewlines、HTML 注释与元信息行两条正则常量
 //     （只配 String.prototype.replace 用）——consistency ① 的掩码视图取它们
+//   - TC-E-02（S32 共用件第二步 + 第 7 条）TE1-T3…T6：七条剥离正则常量（配 replace / match 用、逐条行为手算）、取样视图 sampleView
+//     （去围栏 / SVG / HTML 注释 / 元信息行 / 文件开头的 YAML 头——以分隔线开头的不算；行内代码 / URL / 裸域名 / HTML 标签留着）、
+//     candidateView 改取常量后 body 逐字节不变（TE1-T5 是钉子）、九条常量的 .source 只在 termbase.mjs 里各一份（TE1-T6）
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -2566,4 +2569,112 @@ test("TE1-T2 【改前红】HTML_COMMENT_RE 与 META_LINE_RE（只配 String.pro
   // 同一个常量连着 replace 两次结果相同（replace 每次从头匹配，不留 lastIndex 状态）
   assert.equal(meta.replace(termbase.META_LINE_RE, " "), meta.replace(termbase.META_LINE_RE, " "));
   assert.equal("<!-- a -->x<!-- 多\n行 -->y".replace(termbase.HTML_COMMENT_RE, " "), "<!-- a -->x<!-- 多\n行 -->y".replace(termbase.HTML_COMMENT_RE, " "));
+});
+
+// ---------- TC-E-02（S32 共用件第二步 + 第 7 条）：七条剥离正则常量、取样视图 sampleView、只留一份 ----------
+// 【改前红】= 对改前的树（6e8ebce）实跑的颜色：改前的树上 termbase.FENCE_BACKTICK_RE … / sampleView 都不存在（namespace import 下是 undefined——
+// .flags / .source 读 undefined 的属性即抛、replace 的 pattern 是 undefined 时按字面 "undefined" 找）。TE1-T5 是钉子（candidateView 改取常量后 body 逐字节不变）。
+
+const TE2_SEVEN = ["FENCE_BACKTICK_RE", "FENCE_TILDE_RE", "SVG_RE", "INLINE_CODE_RE", "URL_RE", "BARE_URL_RE", "HTML_TAG_RE"];
+
+test("TE1-T3 【改前红】七条新常量：都是带 g 标志的 RegExp、逐条行为手算；同一个常量连着 replace 两次结果相同、replace 之后再 match 不受影响（不带 lastIndex 状态）", () => {
+  const R = termbase;
+  // (a) 七个都是 RegExp、flags 都是 "g"（改前：undefined instanceof RegExp 为 false → 这一句红）
+  for (const k of TE2_SEVEN) {
+    assert.ok(R[k] instanceof RegExp, `${k} 存在且是 RegExp`);
+    assert.equal(R[k].flags, "g", `${k}.flags`);
+  }
+  // (b) 手算：
+  //   围栏「```x\ny```」：``` + 信息串 x（不跨行）+ \n + lazy 到闭合 ``` → 整块 → " " → "a b"；~~~ 同
+  //   两个 <svg>…</svg> 各 lazy 到第一个 </svg> → 各 " " → " x "
+  //   行内代码「`b`」→ " "，左右原有的空格留着 → "a   c"
+  //   URL 止于全角右括号之前（全角 ）在排除集里）→ 「见  ）后」
+  //   裸域名带路径 example.com/a（前面是空格、不是字母 / 数字 / 点 / 连字符）→ " "；左右原有的空格留着 → "x   y"（三个空格——与行内代码那条同一算法；
+  //     任务书 v1 写的是两个空格，改前的树上实取是三个，以实值为准）
+  //   标签 <br>、</p> → 各 " " → "a b "
+  assert.equal("a```x\ny```b".replace(R.FENCE_BACKTICK_RE, " "), "a b");
+  assert.equal("a~~~x\ny~~~b".replace(R.FENCE_TILDE_RE, " "), "a b");
+  assert.equal("<svg a>b</svg>x<svg>c</svg>".replace(R.SVG_RE, " "), " x ");
+  assert.equal("a `b` c".replace(R.INLINE_CODE_RE, " "), "a   c");
+  assert.equal("见 https://a.b/c）后".replace(R.URL_RE, " "), "见  ）后");
+  assert.equal("x example.com/a y".replace(R.BARE_URL_RE, " "), "x   y");
+  assert.equal("a<br>b</p>".replace(R.HTML_TAG_RE, " "), "a b ");
+  // (c) 同一个常量连着 replace 两次结果相同（replace 对 g 正则进函数先把 lastIndex 置 0、不留在匹配里）
+  const cases = [
+    ["FENCE_BACKTICK_RE", "a```x\ny```b"], ["FENCE_TILDE_RE", "a~~~x\ny~~~b"], ["SVG_RE", "<svg a>b</svg>x<svg>c</svg>"],
+    ["INLINE_CODE_RE", "a `b` c"], ["URL_RE", "见 https://a.b/c）后"], ["BARE_URL_RE", "x example.com/a y"], ["HTML_TAG_RE", "a<br>b</p>"],
+  ];
+  for (const [k, s] of cases) assert.equal(s.replace(R[k], " "), s.replace(R[k], " "), `${k} 连着 replace 两次`);
+  // replace 之后再 match（extractSvg 的用法）：match 同样先把 lastIndex 置 0，上一行 replace 用过的常量不影响它。
+  // 手算：夹具里两个 svg 块左右没有空格，各换成一个空格 → 「前文 中缀 后文」；match 取两块原文
+  assert.deepEqual("前文<svg a>甲</svg>中缀<svg>乙</svg>后文".replace(R.SVG_RE, " "), "前文 中缀 后文");
+  assert.deepEqual("前文<svg a>甲</svg>中缀<svg>乙</svg>后文".match(R.SVG_RE), ["<svg a>甲</svg>", "<svg>乙</svg>"]);
+});
+
+test("TE1-T4 【改前红】sampleView：行内代码 / 括注 / URL / 裸域名 / HTML 标签都留着；两种围栏各换成一个空格；HTML 注释剥；文件开头的 YAML 头整块去掉——以 --- 分隔线开头（下一行不是「键: 值」）的不剥、不在文件开头的不剥、没闭合的不剥", () => {
+  const sv = termbase.sampleView;
+  // (a) 手算：没有围栏 / SVG / 注释 / 元信息行、不以 --- 起头 → 原串
+  const a = "属于 `CLAUDE.md` 或提示词，见 https://example.com/a 与 example.org/b、<b>粗体</b>（note）。";
+  assert.equal(sv(a), a);
+  // (b) 手算：``` 围栏「```js\nconst a = 1;\n```」→ " "；~~~ 围栏「~~~\nx = 1;\n~~~」→ " " → "甲\n \n乙\n \n丙"
+  assert.equal(sv("甲\n```js\nconst a = 1;\n```\n乙\n~~~\nx = 1;\n~~~\n丙"), "甲\n \n乙\n \n丙");
+  // (c) 手算：两段 HTML 注释（第二段跨行）各 → " " → " x y"
+  assert.equal(sv("<!-- a -->x<!-- 多\n行 -->y"), " x y");
+  // (d) YAML 头正例：首行 ---、下一行 title: 甲 是键值、到下一条 --- 线（含两头与末尾换行）→ 整块去掉 → "\n正文。\n"；
+  //     键前有空白（ a-b.c）、键含 - .、闭合线后带空白（---  ）都算 → "正文。\n"
+  assert.equal(sv("---\ntitle: 甲\n---\n\n正文。\n"), "\n正文。\n");
+  assert.equal(sv("---\n a-b.c: 1\n---  \n正文。\n"), "正文。\n");
+  // (e) 反例：以 --- 分隔线开头、下一行不是键值的 chunk 不剥（哪怕后面另有 --- 线）——否则会把开头的正文整段剥掉
+  const e1 = "---\n\n正文第一段。\n\n---\n\n正文第二段。\n";
+  const e2 = "---\n正文不是键值。\n\n---\n\n后面。\n";
+  assert.equal(sv(e1), e1);
+  assert.equal(sv(e2), e2);
+  // (f) 不在文件开头的 --- 块不剥
+  const f = "前言。\n\n---\ntitle: 甲\n---\n\n正文。\n";
+  assert.equal(sv(f), f);
+  // (g) 没有闭合的 --- 线不剥
+  const g = "---\ntitle: 甲\n\n正文。\n";
+  assert.equal(sv(g), g);
+});
+
+// FIX3 在 TA2-3 的用例体里是局部 const（:755 附近），这里逐字再写一份（命名 FIX3_T5；不动 TA2-3）
+const FIX3_T5 = [
+  "# HeadingOnly CamelHeading HTS",
+  "",
+  "Text with Anchor and IOU, plus NATO in CamelCase here.",
+  "",
+  "```",
+  "FencedOnly FencedCamel FTS",
+  "```",
+  "",
+  "Inline `InlineOnly IOC` here. Link https://example.com/UrlOnly/URS now.",
+  "",
+].join("\n");
+
+test("TE1-T5 （钉子，改前绿）candidateView 改取常量后 body 逐字节不变：FIX1 与 FIX3（TA2-3 的夹具）的 body 等于改前的树上实取的两串", () => {
+  // 期望值 = 改前的树上 candidateView(...).body 的实取（主会话 2026-12-26 取；实现者 2026-12-26 在改前的树上按文件里的 FIX1 再取一遍——
+  // 任务书 R10 抄的那一串分隔行是两组 |---|---|，文件里的 FIX1（:713）是三组 |---|---|---|，以文件里的夹具为准）：
+  //   FIX1：标题行分出去；L4 的 URL / 行内代码 / 裸域名各 → " "（「See   and   for details; visit   today.」）；围栏块 → " "（一个空格占一行）；L12 的 <img …> → " "；
+  //         表格三行原样（分隔行 |---|---|---| 是夹具原文）
+  //   FIX3：围栏 → " "；「Inline   here. Link   now.」
+  assert.equal(candidateView(FIX1).body, "\nCoreWeave raised a round with Nvidia in July 2026. The deal was OK for US investors and AI firms, in English.\nSee   and   for details; visit   today.\n\n \n\n- CoreWeave leads the GPU market.\nBacked by Nvidia   it filed in the EU.\n\n| Vendor | Share |\n|---|---|---|\n| CoreWeave | 40% |\n| OpenAI | 35% |\n");
+  assert.equal(candidateView(FIX3_T5).body, "\nText with Anchor and IOU, plus NATO in CamelCase here.\n\n \n\nInline   here. Link   now.\n");
+});
+
+test("TE1-T6 【改前红】剥离正则只留一份：九条常量（R1 的七条 + HTML_COMMENT_RE + META_LINE_RE）的 .source 在 termbase.mjs 里各恰 1 次，在 verify-mech.mjs 与 consistency.mjs 里各 0 次", () => {
+  // 为什么读源码文本：本卡的核心交付是"只留一份"——只钉行为钉不住"有人又抄了一份"。
+  // 手算（改后）：termbase.mjs 里每条只在 const 定义那一行出现一次；verify-mech.mjs 的 stripMechanical / paragraphUnits / extractSvg、
+  //   consistency.mjs 的 proseOnly 都改取常量、不再有字面量。extractCode（``` 带捕获组、行内代码带括号）与 extractUrls（字符类里多一个 >）
+  //   的正则与常量不同文，本来就不计。改前：termbase.mjs 里围栏各 2 次、其余各 1 次；verify-mech.mjs 里围栏各 2 次、SVG 2 次…… → 红
+  const dir = path.dirname(SCRIPT);
+  const src = Object.fromEntries(["termbase.mjs", "verify-mech.mjs", "consistency.mjs"].map((f) => [f, fs.readFileSync(path.join(dir, f), "utf-8")]));
+  const count = (text, s) => text.split(s).length - 1;
+  const nine = [...TE2_SEVEN, "HTML_COMMENT_RE", "META_LINE_RE"];
+  for (const k of nine) {
+    assert.ok(termbase[k] instanceof RegExp, `${k} 存在`);
+    const s = termbase[k].source;
+    assert.equal(count(src["termbase.mjs"], s), 1, `${k}.source 在 termbase.mjs 里恰 1 次`);
+    assert.equal(count(src["verify-mech.mjs"], s), 0, `${k}.source 在 verify-mech.mjs 里 0 次`);
+    assert.equal(count(src["consistency.mjs"], s), 0, `${k}.source 在 consistency.mjs 里 0 次`);
+  }
 });

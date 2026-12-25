@@ -56,6 +56,7 @@ import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
 import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors, wholeRe, blankKeepNewlines } from "./termbase.mjs";
 import { findGlossaryFile, loadRegistry, parseGlossary, parseReturnLedger, projectionBody, resolveReturns, sha12 } from "./termbase.mjs";
+import { FENCE_BACKTICK_RE, FENCE_TILDE_RE, SVG_RE, INLINE_CODE_RE, URL_RE, BARE_URL_RE, HTML_TAG_RE } from "./termbase.mjs"; // S32 共用件第二步（TC-E-02）：剥离正则只在 termbase.mjs 一份
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // ---------- 文本抽取（fork 源继承，行为不回归） ----------
@@ -82,14 +83,12 @@ export function extractCode(text) {
   return { blocks, inline, untagged };
 }
 
+// 内联 SVG 逐块抽出。正则取 termbase.mjs 的共用常量 SVG_RE（S32 共用件第二步；TC-E-02）：它以前自带一份同文的正则——与 stripMechanical
+// 剥掉的是同一批块，留两份就有改其一漏另一的风险。为什么用 match 而不是 exec 循环：String.prototype.match 对带 g 的正则和 replace 一样，
+// 进函数先把 lastIndex 置 0、找不到匹配时也归 0，不带着 lastIndex 状态——共享常量拿去做 exec 循环 / matchAll 才会依赖 lastIndex。
+// 输出与改前相同：每块到第一个 </svg>（lazy）；没有闭合的整段不匹配；大小写敏感；没匹配 → []。
 export function extractSvg(text) {
-  const blocks = [];
-  const svgRe = /<svg\b[\s\S]*?<\/svg>/g;
-  let m;
-  while ((m = svgRe.exec(text)) !== null) {
-    blocks.push(m[0]);
-  }
-  return blocks;
+  return String(text).match(SVG_RE) ?? [];
 }
 
 export function extractUrls(text) {
@@ -221,27 +220,29 @@ export function checkKeepList(original, translated, keepList, chunkNn) {
 // 剥离机械元素后的"纯散文"视图，供漏译/间距/长度检测。
 // 剥离序：标题双语锚行 → ~~~/``` 围栏 → SVG → 行内代码 → URL → markdown 链接定义行 → 括注 → keep-list 条目 → HTML 标签。
 // 每项替换为空格而非空串，防止拼接出新的伪相邻（如间距误报）。
+// 正则取 termbase.mjs 的共用常量（S32 共用件第二步；TC-E-02）——剥离规则与次序不变，输出逐字节不变；链接定义行 / 括注 / keep-list 三条
+// 不在共用件的清单里，留在原处。
 // keepLayout（S32 共用件；TC-E-01）：缺省关——本函数是 Step 5 残留英文 / 间距 / 长度的判定视图，改规则会连带改判定，
 // 所以缺省路径的替换串仍是字面量 " "、输出逐字节不变（TA10 的五个夹具钉着）。开的时候（目前只有 consistency ① 的掩码视图
 // termMask 用）每个替换串换成 termbase 的 blankKeepNewlines：与被剥的串等长的空白、换行原位——掩码要与底料逐行对齐才报得出出处行号。
 export function stripMechanical(text, keepTerms = [], { keepLayout = false } = {}) {
   const blank = keepLayout ? blankKeepNewlines : " ";
   let s = stripHeadingAnchors(text);
-  s = s.replace(/```[^\n`]*\n?[\s\S]*?```/g, blank).replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, blank);
-  s = s.replace(/<svg\b[\s\S]*?<\/svg>/g, blank);
-  s = s.replace(/`[^`\n]+`/g, blank);
-  s = s.replace(/https?:\/\/[^\s)"'`，。、）]+/g, blank);
+  s = s.replace(FENCE_BACKTICK_RE, blank).replace(FENCE_TILDE_RE, blank);
+  s = s.replace(SVG_RE, blank);
+  s = s.replace(INLINE_CODE_RE, blank);
+  s = s.replace(URL_RE, blank);
   // 裸域名 URL 豁免（2026-09-07 M3 实证）：源文存在无 scheme 的地址（code.claude.com/docs/…），
   // 词切分把点/斜杠当分隔符 → 连续英文 run 误报"整句漏译"。域名形 = 至少一段点分隔 + 字母尾段
   // （spec.md/CLAUDE.md 等文件名会被同剥，但它们本属 keep-list 剥离序下游，等效无害）。
-  s = s.replace(/(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(\/[^\s)"'`，。、）]*)?/g, blank);
+  s = s.replace(BARE_URL_RE, blank);
   s = s.replace(/^\[[^\]]*\]:\s.*$/gm, blank);
   s = s.replace(/[（(][^()（）]*[)）]/g, blank);
   for (const t of keepTerms) {
     const esc = String(t).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (esc) s = s.replace(new RegExp(esc, "g"), blank);
   }
-  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, blank);
+  s = s.replace(HTML_TAG_RE, blank);
   return s;
 }
 
@@ -370,8 +371,9 @@ export function spacingViolations(prose) {
 // ---------- ⑨ 防空洞化 ----------
 
 // 段落单元：剥离围栏后按空行切；表格/列表各算 1 单元（两侧同口径，比值才有意义）。
+// 两种围栏取 termbase.mjs 的共用常量（S32 共用件第二步；TC-E-02）——正则与改前同文，输出不变。
 export function paragraphUnits(text) {
-  const noFence = text.replace(/```[^\n`]*\n?[\s\S]*?```/g, " ").replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, " ");
+  const noFence = text.replace(FENCE_BACKTICK_RE, " ").replace(FENCE_TILDE_RE, " ");
   return noFence
     .split(/\n\s*\n/)
     .map((p) => p.trim())

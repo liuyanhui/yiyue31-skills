@@ -6,6 +6,8 @@
 //   - 新四项各有单测：数字保真 / 散文残留英文 / 中英间距 / 防空洞化
 //   - CLI 冒烟：退出码 / --json / verify-results.json 落盘（含 _note 与译文 sha）/ brief 阈值生效
 //   - TC-E-01（S32 共用件）TE1-V1…V3：stripMechanical 的 keepLayout（等长的空白、换行原位）；缺省路径逐字节不变（钉子）
+//   - TC-E-02（S32 共用件第二步）TE1-V4…V6：paragraphUnits 的 ~~~ 围栏、stripMechanical 对 SVG / 行内代码 / ~~~ 围栏 / HTML 标签、extractSvg——
+//     三个函数改取 termbase.mjs 的共用常量后输出逐字节不变（三条都是钉子；extractSvg 以前没有直接测它的用例）
 //
 // 运行：node --test scripts/test/unit/verify-mech.test.mjs
 
@@ -1544,4 +1546,32 @@ test("TE1-V3 （钉子，改前绿）只改版式、不改内容：TA10 的五�
     const t = c.lines.join("\n");
     assert.equal(sq(stripMechanical(t, [], { keepLayout: true })), sq(stripMechanical(t)), c.name);
   }
+});
+
+// ---------- TC-E-02（S32 共用件第二步）：paragraphUnits / stripMechanical / extractSvg 改取 termbase.mjs 的共用常量——输出逐字节不变 ----------
+// 三条都是钉子（改前绿 = 对改前的树 6e8ebce 实跑的颜色）：既有的 paragraphUnits 用例只带 ``` 围栏、TA10 的五个夹具里没有 SVG / 行内代码 / ~~~ 围栏 /
+// HTML 标签、extractSvg 以前没有直接测它的用例——改取常量之前先把这三处的输出钉住。extractSvg 走文末这一行具名 import（ESM 的 import 声明提升，位置不限；
+// :20 既有的一行不动）：它在改前的树上就存在，钉子在改前必须绿。
+import { extractSvg } from "../../verify-mech.mjs";
+
+test("TE1-V4 （钉子，改前绿）paragraphUnits：~~~ 围栏整体不算段落单元（与 ``` 同）", () => {
+  // 手算：~~~ 整块（含里面的空行）换成一个空格 → "Para one.\n\n \n\nPara two." → 按空行切、trim、去空 → 两个单元
+  assert.deepEqual(paragraphUnits("Para one.\n\n~~~\nlet a = 1;\n\nlet b = 2;\n~~~\n\nPara two."), ["Para one.", "Para two."]);
+});
+
+test("TE1-V5 （钉子，改前绿）stripMechanical 对 SVG / 行内代码 / ~~~ 围栏 / HTML 标签的输出逐字节", () => {
+  // 手算：SVG → " "（前后原有的空格留着）；`code` → " "；~~~ 围栏整块（含换行）→ " "（换行被吃掉，前后两行并成一行）；<b>、</b> 各 → " "
+  //       → "甲" + " " + " " + " " + "乙" + " " + " " + " " + "丙" + " " + "\n" + " " + "丁" + " " + " " + "粗体" + " " + " " + "戊"
+  //       = "甲   乙   丙\n \n丁  粗体  戊"
+  assert.equal(stripMechanical("甲 <svg viewBox=\"0 0 1 1\"><text>x</text></svg> 乙 `code` 丙\n~~~\nlet a = 1;\n~~~\n丁 <b>粗体</b> 戊"), "甲   乙   丙\n \n丁  粗体  戊");
+});
+
+test("TE1-V6 （钉子，改前绿）extractSvg 改取常量后输出逐字节不变：逐块抽出 <svg>…</svg>（lazy 到第一个 </svg>）；没有 / 没闭合 / 大小写不符 / svg 后无词边界 → []", () => {
+  // 手算（改前的树上实取，主会话 2026-12-26）：
+  //   两块各到第一个 </svg>（第一块里的 <text>…</text> 不打断）；
+  //   「<svg a>没闭合」没有 </svg>，整段不匹配；「<SVGUP」大小写敏感不匹配；「<svgz」的 svg 后面是 z（词字符）、\b 不成立 → []
+  assert.deepEqual(extractSvg("前文<svg viewBox=\"0 0 1 1\"><text x=\"1\">甲</text></svg>中缀<svg><b>乙</b></svg>后文"), ["<svg viewBox=\"0 0 1 1\"><text x=\"1\">甲</text></svg>", "<svg><b>乙</b></svg>"]);
+  assert.deepEqual(extractSvg("没有 svg 的文本"), []);
+  assert.deepEqual(extractSvg("<svg a>没闭合"), []);
+  assert.deepEqual(extractSvg("x<SVGUP>不是小写</SVGUP>y<svgz>不是标签</svgz>z"), []);
 });

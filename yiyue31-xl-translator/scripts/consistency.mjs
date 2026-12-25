@@ -16,6 +16,14 @@
 //   Agent、SWE-agent 里的 agent 这类）另列、不计入残留数——已交付译文上 39 处命中里 35 处是专名、没有一处真漏译，而决策 subagent
 //   的纪律是逐条判。归类的判定只有 classifyTermHit 一处，checkTerms 本体不动（术语级判据仍走它）。
 //
+// ③ 对照原文、⑥⑦ 换取样视图、剥离正则只留一份（S32 第 6–10 条，TC-E-02）：③ 只列译文比原文多出来的标题跳级（按「几 → 几」逐类做多次集相减，
+//   extraHeadingSkips），另起一句「另有 N 处与原文相同（原文如此）」——已交付译文上 sdlc 的 6 处、wsp 的 2 处跳级原文里全都有，原文如此、
+//   逐条判是白判；原文不可得时照旧全列、写明「未对照原文」。⑥⑦ 的取样走 termbase 的 sampleView（去围栏 / SVG / HTML 注释 / 元信息行 / 文件
+//   开头的 YAML 头；行内代码、括注、URL、裸域名、HTML 标签留着）：以前 ⑥ 用 proseOnly 会把 SVG 源码拼进「上文末」、把行内代码剥成残句，
+//   ⑦ 什么都不剥、开头是元信息块 / HTML 注释 / YAML 头的 chunk 取到的就是它们本身；⑦ 每段先去掉段首的标题行 / 锚行（soai 的 chunk 标题、
+//   锚行、正文同段，不去就永远落到标题段），再跳过以分隔线起头的段。剥离正则自此只留 termbase.mjs 一份（proseOnly 只取 ``` 围栏与行内代码
+//   两条、不加 ~~~——底料锚的字符数逐字节不变）；stats 与人话行不变。
+//
 // 清单哲学（fork 源不变）：机械只拼料不判语义——决策 subagent 只读清单下结论，不读整篇译文。
 //
 // CLI: node consistency.mjs <workdir> [--output <path>] [--json]
@@ -31,13 +39,17 @@ import { fileURLToPath } from "node:url";
 import { extractCode, countEnglishAnnotations, spacingViolations, stripMechanical, stripHeadingAnchors } from "./verify-mech.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 import { parseGlossary, candidateView, surfaceVariants, sha12, findGlossaryFile, blankKeepNewlines, HTML_COMMENT_RE, META_LINE_RE } from "./termbase.mjs";
+import { sampleView, FENCE_BACKTICK_RE, INLINE_CODE_RE } from "./termbase.mjs"; // S32 共用件第二步（TC-E-02）：⑥⑦ 的取样视图；proseOnly 的两条剥离正则只在 termbase.mjs 一份
 
 // ---------- ① 术语表面形式（fork 源继承；判定视图与对照两列是 S11 的修正） ----------
 
+// 去代码后的底料（底料锚的「merged N 字符」数它）。只取共用件的 ``` 围栏与行内代码两条常量（S32 共用件第二步；TC-E-02）——正则与改前同文、
+// 替换串仍是空串，输出逐字节不变；**不取 ~~~ 围栏**：它算的底料锚字符数才逐字节不变（TE1-B8 钉着）。自 TC-E-02 起 ⑥ 不再用它
+// （⑥⑦ 改走 sampleView——它会把行内代码剥成残句、又留下 SVG 源码），只剩底料锚一处用。
 export function proseOnly(text) {
   const c = extractCode(text);
   return c.blocks.length || c.untagged?.length || c.inline.length
-    ? text.replace(/```[^\n`]*\n?[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "")
+    ? text.replace(FENCE_BACKTICK_RE, "").replace(INLINE_CODE_RE, "")
     : text;
 }
 
@@ -228,6 +240,22 @@ export function checkFormat(text) {
   };
 }
 
+// 译文比原文多出来的标题跳级：按「几 → 几」逐类做多次集相减（S32 第 6 条；TC-E-02）。
+// 为什么：五个已交付运行里 sdlc 的 6 处、wsp 的 2 处跳级原文里全都有——原文如此，逐条判是白判。原文也有的那一类只在译文里多于原文时
+// 才列多出来的几处，抵消掉的计入 sameCount（清单另起一句「另有 N 处与原文相同」）。
+// 两个入参都是 checkFormat 的 headingSkips（「几 → 几」串的数组）。返回 { extra, sameCount }：extra 按译文里的先后。
+export function extraHeadingSkips(translationSkips, originalSkips) {
+  const left = new Map();
+  for (const c of originalSkips) left.set(c, (left.get(c) ?? 0) + 1);
+  const extra = [];
+  let sameCount = 0;
+  for (const c of translationSkips) {
+    const n = left.get(c) ?? 0;
+    if (n > 0) { left.set(c, n - 1); sameCount += 1; } else extra.push(c);
+  }
+  return { extra, sameCount };
+}
+
 // ---------- ④ 标题译法一致性（xl 扩展；依赖标题双语锚形态：标题行中文 + 次行 *English*） ----------
 
 // 提取双语锚对 {level, zh, en}；未检出任何锚对（brief 关闭锚或未执行）返回空并让调用方披露跳过
@@ -265,11 +293,14 @@ export function spacingInventory(mergedText) {
 
 // ---------- ⑥ 接缝拼料（xl 扩展；机械不判语义，拼给决策 subagent） ----------
 
+// 取样视图换成 termbase 的 sampleView（S32 第 7–8 条；TC-E-02）：以前用 proseOnly——它不剥 SVG / HTML 注释 / 元信息行 / YAML 头，
+// 末尾是 SVG 的 chunk「上文末」就是 SVG 源码；它又剥行内代码，窗口里剩下「第一份  提交之后，对  做出」这种残句。取法不变：视图 trim() 后
+// 的末 / 首 80 字符——不按段取：按段取的话以一行短标记收尾的 chunk（__02__、实验 2）就只剩那几个字。
 export function seamEntries(chunkTexts) {
   const out = [];
   for (let i = 0; i < chunkTexts.length - 1; i++) {
-    const tail = proseOnly(chunkTexts[i].text).trim().slice(-80);
-    const head = proseOnly(chunkTexts[i + 1].text).trim().slice(0, 80);
+    const tail = sampleView(chunkTexts[i].text).trim().slice(-80);
+    const head = sampleView(chunkTexts[i + 1].text).trim().slice(0, 80);
     out.push({ seam: `${chunkTexts[i].file} ↔ ${chunkTexts[i + 1].file}`, tail, head });
   }
   return out;
@@ -277,11 +308,21 @@ export function seamEntries(chunkTexts) {
 
 // ---------- ⑦ 文风遵从拼料（xl 扩展；每 chunk 首个正文段抽样，判卷锚 = style-card） ----------
 
-// 跳过标题/双语锚行/围栏/表格——文风样本要的是正文，不是结构行
+// 在取样视图 sampleView 上取第一个非空段（S32 第 9 条；TC-E-02）：以前用原文什么都不剥，开头是元信息块 / HTML 注释 / YAML 头的 chunk
+// 取到的就是它们本身。段落的切法不变（按空行切、每段 trim、去空段）。
+// 跳过标题/双语锚行/围栏/表格/分隔线起头的段——文风样本要的是正文，不是结构行。
+// 段首的标题行 / 锚行（连续几行都去）——只去开头，段落中间的不动
+const LEAD_LINE_RE = /^(#{1,6}\s|\*[^*\n]+\*$)/; // 对 trim 过的**单行**判（行里已没有换行）
+// 分隔线起头的段
+const RULE_LINE_RE = /^(---|\*{3,})/;
 export function styleSamples(chunkTexts) {
   return chunkTexts.map(({ file, text }) => {
-    const paras = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
-    const first = paras.find((p) => !/^(#{1,6}\s|\*[^*]+\*$|```|~~~|\|)/.test(p)) ?? paras[0] ?? "";
+    const raw = sampleView(text).split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const stripped = raw
+      .map((p) => { const ls = p.split("\n"); while (ls.length && LEAD_LINE_RE.test(ls[0].trim())) ls.shift(); return ls.join("\n").trim(); })
+      .filter(Boolean);
+    const pool = stripped.length ? stripped : raw;
+    const first = pool.find((p) => !/^(#{1,6}\s|\*[^*]+\*$|```|~~~|\|)/.test(p) && !RULE_LINE_RE.test(p)) ?? pool[0] ?? "";
     return { file, opening: first.slice(0, 100) };
   });
 }
@@ -297,6 +338,10 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
   const termFlagsProper = scan.proper;
   const outliers = annotationOutliers(chunkTexts);
   const fmt = checkFormat(mergedText);
+  // ③ 对照原文（S32 第 6 条）：只列译文比原文多出来的跳级；原文不可得（originalText == null）时 cmp 为 null、照旧全列并写明「未对照原文」。
+  // checkFormat 既要算译文也要算原文——它的函数体不动（"不看围栏"的已知局限不修：代码块里顶格的 # 注释两边都算标题，译文逐字保留代码块、相抵）。
+  const cmp = originalText == null ? null : extraHeadingSkips(fmt.headingSkips, checkFormat(originalText).headingSkips);
+  const shown = cmp ? cmp.extra : fmt.headingSkips;
   const pairs = headingPairs(mergedText);
   const headingFlags = headingInconsistencies(pairs);
   const spacing = spacingInventory(mergedText);
@@ -336,7 +381,9 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
   L.push("");
 
   L.push("## ③ 格式一致性", "");
-  L.push(`- 标题跳级：${fmt.headingSkips.length ? fmt.headingSkips.join("、") : "无"}`);
+  // 标题跳级：只列译文多出来的（shown）；原文不可得时照旧全列、行尾写明「未对照原文」。「另有」一句只在对照过且真有相同时出
+  L.push(`- 标题跳级：${shown.length ? shown.join("、") : "无"}${originalText == null ? "（未对照原文）" : ""}`);
+  if (cmp && cmp.sameCount > 0) L.push(`- 另有 ${cmp.sameCount} 处与原文相同（原文如此）。`);
   L.push(`- 列表符混用：${fmt.listMarkersMixed.length ? fmt.listMarkersMixed.join("、") : "无"}`);
   L.push(`- 代码围栏混用（\`\`\` 与 ~~~ 并存）：${fmt.fenceMixed ? "是" : "否"}`);
   L.push("");

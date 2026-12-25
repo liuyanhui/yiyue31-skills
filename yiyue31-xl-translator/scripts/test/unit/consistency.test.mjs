@@ -11,6 +11,9 @@
 //   - TC-E-01（S32 第 1–5 条）TE1-A1…A9：① 分两层与出处——classifyTermHit 三条判法、主表只含正文裸英文 + stats.termFlagsProper、
 //     出处行号（多行围栏之后 / 截断 / 竖线转义 / 多处）、元信息行与 HTML 注释不进视图、人话行与 --json、两层都有、主表空、回落交付物；
 //     TA11-1 / 3 / 5 的三处断言加上出处列（TE1 的明示例外）；TA11-2 是钉子（单独一个大写词的 Introduction 仍在主表）
+//   - TC-E-02（S32 第 6–10 条）TE1-B1…B8：③ 只列译文多出来的跳级（extraHeadingSkips 多次集相减 + 清单文本的四种原文状态）、
+//     ⑥⑦ 换取样视图 sampleView（SVG / HTML 注释 / 元信息行 / YAML 头不进取样、行内代码留着、⑦ 去段首标题 / 锚行、分隔线段跳过、
+//     回落到第一个段）、proseOnly 只换正则的来源（TE1-B8 是钉子）
 //
 // 运行：node --test scripts/test/unit/consistency.test.mjs
 
@@ -650,4 +653,140 @@ test("TE1-A9 【改前红】回落交付物时行号以底料（去元信息头�
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------- TC-E-02（S32 第 6–10 条）：③ 对照原文、⑥⑦ 换取样视图、剥离正则只留一份 ----------
+// 新名字走文末的 namespace import cons（cons.extraHeadingSkips / cons.proseOnly）：改前的树上 extraHeadingSkips 不存在，调用即抛、该条红，其余照常。
+// 【改前红】= 对改前的树（6e8ebce）实跑的颜色；TE1-B8 是钉子（proseOnly 只换正则的来源、输出不变）。
+
+test("TE1-B1 【改前红】extraHeadingSkips（纯函数）：按「几 → 几」逐类做多次集相减——只列译文多出来的，原文也有的抵消并计入 sameCount", () => {
+  // 手算：(a) 原文 {2 → 4: 1, 1 → 3: 1}；译文四个里第一个 1 → 3 与 2 → 4 各抵消原文的一处（sameCount 2）、余下两个 1 → 3 是多出来的
+  //       (b) 原文里没有这一类 → 照列、sameCount 0    (c) 译文比原文少：抵消一处、没有多出来的    (d) 两边都空
+  //       (e) 类的写法与 checkFormat 一致：# 甲 → ### 乙 = 跳两级 = 「1 → 3」
+  const f = cons.extraHeadingSkips;
+  assert.deepEqual(f(["1 → 3", "1 → 3", "2 → 4", "1 → 3"], ["2 → 4", "1 → 3"]), { extra: ["1 → 3", "1 → 3"], sameCount: 2 });
+  assert.deepEqual(f(["1 → 3"], []), { extra: ["1 → 3"], sameCount: 0 });
+  assert.deepEqual(f(["1 → 3"], ["1 → 3", "1 → 3"]), { extra: [], sameCount: 1 });
+  assert.deepEqual(f([], []), { extra: [], sameCount: 0 });
+  assert.deepEqual(checkFormat("# 甲\n\n### 乙\n").headingSkips, ["1 → 3"]);
+});
+
+test("TE1-B2 【改前红】③ 清单文本（真实 CLI：runConsistency）：只列译文多出来的跳级 + 下一行「另有 N 处与原文相同」；原文没有跳级 → 全列、无「另有」；原文不可得 → 全列 + 「（未对照原文）」、无「另有」；原文不可得且无跳级 → 「无（未对照原文）」", () => {
+  // 手算：merged = # 甲 / ### 乙 / # 丙 / ### 丁 / # 戊 / ### 己 → 级别 1,3,1,3,1,3 → 跳级 1 → 3 三处；
+  //       原文 chunk = # 甲 / ### 乙 / # 丙 / ## 丁 / # 戊 / ## 己 → 级别 1,3,1,2,1,2 → 跳级 1 → 3 一处；
+  //       多次集相减 → 多出来 1 → 3 ×2、相同 1 处 → 「- 标题跳级：1 → 3、1 → 3」+「- 另有 1 处与原文相同（原文如此）。」
+  //       原文 = # 甲 / ## 乙 / # 丙 / ## 丁 / # 戊 / ## 己 → 级别 1,2,1,2,1,2 → 没有跳级 → 译文三处全列、sameCount 0 → 不出「另有」
+  //       改前：③ 不对照原文，(a) 写的是「- 标题跳级：1 → 3、1 → 3、1 → 3」、也没有「另有」那一行
+  const { dir } = workdir();
+  try {
+    fs.writeFileSync(path.join(dir, "merged-draft.md"), "# 甲\n\n### 乙\n\n# 丙\n\n### 丁\n\n# 戊\n\n### 己\n", "utf-8");
+    const cdir = path.join(dir, "chunks");
+    fs.mkdirSync(cdir);
+    const chunk = (text) => fs.writeFileSync(path.join(cdir, "chunk-01-sec1.md"), text, "utf-8");
+    const linesStarting = (text, prefix) => text.split("\n").filter((l) => l.startsWith(prefix));
+    // (a) 原文一处跳级
+    chunk("# 甲\n\n### 乙\n\n# 丙\n\n## 丁\n\n# 戊\n\n## 己\n");
+    const a = runConsistency(dir);
+    assert.equal(a.exitCode, 0, JSON.stringify(a.errors));
+    const la = a.checklist.split("\n");
+    const ia = la.indexOf("- 标题跳级：1 → 3、1 → 3");
+    assert.ok(ia !== -1, "只列多出来的两处——实得：" + la.filter((l) => l.includes("标题跳级")).join(" | "));
+    assert.equal(la[ia + 1], "- 另有 1 处与原文相同（原文如此）。", "下一行恰是「另有」一句");
+    assert.equal(linesStarting(a.checklist, "- 另有").length, 1, "以「- 另有」起头的行恰一条");
+    // (b) 原文一处跳级也没有
+    chunk("# 甲\n\n## 乙\n\n# 丙\n\n## 丁\n\n# 戊\n\n## 己\n");
+    const b = runConsistency(dir).checklist;
+    assert.ok(b.includes("- 标题跳级：1 → 3、1 → 3、1 → 3"), "三处全列");
+    assert.equal(linesStarting(b, "- 另有").length, 0, "没有「另有」");
+    // (c) 原文不可得（删掉 chunks/）
+    fs.rmSync(cdir, { recursive: true, force: true });
+    const c = runConsistency(dir).checklist;
+    assert.ok(c.includes("- 标题跳级：1 → 3、1 → 3、1 → 3（未对照原文）"), "全列 + 未对照原文");
+    assert.equal(linesStarting(c, "- 另有").length, 0, "没有「另有」");
+    // (d) 原文不可得且没有跳级
+    fs.writeFileSync(path.join(dir, "merged-draft.md"), "# 甲\n\n## 乙\n\n### 丙\n", "utf-8");
+    const d = runConsistency(dir).checklist;
+    assert.ok(d.includes("- 标题跳级：无（未对照原文）"), "无 + 未对照原文");
+    assert.equal(linesStarting(d, "- 另有").length, 0, "没有「另有」");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TE1-B3 【改前红】⑥ 末尾是 SVG 的 chunk（seamEntries）：「上文末」是 SVG 之前的正文、「下文首」去掉开头的 HTML 注释", () => {
+  // 手算：a.md 的视图 = "第一段正文。\n\n收尾的一句话。\n\n \n"（SVG 换成一个空格）→ trim → 「第一段正文。\n\n收尾的一句话。」（不到 80 字符，不截）；
+  //       b.md 的视图 = " \n机器人从示范中学习。\n"（HTML 注释换成一个空格）→ trim → 「机器人从示范中学习。」
+  //       改前（proseOnly 不剥 SVG 与注释）：tail 以 </svg> 收尾、head 以 <!-- p57 --> 起头。
+  const seams = seamEntries([
+    { file: "a.md", text: "第一段正文。\n\n收尾的一句话。\n\n<svg viewBox=\"0 0 10 10\"><text x=\"1\">label</text></svg>\n" },
+    { file: "b.md", text: "<!-- p57 -->\n机器人从示范中学习。\n" },
+  ]);
+  assert.equal(seams[0].tail, "第一段正文。\n\n收尾的一句话。");
+  assert.equal(seams[0].head, "机器人从示范中学习。");
+});
+
+test("TE1-B4 【改前红】⑥ 行内代码留在窗口里（seamEntries；与 proseOnly 的差别）：`report.md`、`intent.md` 原样在", () => {
+  // 手算：视图不剥行内代码 → trim 后整串 58 个码元（< 80，不截）。改前（proseOnly 剥行内代码）：「第一份  提交之后，对  做出」。
+  const seams = seamEntries([
+    { file: "a.md", text: "前置说明。\n\n还度量同一变更的第一份 `report.md` 提交之后，对 `intent.md` 做出的修改次数。\n" },
+    { file: "b.md", text: "下文。" },
+  ]);
+  assert.equal(seams[0].tail, "前置说明。\n\n还度量同一变更的第一份 `report.md` 提交之后，对 `intent.md` 做出的修改次数。");
+});
+
+test("TE1-B5 【改前红】⑦ 开头是元信息块 / HTML 注释 / YAML 头的 chunk，样本是正文段（styleSamples）", () => {
+  // 手算：(a) 两行元信息行各换成一个空格 → 段「 \n \n」trim 后为空、被滤掉；首段「# 标题\n*Title*」去段首后为空、被滤掉 → 取到正文段
+  //       (b) HTML 注释（跨三行）换成一个空格 → 段「 」为空 → 取到正文段
+  //       (c) 文件开头的 YAML 头（首行 ---、下一行 title: 甲 是键值、到下一条 --- 线）整块去掉 → 只剩正文段
+  //       改前（用原文、什么都不剥）：三个取到的分别是元信息块、HTML 注释、YAML 头本身。
+  const s = styleSamples([
+    { file: "a", text: "# 标题\n*Title*\n\n> **原文**：The Book\n> **来源**：https://example.com\n\n正文第一段从这里开始。\n" },
+    { file: "b", text: "<!--\n由 PDF 转换而来\n-->\n\n正文首句出现在这里。\n" },
+    { file: "c", text: "---\ntitle: 甲\nsource: https://example.com/a\n---\n\n正文首句在这里。\n" },
+  ]);
+  assert.deepEqual(s.map((x) => x.opening), ["正文第一段从这里开始。", "正文首句出现在这里。", "正文首句在这里。"]);
+});
+
+test("TE1-B6 【改前红】⑦「标题 + 锚行 + 正文同段」的 chunk，样本是正文首句（去段首的标题行 / 锚行，连续几行都去）；段落中间的标题行不动；全被跳过 / 整块只有标题与锚行 → 回落到第一个段（现行行为）", () => {
+  // 手算：(a) 段「### 教机器人 / *Teaching robots* / 机器人从…」去段首两行 → 「机器人从示范中学习操作物体。人可以通过控制机器人来教。」（27 码元，不截）
+  //       (b) 真实形态（soai）：<!-- p57 --> 先被视图换成一个空格；去段首「### 杠杆放大了」「*Leverage amplified*」，第三行 trim 后为空、不是标题 → 停；
+  //           剩余「 \n韩国散户…」trim → 「韩国散户带着保证金贷款杀回存储股。」
+  //       (c) 首行是正文 → 一行不去，整段保留（47 码元，< 100）：以「正文第一句在这里」起头、仍含「### 段中间的标题」
+  //       (d) 表格段：去段首后仍是它；find 全跳过（| 起头）→ 回落 pool[0]
+  //       (e) 整块只有标题与锚行：去段首后一个段都不剩 → pool = raw → find 跳过（# 起头）→ 回落 raw[0]
+  //       改前：(a) 取到整段（标题起头）、(b) 取到「### 杠杆放大了…」整段；(c)(d)(e) 与改前相同
+  const s = styleSamples([
+    { file: "a", text: "### 教机器人\n*Teaching robots*\n机器人从示范中学习操作物体。人可以通过控制机器人来教。\n\n第二段正文。\n" },
+    { file: "b", text: "### 杠杆放大了\n*Leverage amplified*\n<!-- p57 -->\n韩国散户带着保证金贷款杀回存储股。\n" },
+    { file: "c", text: "正文第一句在这里，已经够长。\n### 段中间的标题\n*Mid Heading*\n接着还是同一段。\n" },
+    { file: "d", text: "| 列 | 表 |\n|---|---|\n| 甲 | 乙 |\n" },
+    { file: "e", text: "# 只有标题\n*Only Heading*\n" },
+  ]);
+  assert.equal(s[0].opening, "机器人从示范中学习操作物体。人可以通过控制机器人来教。");
+  assert.equal(s[1].opening, "韩国散户带着保证金贷款杀回存储股。");
+  assert.ok(s[2].opening.startsWith("正文第一句在这里") && s[2].opening.includes("### 段中间的标题"), s[2].opening);
+  assert.equal(s[3].opening, "| 列 | 表 |\n|---|---|\n| 甲 | 乙 |");
+  assert.equal(s[4].opening, "# 只有标题\n*Only Heading*");
+});
+
+test("TE1-B7 【改前红】⑦ 分隔线起头的段跳过（styleSamples）：「---」「***」不取，取后面的正文段", () => {
+  // 手算：「---\n\n正文首句在这里。」：不是 YAML 头（首条 --- 之后那一行是空行、不是键值；后面也没有 --- 线）→ 视图原样；
+  //       两段「---」「正文首句在这里。」；「---」被分隔线判法跳过 → 取正文。「***」同。改前取到的是「---」「***」本身。
+  const s = styleSamples([{ file: "a", text: "---\n\n正文首句在这里。\n" }, { file: "b", text: "***\n\n正文首句在这里。\n" }]);
+  assert.deepEqual(s.map((x) => x.opening), ["正文首句在这里。", "正文首句在这里。"]);
+});
+
+test("TE1-B8 （钉子，改前绿）proseOnly 只换正则的来源、输出不变：``` 围栏与行内代码剥（换成空串）、~~~ 围栏不剥；带围栏的底料 → 底料锚行逐字（merged 29 字符）", () => {
+  // 手算：(1) 「甲\n```js\nconst a = 1;\n```\n乙 `code` 丙\n~~~\nx\n~~~\n丁」：``` 围栏整块去掉（闭合 ``` 后的 \n 留着）、`code` 去掉 → 「甲\n\n乙  丙\n~~~\nx\n~~~\n丁」
+  //       (2) 「甲\n~~~\nx\n~~~\n乙 `code` 丙」：只有行内代码可去 → 「甲\n~~~\nx\n~~~\n乙  丙」
+  //       (3) 「甲\n~~~\nx\n~~~\n乙」：没有 ``` 围栏、没有行内代码 → extractCode 三项都空 → 原样返回
+  //       (4) 底料「# 管线\n*Pipeline*\n\n```js\npipeline();\n```\n\n管线搬运 `pipeline` 数据。\n」→ 去 ``` 围栏与行内代码后 29 个码元：
+  //           「# 管线」4 + \n + 「*Pipeline*」10 + \n\n + \n（围栏后的那个）+ \n + 「管线搬运  数据。」9 + \n = 29；sha12 = f4a95e2f20a5（改前的树上实取）
+  const p = cons.proseOnly;
+  assert.equal(p("甲\n```js\nconst a = 1;\n```\n乙 `code` 丙\n~~~\nx\n~~~\n丁"), "甲\n\n乙  丙\n~~~\nx\n~~~\n丁");
+  assert.equal(p("甲\n~~~\nx\n~~~\n乙 `code` 丙"), "甲\n~~~\nx\n~~~\n乙  丙");
+  assert.equal(p("甲\n~~~\nx\n~~~\n乙"), "甲\n~~~\nx\n~~~\n乙");
+  const mergedText = "# 管线\n*Pipeline*\n\n```js\npipeline();\n```\n\n管线搬运 `pipeline` 数据。\n";
+  const { checklist } = cons.buildChecklist({ mergedText, glossaryEntries: [], chunkTexts: [], hasStyleCard: false, originalText: null });
+  assert.equal(checklist.split("\n")[2], "- 底料锚：merged sha f4a95e2f20a5｜merged 29 字符｜chunk 0 个｜双语锚对 1 个");
 });

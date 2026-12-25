@@ -249,11 +249,11 @@ export function englishAnnotationMatches(text) {
 
 // B1 围栏豁免（2026-09-14 M3 回写）：G3 括注对账时剥离围栏代码块——块内英文括注
 // 是代码本体而非译文注释，计入集合则必然 extra 误报（M3 实证 39 项，靠兜底台账人力消解）。
-// 与 stripMechanical 的围栏剥离同源（``` 和 ~~~），但仅替换为空格不做其他剥离。
+// 与 stripMechanical 的围栏剥离同源（``` 和 ~~~）——围栏取共用常量（S32 共用件第二步；TC-E-02），但仅替换为空格不做其他剥离。
 export function fenceAwareAnnotationMatches(text) {
   const stripped = String(text ?? "")
-    .replace(/```[^\n`]*\n?[\s\S]*?```/g, " ")
-    .replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, " ");
+    .replace(FENCE_BACKTICK_RE, " ")
+    .replace(FENCE_TILDE_RE, " ");
   return englishAnnotationMatches(stripped);
 }
 
@@ -285,12 +285,18 @@ export function stripHeadingAnchors(text) {
   return lines.join("\n");
 }
 
-// ---------- 保留版式的替换助手 + ① 掩码视图的两条正则（S32 共用件第一步；TC-E-01） ----------
+// ---------- 剥离正则 + 保留版式的替换助手（S32 共用件；全批只此一份） ----------
 //
-// 为什么要有它：consistency ① 要按位置报出处（底料第 M 行），掩码视图必须与底料逐行对齐——每段被剥的串换成等长的空白、换行原位。
-// stripMechanical 的替换串是单个空格，围栏里的换行会被吃掉，行号就错位。所以 keepLayout 开时每个替换串走这里；
-// S34（status 的行号）也共用它。围栏 / SVG / 行内代码 / URL / 裸域名 / HTML 标签那几条的收拢是 TC-E-02 的事，
-// 这里只放 ① 视图要用的两条。
+// 为什么要有这一节：围栏 / SVG / 行内代码 / URL / 裸域名 / HTML 标签 / HTML 注释 / 元信息行的剥离正则以前散在 verify-mech.mjs 的
+// stripMechanical / paragraphUnits / extractSvg、本文件的 fenceAwareAnnotationMatches / candidateView、consistency.mjs 的 proseOnly 里，
+// 各抄一份、改其一必须同改其余（只抽一半等于再抄一遍）。收成一份常量，各函数只取自己要的那几条、次序与替换串都不变——
+// 输出逐字节不变（TA10 的五个夹具、candidateView 的既有用例、底料锚的字符数钉着）。handoff.mjs 的 projectionFor 取两种围栏是 TC-E-08 的事（S38.3）。
+// 九条常量都带 g 标志：配 String.prototype.replace / match 用——这两个进函数先把 lastIndex 置 0、找不到匹配时也归 0，不带着 lastIndex 状态；
+// 不要拿去做 test / exec / matchAll，那会带着 lastIndex，同一个常量连着用两次结果就不一样。
+//
+// 保留版式的替换助手（TC-E-01 放进来的）：consistency ① 要按位置报出处（底料第 M 行），掩码视图必须与底料逐行对齐——每段被剥的串换成
+// 等长的空白、换行原位。stripMechanical 的替换串是单个空格，围栏里的换行会被吃掉，行号就错位。所以 keepLayout 开时每个替换串走它；
+// S34（status 的行号）也共用它。
 
 // 保留版式的替换助手：返回与 String(match) 等长的空白——\n 原位保留，其余每个 UTF-16 码元换成半角空格。
 // 不要加 u 标志：星平面字符占两个码元，要换成两个空格长度才相等。
@@ -299,13 +305,49 @@ export function blankKeepNewlines(match) {
   return String(match).replace(/[^\n]/g, " ");
 }
 
-// HTML 注释（整段，可跨行）。
-// 只配 String.prototype.replace 用：带 g 标志的正则拿去 test / exec 会带着 lastIndex，同一个常量连着用两次结果就不一样。
+// ``` 围栏（整块：开头一行可带信息串、到闭合的 ``` 为止；信息串不跨行，行内的反引号不会被当成围栏开头）。stripMechanical / paragraphUnits 的
+// noFence / fenceAwareAnnotationMatches / candidateView / sampleView / proseOnly 取它。
+export const FENCE_BACKTICK_RE = /```[^\n`]*\n?[\s\S]*?```/g;
+// ~~~ 围栏（同上）。proseOnly 不取它——它算的底料锚字符数才逐字节不变。
+export const FENCE_TILDE_RE    = /~~~[^\n~]*\n?[\s\S]*?~~~/g;
+// <svg>…</svg>（大小写敏感；lazy 到第一个 </svg>）。stripMechanical 剥它、extractSvg 抽它——逐字比对的 SVG 块与散文视图剥掉的必须是同一批，
+// 所以这里不留第二份。
+export const SVG_RE            = /<svg\b[\s\S]*?<\/svg>/g;
+// 行内代码（单行，至少一个字符）
+export const INLINE_CODE_RE    = /`[^`\n]+`/g;
+// 带 scheme 的 URL：止于空白 / 右括号 / 引号 / 反引号 / 全角标点之前
+export const URL_RE            = /https?:\/\/[^\s)"'`，。、）]+/g;
+// 裸域名（可带路径）：前面不能紧挨字母、数字、点或连字符。与 isPathOrDomain 的 BARE_DOMAIN_RE 是两条判法，不是一回事。
+export const BARE_URL_RE       = /(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(\/[^\s)"'`，。、）]*)?/g;
+// HTML 标签（<b>、</p>、<img …>）
+export const HTML_TAG_RE       = /<\/?[a-zA-Z][^>]*>/g;
+// HTML 注释（整段，可跨行）
 export const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
-
-// 元信息行（整行：`> **标签**：` 起头到行尾——交付物头的「> **原文**：…」那一类；冒号全半角都认）。
-// 只配 String.prototype.replace 用（同上）。
+// 元信息行（整行：`> **标签**：` 起头到行尾——交付物头的「> **原文**：…」那一类；冒号全半角都认；m 标志让 ^ $ 按行）
 export const META_LINE_RE = /^[ \t]*>[ \t]*\*\*[^*]+\*\*[ \t]*[：:][^\n]*$/gm;
+
+// ⑥⑦ 的取样视图（S32 第 7 条；TC-E-02）：原文去掉机械块——两种围栏、<svg>…</svg>、HTML 注释、元信息行（整行）、文件开头的 YAML 头。
+// 为什么：取样是给决策者看术语、译法与文风的。⑥ 以前用 proseOnly（剥 ``` 围栏与行内代码）会把 SVG 源码拼进「上文末」、把行内代码剥成
+// 「第一份  提交之后」这种残句；⑦ 以前用原文什么都不剥，开头是元信息块 / HTML 注释 / YAML 头的 chunk 取到的就是它们本身。
+// 行内代码、括注、URL、裸域名、HTML 标签、链接定义行都留着——剥掉会剩下「[ ]( ) 公开了…」这种残句。
+// 被剥的每一段换成**一个半角空格**（与其余剥离视图同一个惯例——空串会把前后两行拼出伪相邻）；YAML 头整块去掉（含开头的 --- 线与闭合线）。
+// 不调 stripHeadingAnchors：标题行 / 锚行留给 ⑦ 按段处理。
+// 次序：``` 围栏 → ~~~ 围栏 → SVG → HTML 注释 → 元信息行 → 文件开头的 YAML 头（先剥前五样再判 YAML 头）。
+// YAML 头要两条都满足：(1) 剥完前五样之后第一行恰是 ---（后面只许跟空白），且后面找得到下一条 --- 线（没闭合不剥）；
+// (2) 第一条 --- 之后那一行是「键: 值」——不满足就是以分隔线开头的 chunk，不剥，否则会把开头的正文整段剥掉。
+// 与 proseOnly 的差别：多认 ~~~ 围栏、多剥 SVG / HTML 注释 / 元信息行 / YAML 头、不剥行内代码。已交付运行里行首 ~~~ 围栏 0 行，不影响对拍。
+export function sampleView(text) {
+  let s = String(text ?? "");
+  s = s.replace(FENCE_BACKTICK_RE, " ").replace(FENCE_TILDE_RE, " ");
+  s = s.replace(SVG_RE, " ").replace(HTML_COMMENT_RE, " ").replace(META_LINE_RE, " ");
+  const fm = s.match(YAML_HEAD_RE);
+  if (fm && YAML_KEY_RE.test(s.slice(s.indexOf("\n") + 1))) s = s.slice(fm[0].length);
+  return s;
+}
+// 文件开头的 YAML 头：首行 ---（后面只许跟空白）、到下一条 --- 线，含两头（末尾的换行一并去掉）。不带 g，只用 match。
+const YAML_HEAD_RE = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(\n|$)/;
+// 「键: 值」行：行首空白之后是 ASCII 字母或下划线起头的键（字母 / 数字 / _ / . / -），可选空白，冒号，然后是空白或行尾。不带 g，只用 test。
+const YAML_KEY_RE = /^[ \t]*[A-Za-z_][\w.-]*[ \t]*:(\s|$)/;
 
 // ---------- 括注重复（S9；TC-A-06） ----------
 //
@@ -452,18 +494,17 @@ export const STOP = new Set([
 
 // 候选视图：剥机械结构 + 分离标题行 → { body, headings }（headings 是剥过机械结构的标题行数组）。
 // 导出供 TC-A-05（终检重推导）与 TC-A-08（原文出现次数）复用——避免出现第三份正则拷贝。
-// 剥离正则抄自 verify-mech.mjs stripMechanical 的 :220-235（围栏 :220、行内代码 :222、URL :223、
-// 裸域名 :227、HTML 标签 :234）——termbase 不得 import verify-mech（D1，否则成环），两处须保持一致：
-// 改其一必须同改另一。每项替换为空格而非空串：防止拼接出新的伪相邻。
-// 只剥 S3 列出的这五步；stripMechanical 另有的 SVG / 链接定义行 / 括注 / keep-list 条目不在此剥。
+// 剥离正则取本文件的共用常量（S32 共用件第二步；TC-E-02——全批只此一份；此前抄自 verify-mech.mjs 的 stripMechanical、
+// 两处须保持一致，现已不成立）。每项替换为空格而非空串：防止拼接出新的伪相邻。
+// 只剥 S3 列出的这五步：两种围栏、行内代码、URL、裸域名、HTML 标签；stripMechanical 另有的 SVG / 链接定义行 / 括注 / keep-list 条目不在此剥。
 // 标题行（^#{1,6}\s 起）单独存放：不产生候选（D13——只在标题里出现的专名归标题树预译与 consistency ④ 管）。
 export function candidateView(text) {
   let s = String(text ?? "");
-  s = s.replace(/```[^\n`]*\n?[\s\S]*?```/g, " ").replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, " ");
-  s = s.replace(/`[^`\n]+`/g, " ");
-  s = s.replace(/https?:\/\/[^\s)"'`，。、）]+/g, " ");
-  s = s.replace(/(?<![A-Za-z0-9.-])((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(\/[^\s)"'`，。、）]*)?/g, " ");
-  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, " ");
+  s = s.replace(FENCE_BACKTICK_RE, " ").replace(FENCE_TILDE_RE, " ");
+  s = s.replace(INLINE_CODE_RE, " ");
+  s = s.replace(URL_RE, " ");
+  s = s.replace(BARE_URL_RE, " ");
+  s = s.replace(HTML_TAG_RE, " ");
   const headings = [];
   const body = [];
   for (const line of s.split("\n")) (/^#{1,6}\s/.test(line) ? headings : body).push(line);
