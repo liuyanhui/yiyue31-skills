@@ -8,6 +8,8 @@
 //   - TC-E-01（S32 共用件）TE1-V1…V3：stripMechanical 的 keepLayout（等长的空白、换行原位）；缺省路径逐字节不变（钉子）
 //   - TC-E-02（S32 共用件第二步）TE1-V4…V6：paragraphUnits 的 ~~~ 围栏、stripMechanical 对 SVG / 行内代码 / ~~~ 围栏 / HTML 标签、extractSvg——
 //     三个函数改取 termbase.mjs 的共用常量后输出逐字节不变（三条都是钉子；extractSvg 以前没有直接测它的用例）
+//   - TC-E-03（S33）TE2-1…TE2-7：第 11 项括注数告警按"译者加的括注数"（译文的非机械类括注 − 原文自带的括号组，clamp 到 0）判——三个数经 stats、
+//     两条告警文案、通过行、--help 看得到；TE2-7 钉住 --json 的结构与落盘的记录不变
 //
 // 运行：node --test scripts/test/unit/verify-mech.test.mjs
 
@@ -765,10 +767,11 @@ const TB5_UNMERGED = {
   detail: { en: "gigafactory", zh: "千兆工厂", why: "未归并" },
 };
 
-test("TB5-1 returns 缺省与空台账都零检查：缺省 / null / 空台账 / 只写 `# 无表外术语` 的解析结果，结果与改前（ac1bc24）实取的 JSON 逐字节相同；INHERITED 对照夹具带空台账仍与 fork 源一致、不出回传类 FAIL", () => {
+test("TB5-1 returns 缺省与空台账都零检查：缺省 / null / 空台账 / 只写 `# 无表外术语` 的解析结果，结果与改前（ac1bc24）实取的 JSON 逐字节相同；INHERITED 对照夹具带空台账仍与 fork 源一致、不出回传类 FAIL【2026-12-26 订正（TC-E-03，S33.4）：stats 多了 S33 的三个键 annotationAdded / annotationTransl / sourceParens，两串按夹具手算补键（都是 0），其余逐字不变——明示的例外，不是放松成子集比较】", () => {
   // 改前实取（HEAD ac1bc24 的 verify() 对同一夹具的 JSON.stringify）：returns 缺省时输出逐字节不变
-  const NOKEEP_PINNED = '{"passed":true,"fails":[],"warns":[],"stats":{"annotationCount":0,"maxAnnotations":10,"originalNumbers":2,"missingNumbers":0,"enWords":1,"latinRatio":0.04,"spacingViolations":0,"oParas":3,"tParas":3,"paraRatio":1,"proseBytesO":184,"proseBytesT":156,"lenRatio":0.85},"thresholds":{"maxAnnotations":10,"maxEnRun":6,"minParaRatio":0.6,"minLenRatio":0.35,"maxSpacing":0,"paraAbsTol":3,"lenFloor":800}}';
-  const KEEP_PINNED = '{"passed":false,"fails":[{"check":"keep-list","message":"keep-list 条目被改写（应原样保留英文）：IDs","detail":"IDs"}],"warns":[],"stats":{"annotationCount":0,"maxAnnotations":10,"originalNumbers":2,"missingNumbers":0,"enWords":1,"latinRatio":0.04,"spacingViolations":0,"oParas":3,"tParas":3,"paraRatio":1,"proseBytesO":182,"proseBytesT":156,"lenRatio":0.86},"thresholds":{"maxAnnotations":10,"maxEnRun":6,"minParaRatio":0.6,"minLenRatio":0.35,"maxSpacing":0,"paraAbsTol":3,"lenFloor":800}}';
+  // 手算（TC-E-03，S33.4）：T_BASE 没有括注 → annotationTransl 0；O_BASE 的括号只有围栏里的 verify(1)，candidateView 先剥围栏 → sourceParens 0；annotationAdded = max(0, 0 − 0) = 0。
+  const NOKEEP_PINNED = '{"passed":true,"fails":[],"warns":[],"stats":{"annotationCount":0,"maxAnnotations":10,"annotationAdded":0,"annotationTransl":0,"sourceParens":0,"originalNumbers":2,"missingNumbers":0,"enWords":1,"latinRatio":0.04,"spacingViolations":0,"oParas":3,"tParas":3,"paraRatio":1,"proseBytesO":184,"proseBytesT":156,"lenRatio":0.85},"thresholds":{"maxAnnotations":10,"maxEnRun":6,"minParaRatio":0.6,"minLenRatio":0.35,"maxSpacing":0,"paraAbsTol":3,"lenFloor":800}}';
+  const KEEP_PINNED = '{"passed":false,"fails":[{"check":"keep-list","message":"keep-list 条目被改写（应原样保留英文）：IDs","detail":"IDs"}],"warns":[],"stats":{"annotationCount":0,"maxAnnotations":10,"annotationAdded":0,"annotationTransl":0,"sourceParens":0,"originalNumbers":2,"missingNumbers":0,"enWords":1,"latinRatio":0.04,"spacingViolations":0,"oParas":3,"tParas":3,"paraRatio":1,"proseBytesO":182,"proseBytesT":156,"lenRatio":0.86},"thresholds":{"maxAnnotations":10,"maxEnRun":6,"minParaRatio":0.6,"minLenRatio":0.35,"maxSpacing":0,"paraAbsTol":3,"lenFloor":800}}';
   assert.equal(JSON.stringify(verify(O_BASE, T_BASE)), NOKEEP_PINNED, "缺省（不传 opts.returns）与改前逐字节相同");
   for (const returns of [undefined, null, { entries: [], bad: [] }, parseReturnLedger("# 无表外术语\n")]) {
     const label = `returns=${JSON.stringify(returns)}`;
@@ -1574,4 +1577,234 @@ test("TE1-V6 （钉子，改前绿）extractSvg 改取常量后输出逐字节�
   assert.deepEqual(extractSvg("没有 svg 的文本"), []);
   assert.deepEqual(extractSvg("<svg a>没闭合"), []);
   assert.deepEqual(extractSvg("x<SVGUP>不是小写</SVGUP>y<svgz>不是标签</svgz>z"), []);
+});
+
+// ---------- TC-E-03（S33）：第 11 项括注数告警按"译者加的括注数"计 ----------
+// 三个数 = 译文的非机械类括注 − 原文自带的括号组（clamp 到 0），经 verify() 的 stats 与告警文案、CLI 的通过行、--help 看得到。
+// TE2-1…TE2-6【改前红】= 对改前的树（3085940）实跑的颜色；TE2-7 是钉子（--json 的结构与落盘的记录本卡不改——改前就该绿）。
+// 夹具的期望值先用改前的树上的纯函数算过再写（手算写在各条里）。
+// 夹具文本逐字取自任务书 §5.0：te2Join = 数组按换行拼接；te2Anns = 造 k 个互不相同的英文括注（"（note 1）（note 2）…"）。
+
+const te2Join = (a) => a.join("\n");
+const te2Anns = (k, w) => Array.from({ length: k }, (_, i) => `（${w} ${i + 1}）`).join("");
+
+// ---- TE2-1：原文括号 8 个、译文非机械类 9 个（O_FA 也是 T_FD 的原文——TE2-3 a / TE2-5 a / TE2-7 用的那一对） ----
+const O_FA = te2Join([
+  "# Request Handling",
+  "*Request Handling*",
+  "",
+  "The gateway (edge proxy) terminates TLS (transport security) and routes each request (by host header) to a worker (long-lived process). Workers read options (timeouts and retries) from a config file (written in YAML), apply limits (concurrency caps) and emit traces (sampled spans).",
+]);
+const T_FA = te2Join([
+  "# 请求处理",
+  "*Request Handling*",
+  "",
+  "网关（edge proxy）终止 TLS（transport security），按主机头（by host header）把请求路由到工作进程（long-lived process）。工作进程从 YAML 写成的配置文件（written in YAML）读取选项（timeouts and retries），施加限制（concurrency caps）并输出追踪（sampled spans）。并发上限（concurrency limit）由配置给出。",
+]);
+
+// ---- TE2-1 b：原文的括号组只在散文里数 ----
+const O_FB0 = te2Join([
+  "# Setup (quick start)",
+  "*Setup*",
+  "",
+  "Run the tool (it needs a config) with:", "",
+  "```js",
+  "call(foo, bar); // (not counted)",
+  "```", "",
+  "See `setup.sh` (in the repo) and the docs (https://example.com/setup) for details.",
+]);
+const T_FB0 = te2Join([
+  "# 配置",
+  "*Setup*",
+  "",
+  "运行工具（it needs a config）：", "",
+  "```js",
+  "call(foo, bar); // (not counted)",
+  "```", "",
+  "见 `setup.sh`（in the repo）与文档 https://example.com/setup 。",
+]);
+
+// ---- TE2-2：译文 3 个 URL 括注 + 8 个非机械类；原文括号 0（O_FC 也是 T_K(k) 的原文——TE2-4 b / c） ----
+const O_FC = te2Join([
+  "# Getting Started",
+  "*Getting Started*",
+  "",
+  "The dashboard, the API reference and the status page are linked from the README. Each page has a short tour and a change log.",
+]);
+const T_FC = te2Join([
+  "# 快速开始",
+  "*Getting Started*",
+  "",
+  "仪表盘（https://dashboard.example.com）、API 参考（https://docs.example.com/api）与状态页（https://status.example.com）都可以从自述文件进入。",
+  "",
+  `备注：${te2Anns(8, "note")}。`,
+]);
+const T_FC2 = T_FC.replace("（note 8）。", "（note 8）。另见（CLAUDE.md）与（example.com/docs）；（Node.js）是产品名。");
+
+// ---- TE2-3 / TE2-5 a：原文括号 8 个、译文非机械类 3 个（全过夹具） ----
+const T_FD = te2Join([
+  "# 请求处理",
+  "*Request Handling*",
+  "",
+  "网关（edge proxy）终止 TLS，把每个请求路由到工作进程。工作进程从配置文件读取选项（timeouts and retries），施加并发上限并输出追踪（sampled spans）。",
+]);
+// ---- TE2-3 b：相等 ----
+const O_FE = "The gateway (edge proxy) terminates TLS (transport security) and routes each request (by host header).";
+const T_FE = "网关（edge proxy）终止 TLS（transport security），按主机头（by host header）路由请求。";
+
+// ---- TE2-4 a / TE2-5 c：原文括号 2 个、译文非机械类 13 个 → added 11 ----
+const O_FO = te2Join([
+  "# Lab Dialogue",
+  "*Lab Dialogue*",
+  "",
+  "The agent plans before acting (a scratchpad is kept) and reviews its own output (a checklist is used). Then it answers questions one by one.",
+]);
+const T_FO = te2Join([
+  "# 实验对话",
+  "*Lab Dialogue*",
+  "",
+  "智能体先规划再行动（a scratchpad is kept），并复查自己的输出（a checklist is used）。然后逐题作答：",
+  "",
+  te2Anns(11, "answer"),
+]);
+
+// ---- TE2-4 b / c：边界 7 / 8 / 10（原文括号 0）；c：maxAnnotations 3、added 4 ----
+const T_K = (k) => te2Join(["# 快速开始", "*Getting Started*", "", "仪表盘、API 参考与状态页都可以从自述文件进入。", "", `备注：${te2Anns(k, "note")}。`]);
+
+test("TE2-1 【改前红】原文自带的括号按 added 判：扣掉原文括号之后不告警；原文的括号组只在散文里数", () => {
+  // a) 手算 O_FA / T_FA：原文散文里含 ≥2 个 ASCII 字母的括号组 8 个（edge proxy / transport security / by host header / long-lived process /
+  //    timeouts and retries / written in YAML / concurrency caps / sampled spans；标题行与锚行里没有括号）→ sourceParens 8；
+  //    译文去锚行、围栏外的括注 9 个（上面 8 个译文照录 + 「并发上限（concurrency limit）」），都不是 URL / 路径 / 域名 → annotationTransl 9；
+  //    added = max(0, 9 − 8) = 1 ≤ 10 × 0.7 → 不告警。改前：annCount 9 > 7 → 一条「偏高：9/10」，三个键 undefined。
+  const a = verify(O_FA, T_FA);
+  assert.equal(a.stats.annotationTransl, 9);
+  assert.equal(a.stats.sourceParens, 8);
+  assert.equal(a.stats.annotationAdded, 1);
+  assert.deepEqual(a.warns, []);
+  // b) 手算 O_FB0 / T_FB0：原文 candidateView 先剥 ``` 围栏（(foo, bar) 与 (not counted) 没了）、行内代码 `setup.sh`、URL
+  //    （(https://example.com/setup) 只剩空括号、没有字母），标题行 "# Setup (quick start)" 不在正文 → sourceParens 2（(it needs a config)、(in the repo)）；
+  //    译文围栏外 2 个（（it needs a config）、（in the repo））→ annotationTransl 2；added = max(0, 2 − 2) = 0；
+  //    annotationCount 是原始总数（整份、不看围栏）：围栏里的 (foo, bar)、(not counted) 也算 → 4。不告警。
+  const b = verify(O_FB0, T_FB0);
+  assert.equal(b.stats.sourceParens, 2);
+  assert.equal(b.stats.annotationTransl, 2);
+  assert.equal(b.stats.annotationAdded, 0);
+  assert.equal(b.stats.annotationCount, 4);
+  assert.deepEqual(b.warns, []);
+});
+
+test("TE2-2 【改前红】机械类括注不算译者的（译文里 3 个 URL 括注）", () => {
+  // a) 手算 O_FC / T_FC：原文没有括号 → sourceParens 0；译文围栏外的括注 11 个，其中 3 个以 https:// 开头 → isExemptAnnotation 认作机械类，
+  //    剩 8 个「（note N）」→ annotationTransl 8；added 8；8 ≤ 10 但 > 7 → 「偏高」。annotationCount 11（原始总数不剔机械类）。
+  //    改前：annCount 11 > 10 → 「（英文）括注数 11 > 10：…」。
+  const a = verify(O_FC, T_FC);
+  assert.equal(a.stats.annotationCount, 11);
+  assert.equal(a.stats.annotationTransl, 8);
+  assert.equal(a.stats.sourceParens, 0);
+  assert.equal(a.stats.annotationAdded, 8);
+  assert.deepEqual(a.warns, ["（英文）括注数偏高：译者加的 8/10（原文自带的 0 个已扣除），接近阈值"]);
+  // b) 手算 O_FC / T_FC2：多出的三个里（CLAUDE.md）是全大写主干的文件名、（example.com/docs）是裸域名 → 机械类；
+  //    （Node.js）主干大小写混合 → 产品名，算译者的；annotationTransl 9、added 9 → 「偏高：译者加的 9/10」；annotationCount 14。改前「…14 > 10：…」。
+  const b = verify(O_FC, T_FC2);
+  assert.equal(b.stats.annotationCount, 14);
+  assert.equal(b.stats.annotationTransl, 9);
+  assert.equal(b.stats.annotationAdded, 9);
+  assert.deepEqual(b.warns, ["（英文）括注数偏高：译者加的 9/10（原文自带的 0 个已扣除），接近阈值"]);
+});
+
+test("TE2-3 【改前红】clamp：原文括号多于译文非机械类 → annotationAdded 是 0、不是负数", () => {
+  // a) 手算 O_FA / T_FD：原文括号 8 个（同 TE2-1 a）；译文 3 个（（edge proxy）、（timeouts and retries）、（sampled spans））→ 3 − 8 = −5 → clamp 到 0；不告警。
+  //    改前：三个键 undefined；通过行是「注释 3/10」（文案在 TE2-5 钉）。
+  const a = verify(O_FA, T_FD);
+  assert.equal(a.stats.annotationTransl, 3);
+  assert.equal(a.stats.sourceParens, 8);
+  assert.equal(a.stats.annotationAdded, 0);
+  assert.deepEqual(a.warns, []);
+  // b) 手算 O_FE / T_FE：两边都是 3 个（edge proxy / transport security / by host header）→ 相减恰为 0；不告警。
+  const b = verify(O_FE, T_FE);
+  assert.equal(b.stats.annotationTransl, 3);
+  assert.equal(b.stats.sourceParens, 3);
+  assert.equal(b.stats.annotationAdded, 0);
+  assert.deepEqual(b.warns, []);
+});
+
+test("TE2-4 【改前红】两条告警文案逐字；阈值不动", () => {
+  // a) 手算 O_FO / T_FO：原文括号 2 个（(a scratchpad is kept)、(a checklist is used)）；译文 2 + 11 = 13 → added 11 > 10 → 「超阈值」那条，
+  //    括号里写出扣掉的 2 个。改前：annCount 13 > 10 → 「（英文）括注数 13 > 10：…」（没有"译者加的"与"已扣除"）。
+  const a = verify(O_FO, T_FO);
+  assert.deepEqual(a.warns, ["（英文）括注数：译者加的 11 个（原文自带的 2 个已扣除）> 10：含金句原文/引用/专名括注时正常，需语义层判定是否真过注（--max-annotations / brief 可调）"]);
+  // b) 手算（原文 O_FC 没有括号 → added = k；阈值 10：> 10 出"超阈值"、> 7 出"偏高"）：k=7 → 恰不 > 7 → 不告警；k=8 → 「偏高：8/10」；
+  //    k=10 → 恰是 10、不 > 10，仍 > 7 → 「偏高：10/10」。
+  assert.deepEqual(verify(O_FC, T_K(7)).warns, []);
+  assert.deepEqual(verify(O_FC, T_K(8)).warns, ["（英文）括注数偏高：译者加的 8/10（原文自带的 0 个已扣除），接近阈值"]);
+  assert.deepEqual(verify(O_FC, T_K(10)).warns, ["（英文）括注数偏高：译者加的 10/10（原文自带的 0 个已扣除），接近阈值"]);
+  // c) 手算 T_K(4)：added 4；上限 3（CLI 键与 brief 同名键，clamp [3, 30] 恰在下边界）→ 4 > 3 → 「超阈值」那条、分母 3。两条路给的是同一个阈值。
+  const expectC = ["（英文）括注数：译者加的 4 个（原文自带的 0 个已扣除）> 3：含金句原文/引用/专名括注时正常，需语义层判定是否真过注（--max-annotations / brief 可调）"];
+  assert.deepEqual(verify(O_FC, T_K(4), { maxAnnotations: 3 }).warns, expectC);
+  assert.deepEqual(verify(O_FC, T_K(4), parseBrief("max-annotations: 3")).warns, expectC);
+});
+
+test("TE2-5 【改前红】通过行报的是译者加的数（CLI，不带 --json）", () => {
+  const { spawnSync } = require("node:child_process");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vm-te2-5-"));
+  try {
+    const oRequest = path.join(tmp, "o-request.md");
+    const oDialogue = path.join(tmp, "o-dialogue.md");
+    const tFd = path.join(tmp, "t-fd.md");
+    const tFa = path.join(tmp, "t-fa.md");
+    const tFo = path.join(tmp, "t-fo.md");
+    fs.writeFileSync(oRequest, O_FA);
+    fs.writeFileSync(oDialogue, O_FO);
+    fs.writeFileSync(tFd, T_FD);
+    fs.writeFileSync(tFa, T_FA);
+    fs.writeFileSync(tFo, T_FO);
+    // a) 手算 O_FA / T_FD：三个数 3 / 8 / 0 → 「注释（译者加的）0/10」；间距违规 0、长度比 0.91（改前的树上实取）；没有告警 → 没有 ⚠。
+    //    改前的通过行是「✅ 机械校验通过（注释 3/10，…」。
+    const a = spawnSync(process.execPath, [SCRIPT, oRequest, tFd], { encoding: "utf-8" });
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.ok(a.stdout.includes("✅ 机械校验通过（注释（译者加的）0/10，间距违规 0，长度比 0.91）"), a.stdout);
+    assert.ok(!a.stdout.includes("⚠"), a.stdout);
+    // b) 旗标落到通过行、通过行报的是扣掉原文括号之后的数：手算 O_FA / T_FA 配 --max-annotations 8 → 非机械类 9 − 原文括号 8 = 1，分母是旗标给的 8；
+    //    1 ≤ 8 × 0.7 = 5.6 → 没有 ⚠。改前：「注释 9/8」加一条「（英文）括注数 9 > 8：…」。
+    const b = spawnSync(process.execPath, [SCRIPT, oRequest, tFa, "--max-annotations", "8"], { encoding: "utf-8" });
+    assert.equal(b.status, 0, b.stdout + b.stderr);
+    assert.ok(b.stdout.includes("✅ 机械校验通过（注释（译者加的）1/8，间距违规 0，长度比 1.21）"), b.stdout);
+    assert.ok(!b.stdout.includes("⚠"), b.stdout);
+    // c) CLI 的 ⚠ 行（缺省阈值）：手算 O_FO / T_FO → 三个数 2 / 13 / 11 → 「注释（译者加的）11/10」；11 > 10 → ⚠ 一条（文案逐字同 TE2-4 a）；
+    //    间距违规 0、长度比 0.95；只是 WARN → 退出码 0。改前：「注释 13/10」加一条「（英文）括注数 13 > 10：…」。
+    const c = spawnSync(process.execPath, [SCRIPT, oDialogue, tFo], { encoding: "utf-8" });
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+    assert.ok(c.stdout.includes("✅ 机械校验通过（注释（译者加的）11/10，间距违规 0，长度比 0.95）"), c.stdout);
+    assert.ok(c.stdout.includes("  ⚠ （英文）括注数：译者加的 11 个（原文自带的 2 个已扣除）> 10：含金句原文/引用/专名括注时正常，需语义层判定是否真过注（--max-annotations / brief 可调）"), c.stdout);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TE2-6 【改前红】--help：第 11 行写明按译者加的括注数计（改既有的一行：原半句仍在）", () => {
+  const { spawnSync } = require("node:child_process");
+  const help = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf-8" });
+  assert.equal(help.status, 0, help.stderr);
+  // 手算：R4 那一行 = "11. （英文）注释密度超阈值 → 仅 WARN——自批 E 起按译者加的括注数计（译文的非机械类括注 − 原文自带的括号组），--max-annotations 与 brief 同名键是它的上限"
+  //       （减号是 U+2212）；改前这一行到"仅 WARN"就结束了。
+  assert.ok(help.stdout.includes("自批 E 起按译者加的括注数计（译文的非机械类括注 − 原文自带的括号组）"), help.stdout);
+  assert.ok(help.stdout.includes("11. （英文）注释密度超阈值 → 仅 WARN"), help.stdout);
+});
+
+test("TE2-7 （钉子，改前绿）--json 的结构与落盘的记录不变：顶层键仍是 passed / fails / warns / stats / thresholds；verify-results.json 的记录不带 stats、键序不变", () => {
+  const { tmp, root, chunkDir } = tbCliRoot("vm-te2-");
+  try {
+    const o = path.join(root, "chunk-01-request.md");
+    const t = path.join(chunkDir, "translated-chunk-01.md");
+    fs.writeFileSync(o, O_FA);
+    fs.writeFileSync(t, T_FD);
+    const r = tbCli(o, t);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // 手算：verify() 返回对象的键序 passed, fails, warns, stats, thresholds（本卡只在 stats 里多三个键，不动顶层）；
+    //       appendResultLog 是 `{ ...record, nn }`——记录的键按 runCli 传进去的次序（time … _note），nn 在最后；记录从来没有 stats（S33.4）。
+    assert.deepEqual(Object.keys(r.json()), ["passed", "fails", "warns", "stats", "thresholds"]);
+    assert.deepEqual(Object.keys(tbRecords(root).at(-1)), ["time", "original", "translated", "originalSha1", "translationSha", "projectionSha", "sections", "passed", "failChecks", "failCount", "warnCount", "thresholds", "_note", "nn"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -55,6 +55,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { sectionSlices, appendEvents } from "./status.mjs";
 import { englishAnnotationMatches, fenceAwareAnnotationMatches, duplicateAnnotations, surfaceVariants, stripHeadingAnchors, wholeRe, blankKeepNewlines } from "./termbase.mjs";
+import { candidateView, isExemptAnnotation } from "./termbase.mjs"; // S33（TC-E-03）第 11 项按"译者加的括注数"判：candidateView 取原文正文数括号组、isExemptAnnotation 判机械类括注（为什么见 addedAnnotations）
 import { findGlossaryFile, loadRegistry, parseGlossary, parseReturnLedger, projectionBody, resolveReturns, sha12 } from "./termbase.mjs";
 import { FENCE_BACKTICK_RE, FENCE_TILDE_RE, SVG_RE, INLINE_CODE_RE, URL_RE, BARE_URL_RE, HTML_TAG_RE } from "./termbase.mjs"; // S32 共用件第二步（TC-E-02）：剥离正则只在 termbase.mjs 一份
 import { symlinkCliGuard } from "./cli-guard.mjs";
@@ -218,7 +219,7 @@ export function checkKeepList(original, translated, keepList, chunkNn) {
 // 函数体留在这里则 termbase 反向 import 即成环。
 
 // 剥离机械元素后的"纯散文"视图，供漏译/间距/长度检测。
-// 剥离序：标题双语锚行 → ~~~/``` 围栏 → SVG → 行内代码 → URL → markdown 链接定义行 → 括注 → keep-list 条目 → HTML 标签。
+// 剥离序：标题双语锚行 → ~~~/``` 围栏 → SVG → 行内代码 → URL → 裸域名 → markdown 链接定义行 → 括注 → keep-list 条目 → HTML 标签。
 // 每项替换为空格而非空串，防止拼接出新的伪相邻（如间距误报）。
 // 正则取 termbase.mjs 的共用常量（S32 共用件第二步；TC-E-02）——剥离规则与次序不变，输出逐字节不变；链接定义行 / 括注 / keep-list 三条
 // 不在共用件的清单里，留在原处。
@@ -490,6 +491,26 @@ export function parseWaivers(input) {
     .filter(Boolean);
 }
 
+// 译者加的括注数（S33；TC-E-03）——第 11 项告警判的就是它；纯函数，三个数一并进 stats。
+//   annotationTransl  译文的非机械类括注数：围栏外（``` 与 ~~~ 围栏里的括注是代码本体）、去掉标题双语锚行（原文照录，不算译文）之后的括注
+//                     （半角 / 全角括号都算，里面须有 ≥2 个连续 ASCII 字母——与括注重复同一个匹配），逐个去首尾空白后不算机械类。
+//   sourceParens      原文散文里含英文的括号组数：candidateView 的正文（围栏、行内代码、URL、裸域名、HTML 标签已剥掉，标题行不在内）。
+//   annotationAdded   max(0, annotationTransl − sourceParens)。
+// 为什么相减：五个已交付运行里这条告警 30 个 chunk 出声 21 个，多数是原文自带的括号被译文照录、或是 URL / 文件路径这类机械括注——
+//   都不是译者加的；扣掉之后只剩 3 个，正是逐句补英文原话的"过注"。
+// 为什么机械类的判法给空豁免集（isExemptAnnotation(s, null)）：它与括注重复、终检 G3 是同一个函数——带 scheme 的 URL、文件路径、裸域名；
+//   Step 5 不读精选表，机械类之外的一律算译者的（精选表左值那一支在这里不用）。
+// 为什么去首尾空白再判：isExemptAnnotation 认 URL 看的是原串开头的 http(s)://，带前导空白就认不出。
+// 为什么按 chunk 总数相减就够：方向是少报——原文自带而译文照录的括号只会压低 annotationAdded；它是提示不是 FAIL，过不过注留给人判。
+// 为什么 clamp 到 0：原文括号多于译文非机械类是常态（译者把括号里的说明译成了中文；同一批取证里 30 个 chunk 有 7 个），负数报出去没有意义。
+function addedAnnotations(originalText, translatedText) {
+  const annotationTransl = fenceAwareAnnotationMatches(stripHeadingAnchors(String(translatedText ?? "")))
+    .map((s) => s.trim())
+    .filter((s) => !isExemptAnnotation(s, null)).length;
+  const sourceParens = englishAnnotationMatches(candidateView(originalText).body).length;
+  return { annotationAdded: Math.max(0, annotationTransl - sourceParens), annotationTransl, sourceParens };
+}
+
 export function verify(originalText, translatedText, opts = {}) {
   const keepList = opts.keepList || null;
   const chunkNn = opts.chunkNn || null; // B4 scope 过滤用
@@ -696,14 +717,17 @@ export function verify(originalText, translatedText, opts = {}) {
     }
   }
 
-  // 11. 注释密度（仅 WARN，不硬判）
+  // 11. 注释密度（仅 WARN，不硬判）——自批 E（S33；TC-E-03）起按"译者加的括注数"判，阈值不动。
   //    计数无法区分"金句原文括注 / 引用 / 专名括注 / 数据列表"与真正的"词级 spam"；
   //    能机械硬判的已在上面的 FAIL；过注与否的硬判留给语义层（审校 + 阶段B）。
+  //    annCount 是原始总数（整份译文、不看围栏、机械类也算）——只作披露（stats.annotationCount），不再参与判定；
+  //    判定用 addedAnnotations 的三个数（算法与为什么见它上方的注释）。文案里把扣掉的数一并写出：读的人才知道这个数是从哪个基数扣下来的。
   const annCount = countEnglishAnnotations(translatedText);
-  if (annCount > th.maxAnnotations) {
-    warns.push(`（英文）括注数 ${annCount} > ${th.maxAnnotations}：含金句原文/引用/专名括注时正常，需语义层判定是否真过注（--max-annotations / brief 可调）`);
-  } else if (annCount > th.maxAnnotations * 0.7) {
-    warns.push(`（英文）括注数偏高：${annCount}/${th.maxAnnotations}，接近阈值`);
+  const { annotationAdded, annotationTransl, sourceParens } = addedAnnotations(originalText, translatedText);
+  if (annotationAdded > th.maxAnnotations) {
+    warns.push(`（英文）括注数：译者加的 ${annotationAdded} 个（原文自带的 ${sourceParens} 个已扣除）> ${th.maxAnnotations}：含金句原文/引用/专名括注时正常，需语义层判定是否真过注（--max-annotations / brief 可调）`);
+  } else if (annotationAdded > th.maxAnnotations * 0.7) {
+    warns.push(`（英文）括注数偏高：译者加的 ${annotationAdded}/${th.maxAnnotations}（原文自带的 ${sourceParens} 个已扣除），接近阈值`);
   }
 
   // 12. 标题锚行紧贴硬判（B3，2026-09-14 M3 回写）：brief 双语锚开时，标题行与 *English* 锚行
@@ -737,6 +761,9 @@ export function verify(originalText, translatedText, opts = {}) {
     stats: {
       annotationCount: annCount,
       maxAnnotations: th.maxAnnotations,
+      annotationAdded,
+      annotationTransl,
+      sourceParens,
       originalNumbers: oNums.length,
       missingNumbers: missingNums.length,
       enWords,
@@ -859,7 +886,7 @@ function printHelp() {
   10. 术语兑现（R8-c）：投影条目（--projection，handoff.mjs 生成）既定译名/别名未出现即打回；缺省跳过
   10.5 译者回传台账格式：termbase/return-chunk-<NN>.md 里解析不了的行每条 FAIL（译文在 */translated-chunks/ 下时自动读；没有则跳过）
   10.6 译者回传归并：每条回传判未归并 / 与术语表不一致 / 译法不在译文里，每条 FAIL（登记类 FAIL 不写 reject 事件）
-  11. （英文）注释密度超阈值 → 仅 WARN
+  11. （英文）注释密度超阈值 → 仅 WARN——自批 E 起按译者加的括注数计（译文的非机械类括注 − 原文自带的括号组），--max-annotations 与 brief 同名键是它的上限
 
 输入: chunk 原文 + 译文 + keep-list + brief（阈值来源；优先级 CLI > brief > 默认）
       译文在 */translated-chunks/ 下时自动读三样：回传件 termbase/return-chunk-<NN>.md（NN 取自译文文件名）、术语表（目录序第一个
@@ -988,7 +1015,7 @@ export function runCli(args) {
     console.log(JSON.stringify(result, null, 2));
   } else {
     if (result.passed) {
-      console.log(`✅ 机械校验通过（注释 ${result.stats.annotationCount}/${result.stats.maxAnnotations}，间距违规 ${result.stats.spacingViolations}，长度比 ${result.stats.lenRatio}）`);
+      console.log(`✅ 机械校验通过（注释（译者加的）${result.stats.annotationAdded}/${result.stats.maxAnnotations}，间距违规 ${result.stats.spacingViolations}，长度比 ${result.stats.lenRatio}）`);
     } else {
       console.log(`❌ 机械校验未通过（${result.fails.length} 项 FAIL）：`);
       for (const f of result.fails) console.log(`  • [${f.check}] ${f.message}`);
