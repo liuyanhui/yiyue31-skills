@@ -221,7 +221,7 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 
 ## probe 新 run+truth 判据（S2⑦ 落地）
 
-**判据权威登记于此**——改判据 = 改 `probe.mjs`/`status.mjs` + 本表 + 对应用例，三处同步。§7 probe truth 行：旧 run 的 truth 拒（新 run+truth，`--run <name>` 命名）。
+**判据权威登记于此**——改判据 = 改 `probe.mjs` + 本表 + 对应用例，三处同步。§7 probe truth 行：旧 run 的 truth 拒（新 run+truth，`--run <name>` 命名）。
 
 | # | 判据 | 防什么 | 钉死用例 |
 |---|------|--------|----------|
