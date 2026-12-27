@@ -10,7 +10,7 @@ scripts/test/
 ├── README.md                       # 本文件
 ├── unit/                           # 单元层：程序化合成夹具（确定性，不落盘），钉死算法行为
 │   ├── segment.test.mjs            #   分段算法：fence 感知/拼接 sha/落带/R11-B/产物/CLI
-│   ├── status.test.mjs             #   状态机（M1b+S2③④⑤⑦+S3③④+S3①②⑤守卫+S3b riders）：推导/双段契约/统一物化/stale/动词/计数器/预算/CLI/冻结窗硬门/fixer 闭环/双计数器/events 原子写/撕裂容错/suspend 同事务/mtime 对账/冷启动卡/人话同源/RAM·水位·symlink 守卫/合并追加·目录 fsync·session-end 生产者/A2 守卫 env 解析/E2 free locale/A3 守卫注行/A4 resume 消解/E3+Q3 fsync 容错无泄漏
+│   ├── status.test.mjs             #   状态机（M1b+S2③④⑤+S3③④+S3①②⑤守卫+S3b riders）：推导/双段契约/统一物化/stale/动词/计数器/预算/CLI/冻结窗硬门/fixer 闭环/双计数器/events 原子写/撕裂容错/suspend 同事务/mtime 对账/冷启动卡/人话同源/RAM·水位·symlink 守卫/合并追加·目录 fsync·session-end 生产者/A2 守卫 env 解析/E2 free locale/A3 守卫注行/A4 resume 消解/E3+Q3 fsync 容错无泄漏
 │   ├── import-draft.test.mjs       #   draft 导入（S2⑥+S3b）：版本戳拒旧格式/§7 边界执行/events 归档新建禁补记/幂等/探针小文档全流程/ARCH-A 重入收敛（①③④+②机械枚举 k=1..N）/ENG-3 失败码传播
 │   ├── verify-mech.test.mjs        #   机械校验：原五+新四硬判、fork 源对照、CLI 冒烟
 │   ├── merge.test.mjs              #   合并（M1c）：M1-M7 纯函数与病态输入、CLI 冒烟
