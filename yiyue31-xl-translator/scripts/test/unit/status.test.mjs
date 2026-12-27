@@ -14,6 +14,8 @@
 //     五类回传 ⚠ 与投影三条（含阶段回 verify、residue 优先）；指纹含术语表 sha 与回传摘要（D16）；retranslate / restart 清回传件（D20）
 //   - TC-E-04（S34）括注重复不判界面标签（TE3-S）：同 chunk / 跨 chunk 两条路径上标签段上的括注不进判定；"每一处""至少一处"
 //     与粗体整句照判的钉子（TE3-S3 / S4）
+//   - TC-E-05（S35）重评线退役、已交付不出对账 WARN（TE4-）：91 次派发不出声、counters 不再有 dispatchTotal；交付物在场时
+//     mtime 晚于末事件也不出对账 WARN；未交付照出与其余计数器的钉子（TE4-3 / 4）
 //
 // 夹具程序化生成：segment.run 真跑出 chunks+manifest（min/max 调小造多 chunk 小文档），
 // 再手工补 translated/adjudication/reviews/verify-results/events 模拟各阶段。
@@ -920,35 +922,6 @@ test("S2⑤ §9 mtime 对账：脚本成对产物晚于末事件 → WARN 人话
     assert.ok(!r.statusText.includes("S2⑤ 对账 WARN"), "人话段同步干净");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-// ---------- S2⑦ 派发计数 >90 WARN（§12 重评线观测点） ----------
-
-test("S2⑦ 派发计数 >90 WARN：91 → WARN 在场（人话+--json 同源、不阻塞）；90 → 不 WARN", () => {
-  // 正例：91 次派发（事件流事实）
-  const dir = makeWorkdir(1);
-  try {
-    appendEvents(dir, Array.from({ length: 91 }, (_, i) => ({ ev: "dispatch", nn: 1, dim: DIMS[i % 4], sec: null })));
-    assert.equal(deriveCounters(readEvents(dir)).dispatchTotal, 91, "口径 = 事件流总派发（与现有派发计数同源）");
-    const r = run(dir, {});
-    assert.equal(r.exitCode, 0, "WARN 不阻塞（停不停重评由人按 §12 裁决）");
-    const w = r.state.warnings.find((x) => x.includes(">90") && x.includes("§12"));
-    assert.ok(w, "--json 通道 WARN 在场");
-    assert.ok(w.includes("91"), "WARN 披露当前计数");
-    assert.ok(r.statusText.includes("⚠") && r.statusText.includes(">90"), "人话段 ⚠ 行同源在场");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-  // 反例：恰 90 → 不 WARN
-  const dir2 = makeWorkdir(1);
-  try {
-    appendEvents(dir2, Array.from({ length: 90 }, (_, i) => ({ ev: "dispatch", nn: 1, dim: DIMS[i % 4], sec: null })));
-    const r2 = run(dir2, {});
-    assert.ok(!r2.state.warnings.some((x) => x.includes(">90")), "90 不 WARN（触发线 = >90）");
-    assert.ok(!r2.statusText.includes(">90"), "人话段同步干净");
-  } finally {
-    fs.rmSync(dir2, { recursive: true, force: true });
   }
 });
 
@@ -3590,4 +3563,85 @@ test("TE3-S4 【改前绿·钉子】照判：粗体整句里的括注出现两�
   } finally {
     te3Rm(dir);
   }
+});
+
+// ---------- TC-E-05（HANDOFF S35）重评线退役、已交付不出对账 WARN ----------
+
+test("TE4-1 【改前红】重评线退役：91 次派发不出声——人话段与 --json 都没有「>90」；counters 不再有 dispatchTotal 键", () => {
+  const dir = makeWorkdir(1);
+  try {
+    appendEvents(dir, Array.from({ length: 91 }, (_, i) => ({ ev: "dispatch", nn: 1, dim: DIMS[i % 4], sec: null })));
+    const r = run(dir, {});
+    assert.ok(!r.state.warnings.some((x) => x.includes(">90")), "--json：没有「审校派发 … >90」的 WARN");
+    assert.ok(!r.statusText.includes(">90"), "人话段：没有「审校派发 … >90」那一行");
+    assert.ok(!("dispatchTotal" in r.state.counters), "counters 不再有 dispatchTotal 键");
+    assert.equal(r.exitCode, 0, "不阻塞");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TE4-2 【改前红】已交付的运行不出对账 WARN：交付物在场、merged-draft.md 的 mtime 晚于末事件 60s → 人话段与 --json 都没有对账 WARN", () => {
+  const dir = makeWorkdir(1);
+  try {
+    appendEvents(dir, { ev: "resume" });
+    const lastT = readEvents(dir).at(-1).t;
+    const m = path.join(dir, "merged-draft.md");
+    fs.writeFileSync(m, "# merged\n", "utf-8");
+    fs.utimesSync(m, new Date(), new Date(Date.parse(lastT) + 60000));
+    fs.writeFileSync(path.join(dir, "translated-testdoc-zh.md"), "# 交付\n", "utf-8");
+    const r = run(dir, {});
+    assert.equal(r.state.global, "delivered", "前置：交付物在场");
+    assert.ok(!r.state.warnings.some((w) => w.includes("对账 WARN")), "--json：已交付不出对账 WARN");
+    assert.ok(!r.statusText.includes("S2⑤ 对账 WARN"), "人话段同步干净");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TE4-3 【改前绿·钉子】未交付的运行照出对账 WARN：合并稿 / verify-results / 双语版 / staging 里的文件各自晚于末事件 → 各报一条、点名那个文件", () => {
+  const cases = [
+    ["merged-draft.md", "merged-draft.md", "# merged\n"],
+    ["verify-results.json", "verify-results.json", "[]\n"],
+    ["translated-testdoc-bilingual.md", "translated-testdoc-bilingual.md", "# 双语\n"],
+    ["staging/unit-01.md", "unit-01.md", "# 单元\n"],
+  ];
+  for (const [rel, base, body] of cases) {
+    const dir = makeWorkdir(1);
+    try {
+      appendEvents(dir, { ev: "resume" });
+      const lastT = readEvents(dir).at(-1).t;
+      const p = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, body, "utf-8");
+      fs.utimesSync(p, new Date(), new Date(Date.parse(lastT) + 60000));
+      const r = run(dir, {});
+      const w = r.state.warnings.find((x) => x.includes("对账 WARN"));
+      assert.ok(w, `${rel}：--json 通道对账 WARN 在场`);
+      assert.ok(w.includes(base), `${rel}：WARN 点名这个文件`);
+      assert.ok(r.statusText.includes("S2⑤ 对账 WARN") && r.statusText.includes(base), `${rel}：人话段 ⚠ 行同源在场`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("TE4-4 【改前绿·钉子】其余计数器不变：91 次派发照数进 dispatchedSinceSessionEnd、session-end 后归零；打回 / 升级 / 修复环 / 冻结窗轮各归各", () => {
+  const dispatches = Array.from({ length: 91 }, (_, i) => ({ ev: "dispatch", nn: (i % 2) + 1 }));
+  const before = deriveCounters(dispatches);
+  assert.equal(before.dispatchedSinceSessionEnd, 91, "窗内派发照数（含探针派发）");
+  const c = deriveCounters([
+    ...dispatches,
+    { ev: "session-end" },
+    { ev: "dispatch", nn: 1 },
+    { ev: "reject", nn: 2 }, { ev: "reject", nn: 2 }, { ev: "verify-pass", nn: 2 }, { ev: "reject", nn: 2 },
+    { ev: "escalate", nn: 2 }, { ev: "escalate", nn: 2 },
+    { ev: "fix", nn: 1 }, { ev: "fix", nn: 1 },
+    { ev: "freeze-round" },
+  ]);
+  assert.equal(c.dispatchedSinceSessionEnd, 1, "session-end 后重新计数");
+  assert.deepEqual(c.mechanicalRejects, { 2: 1 }, "打回：verify-pass 清零后再计 1");
+  assert.deepEqual(c.escalations, { 2: 2 }, "升级：累计不重置");
+  assert.deepEqual(c.reviewRounds, { 1: 2 }, "修复环轮");
+  assert.equal(c.freezeRounds, 1, "冻结窗补审轮");
 });

@@ -60,9 +60,6 @@ const FREEZE_ROUND_MAX = 2; // 冻结窗补审轮项目级硬门（超限 → di
 // S2⑥ state schema 版本戳：status.md 头部 `schema:` 行（物化视图自述版本）——import-draft
 // 拒收无戳旧格式（旧状态不可信，"delivered" 系误报；跨版本迁移语义属 S4①）。
 export const SCHEMA_VERSION = 1;
-// S2⑦ §12 tripwire 观测点：事件流派生总派发 >90 → WARN（P1 审校派发 >90 即停重评——
-// 迁移+重审成本逼近重头译；只 WARN 不阻塞，停不停由人按 §12 裁决）。含探针派发。
-const DISPATCH_WARN_MAX = 90;
 // S3① RAM 守卫线（低内存机器纪律——CLAUDE.md：内存打满会 OOM 死机）：dispatch 前可用内存
 // < 500MB → 拒绝派发收尾退出（exit 4，不物化不派新单元），释放后重跑 dispatch 续派。
 const GUARD_RAM_MIN_MB = 500;
@@ -265,15 +262,13 @@ function reconcileSuspend(dir, events, pendingExists) {
 //                      冻结窗内一次补审派发批；与 reviewRounds 分开计数，P1 并行不挤占）
 // - escalations:       累计升级次数（跨轮不重置——G6 条款 3）
 // - sinceSessionEnd:   预算计数窗口
-// - dispatchTotal:     事件流总派发（S2⑦ §12 观测点——与 dispatchedSinceSessionEnd 同源派生）
 export function deriveCounters(events) {
-  const c = { mechanicalRejects: {}, reviewRounds: {}, escalations: {}, freezeRounds: 0, dispatchedSinceSessionEnd: 0, dispatchTotal: 0 };
+  const c = { mechanicalRejects: {}, reviewRounds: {}, escalations: {}, freezeRounds: 0, dispatchedSinceSessionEnd: 0 };
   for (const e of events) {
     const nn = e.nn ?? null;
     switch (e.ev) {
       case "dispatch":
         c.dispatchedSinceSessionEnd++;
-        c.dispatchTotal++;
         break;
       case "session-end":
         c.dispatchedSinceSessionEnd = 0;
@@ -571,11 +566,6 @@ export function fingerprint(inv) {
 export function deriveState(inv) {
   const st = { title: inv.title, originalSha: inv.originalSha, chunks: [], global: null, warnings: [] };
   st.counters = deriveCounters(inv.events);
-  // S2⑦ §12 tripwire 观测点：总派发 >90 → WARN（人话段 ⚠ 行 + --json state.warnings 同源；
-  // 只 WARN 不阻塞——停不停重评由人按 §12 裁决，脚本不代决）
-  if (st.counters.dispatchTotal > DISPATCH_WARN_MAX) {
-    st.warnings.push(`审校派发 ${st.counters.dispatchTotal} >90（§12 重评线：迁移+重审成本逼近重头译，即停重评）——观测点 WARN，不阻塞`);
-  }
   // S2④ residue 停修集（事件流事实源：residue 事件 / 修复环轮超限）——停该 chunk，项目不停
   const residueSet = new Set(inv.events.filter((e) => e.ev === "residue").map((e) => e.nn));
 
@@ -601,7 +591,8 @@ export function deriveState(inv) {
   // ② 由 duplicateAnnotations 按位置去掉；① 在这里组 ledgers 时减键——某 chunk 的某个保留键在它的译文里至少有一处、且每一处
   //    都在标签段上（labelOnlyKeys），就从 keep 里减掉再传：它不是术语括注，是界面标签的原文。零处不减（台账有、译文无是终检
   //    G3 的事，不能在这里被静默放过）；有一处在正文不减（它也是这个 chunk 的术语括注）。减键之后只剩一方保留 → 不报；归属方
-  //    是标签时另一方成了唯一保留方——首现归属的规则不变。findDuplicateKeeps 本身与 inv.annotationKeeps 不动；译文缺失 → 空集。
+  //    是标签时另一方成了唯一保留方；三方以上时归属方会从标签方后移到第一个正文方（标签方那处不是术语括注）——首现归属的
+  //    规则不变。findDuplicateKeeps 本身与 inv.annotationKeeps 不动；译文缺失 → 空集。
   // 这里只提示 + 把违规方的阶段派生回 adjudicate（回 Step 4 删标记），硬判在终检第 6.5 段。
   // 为什么前移：只靠终检，重复要拖到冻结窗之后才暴露，修一次要走 fixer → delta 重审 → 冷读刷新 → pm-review 重生成。
   const exempt = inv.specialPhraseEns ?? new Set();
@@ -1070,7 +1061,12 @@ export function fixDispatch(dir, inv, state, opts = {}) {
 // translated-chunks/chunks/manifest——事件配对跨步延迟，中间态晚于末事件属正常）与按设计
 // 晚于事件的视图/旗标件（status.md/pending.md/REPORT.md）不入审计集，防常态误报。
 // 末事件时间戳取实读文件尾（本次 run 已追加的事件也计入，防自误报）；1s 容差吸收时间戳粒度。
+// 已交付的运行（交付物在场）不审计：这条检测比的是文件 mtime 与事件流末事件，分不清 git 检出
+// 与真活动（已交付的目录里前一种占压倒多数），在那里只剩噪声。交付后仍然有的活动（术语统一
+// 轻命令重跑 Step 5 会追加记录、终检重入）靠流程自己留痕（Step 5 的 verify 事件、终检的事件），
+// 不靠这条 WARN。
 function mtimeAudit(dir, inv) {
+  if (inv.globals.delivered) return null;
   const raw = safeRead(path.join(dir, EVENTS));
   if (!raw) return null;
   let lastT = null;
@@ -1083,7 +1079,6 @@ function mtimeAudit(dir, inv) {
   if (!lastT) return null;
   const deadline = Date.parse(lastT) + 1000;
   const cands = [path.join(dir, "merged-draft.md"), path.join(dir, "verify-results.json")];
-  if (inv.globals.delivered) cands.push(path.join(dir, `translated-${inv.title}-zh.md`));
   if (inv.globals.bilingual) cands.push(path.join(dir, `translated-${inv.title}-bilingual.md`));
   const sdir = path.join(dir, "staging");
   if (fs.existsSync(sdir)) for (const f of fs.readdirSync(sdir)) cands.push(path.join(sdir, f));

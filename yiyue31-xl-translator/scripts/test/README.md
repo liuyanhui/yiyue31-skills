@@ -10,7 +10,7 @@ scripts/test/
 ├── README.md                       # 本文件
 ├── unit/                           # 单元层：程序化合成夹具（确定性，不落盘），钉死算法行为
 │   ├── segment.test.mjs            #   分段算法：fence 感知/拼接 sha/落带/R11-B/产物/CLI
-│   ├── status.test.mjs             #   状态机（M1b+S2③④⑤⑦+S3③④+S3①②⑤守卫+S3b riders）：推导/双段契约/统一物化/stale/动词/计数器/预算/CLI/冻结窗硬门/fixer 闭环/双计数器/events 原子写/撕裂容错/suspend 同事务/mtime 对账/派发 >90 WARN/冷启动卡/人话同源/RAM·水位·symlink 守卫/合并追加·目录 fsync·session-end 生产者/A2 守卫 env 解析/E2 free locale/A3 守卫注行/A4 resume 消解/E3+Q3 fsync 容错无泄漏
+│   ├── status.test.mjs             #   状态机（M1b+S2③④⑤⑦+S3③④+S3①②⑤守卫+S3b riders）：推导/双段契约/统一物化/stale/动词/计数器/预算/CLI/冻结窗硬门/fixer 闭环/双计数器/events 原子写/撕裂容错/suspend 同事务/mtime 对账/冷启动卡/人话同源/RAM·水位·symlink 守卫/合并追加·目录 fsync·session-end 生产者/A2 守卫 env 解析/E2 free locale/A3 守卫注行/A4 resume 消解/E3+Q3 fsync 容错无泄漏
 │   ├── import-draft.test.mjs       #   draft 导入（S2⑥+S3b）：版本戳拒旧格式/§7 边界执行/events 归档新建禁补记/幂等/探针小文档全流程/ARCH-A 重入收敛（①③④+②机械枚举 k=1..N）/ENG-3 失败码传播
 │   ├── verify-mech.test.mjs        #   机械校验：原五+新四硬判、fork 源对照、CLI 冒烟
 │   ├── merge.test.mjs              #   合并（M1c）：M1-M7 纯函数与病态输入、CLI 冒烟
@@ -203,7 +203,7 @@ SKILL.md Step 10 只保留指针与运行时纪律（半径分级/PENDING-USER/�
 | E2 | 撕裂尾行容错：读侧不可解析行 WARN+忽略（尾行=撕裂遗留 / 中段=疑似外部改写），完整行照常解析、不阻塞；追加侧遇撕裂尾补换行隔离，不改写历史字节、不吞并新行 | 历史撕裂死锁 / 撕裂行吞并新行（①7） | "撕裂尾行容错…"、"撕裂尾行追加隔离…" |
 | E3 | suspend/pending 同事务：suspend 事件（携 pending.md 全文载荷）先原子提交 → pending.md 原子物化；中断半态（事件在、pending 缺）由 `scanWorkdir` 对账自愈重建；**suspend 后 pending.md 必在** | suspend 不落 pending（①6） | "suspendTxn 同事务…"、"同事务自愈…" |
 | E4 | 同事务反例：提交点故障注入（rename 恒败）→ 事件与 pending 均不在，不留半套状态；无载荷历史 suspend 只 WARN 不重建 | 半套状态 / 凭空伪造重建 | "同事务反例…"、"历史无载荷 suspend…" |
-| E5 | §9 mtime 对账兜底：脚本同进程成对产物（merged-draft / verify-results / staging / 交付物 / 双语版）mtime > events 末事件时间戳 → WARN（人话 + `--json` state.warnings 同源）；只 WARN 不阻塞；对齐后不 WARN | 有活动未落流的断档（①7；§9 REPORT 声明基准兜底） | "§9 mtime 对账…" |
+| E5 | §9 mtime 对账兜底：未交付的运行上，脚本同进程成对产物（merged-draft / verify-results / staging / 双语版）mtime > events 末事件时间戳 → WARN（人话 + `--json` state.warnings 同源）；只 WARN 不阻塞；对齐后不 WARN；已交付的运行（交付物在场）不审计——mtime 分不清 git 检出与真活动，在那里只剩噪声（交付后仍有的活动靠流程自己留痕：Step 5 的 verify 事件、终检的事件） | 有活动未落流的断档（①7；§9 REPORT 声明基准兜底）；已交付目录里 git 拉取刷出的假告警 | "§9 mtime 对账…"、"TE4-2…"、"TE4-3…" |
 
 E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunks/chunks/manifest——事件配对跨步延迟，中间态晚于末事件属正常）与按设计晚于事件的视图/旗标件（status.md/pending.md/REPORT.md）不入集，防常态误报；末事件时间戳取实读文件尾（本次 run 已追加事件计入，防自误报），1s 容差吸收文件系统时间戳粒度。
 
@@ -227,7 +227,6 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 |---|------|--------|----------|
 | P1 | `--run <name>` 新审校轮新 run 命名（soai-r2 形态）：truth 落 `<name>.json` 四维齐、虚拟 NN 段不变、同 run 重跑拒绝（防覆盖）、同 run 跨目录生成字节相同（缺省 seed = runId 哈希） | 新轮混用/改写旧 run 的 ground truth | unit/probe.test.mjs "S2⑦ --run soai-r2…" |
 | P2 | `--probe-truth` 伪报告命中：报告含 expectedHit → `probeCheck` 零 FAIL；缺报告 = 直接 FAIL；未含 expectedHit → 未命中 FAIL 并披露期望串（注入已知缺陷被 truth 抓到；链路级正反另见 D5） | 审校有效性无证据 / 漏抓伪装通过（R20/F11） | unit/probe.test.mjs "S2⑦ --probe-truth 伪报告命中…" |
-| P3 | status 派发计数 >90 → WARN（§12 重评线观测点）：口径 = events 总 dispatch（`deriveCounters.dispatchTotal`，与现有派发计数同源，含探针）；91 → WARN 在场（人话 ⚠ 行 + `--json` state.warnings 同源、不阻塞）；90 → 不 WARN | 迁移+重审成本逼近重头译而无观测点（③v4-7/§12；只观测不代决） | unit/status.test.mjs "S2⑦ 派发计数 >90 WARN…" |
 
 ## 冷启动卡判据（S3③ 落地）
 
