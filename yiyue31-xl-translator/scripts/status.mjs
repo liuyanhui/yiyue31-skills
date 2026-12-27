@@ -40,6 +40,7 @@ import { buildIndex, parseSections } from "./segment/segment.mjs";
 import {
   parseLedger, parseSpecialPhrases, findDuplicateKeeps, duplicateAnnotations,
   parseReturnLedger, resolveReturns, findGlossaryFile, loadRegistry, parseGlossary, projectionBody,
+  labelOnlyKeys, annoKey,
 } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
@@ -596,10 +597,21 @@ export function deriveState(inv) {
   // ① 跨 chunk：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，违规方 = 其余）；
   // ② 同 chunk：译文里同一括注出现 ≥2 次（以译文出现次数为准，D14；先剥标题双语锚行，TC-A-13——锚行是英文标题
   //    照录，其中自带的括号不是译文括注）。
+  // 粗体标签段上的括注两条路径都不判（S34；TC-E-04）：界面标签（**推理（Reasoning）**）逐节重复是版式定的，译者删不掉。
+  // ② 由 duplicateAnnotations 按位置去掉；① 在这里组 ledgers 时减键——某 chunk 的某个保留键在它的译文里至少有一处、且每一处
+  //    都在标签段上（labelOnlyKeys），就从 keep 里减掉再传：它不是术语括注，是界面标签的原文。零处不减（台账有、译文无是终检
+  //    G3 的事，不能在这里被静默放过）；有一处在正文不减（它也是这个 chunk 的术语括注）。减键之后只剩一方保留 → 不报；归属方
+  //    是标签时另一方成了唯一保留方——首现归属的规则不变。findDuplicateKeeps 本身与 inv.annotationKeeps 不动；译文缺失 → 空集。
   // 这里只提示 + 把违规方的阶段派生回 adjudicate（回 Step 4 删标记），硬判在终检第 6.5 段。
   // 为什么前移：只靠终检，重复要拖到冻结窗之后才暴露，修一次要走 fixer → delta 重审 → 冷读刷新 → pm-review 重生成。
   const exempt = inv.specialPhraseEns ?? new Set();
-  const { cross } = findDuplicateKeeps([...(inv.annotationKeeps ?? new Map())].map(([nn, keep]) => ({ nn, keep })), { exempt });
+  const { cross } = findDuplicateKeeps(
+    [...(inv.annotationKeeps ?? new Map())].map(([nn, keep]) => {
+      const only = labelOnlyKeys(inv.translated[nn]?.text);
+      return { nn, keep: new Set([...keep].filter((k) => !only.has(annoKey(k)))) };
+    }),
+    { exempt }
+  );
   const violatorSet = new Set(cross.flatMap((x) => x.violators));
   for (const x of cross) {
     for (const v of x.violators) {

@@ -31,7 +31,7 @@ if (!root) {
 }
 const imp = (f) => import(pathToFileURL(path.join(skillDir, "scripts", f)).href);
 const { stripMechanical, countEnglishAnnotations } = await imp("verify-mech.mjs");
-const { parseGlossary, findGlossaryFile, candidateView, annoKey, fenceAwareAnnotationMatches, isExemptAnnotation, stripHeadingAnchors, parseSpecialPhrases } = await imp("termbase.mjs");
+const { parseGlossary, findGlossaryFile, candidateView, annoKey, fenceAwareAnnotationMatches, isExemptAnnotation, stripHeadingAnchors, parseSpecialPhrases, labelAnnotationMatches } = await imp("termbase.mjs");
 const { seamEntries, styleSamples } = await imp("consistency.mjs");
 
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -286,29 +286,8 @@ for (const r of runs) {
 }
 console.log(`合计：${eKeys} 个括注、${eLines} 行（chunk × 括注）`);
 
-// [E2] 这些重复括注所在位置的形态：粗体标签段上的（S34.1 豁免）／其余（照判）。判法照 plan-TC-E.md S34.1，
-// 立卡后换成 import termbase 的函数——在那之前这里是判法的唯一副本，规格改了这里要跟着改。
-// 粗体标签段：括注所在的行以粗体起头（前面只允许空白或列表符号），括注落在这行开头连着的某个粗体段里，
-//             该段的内容是「中文（English）」加可选的冒号，中文部分不含句号「。」与分号「；」
-//             （标签是词组或问句，不带句号；粗体整句——图注、作者简介——带，不算标签）。
-function onLabelSegment(line, idx) {
-  const lead = line.match(/^\s*(?:(?:[-*+]|\d+[.)])\s+)?(\*\*.*)$/);
-  if (!lead) return false;
-  const s = lead[1];
-  idx -= line.length - s.length;
-  let at = 0;
-  while (s.startsWith("**", at)) {
-    const end = s.indexOf("**", at + 2);
-    if (end === -1) return false;
-    if (idx >= at && idx < end + 2) {
-      const lab = s.slice(at + 2, end).match(/^([^（()（）]+)[（(][^（）()]*[A-Za-z]{2,}[^（）()]*[)）][：:]?$/);
-      return !!lab && !/[。；]/.test(lab[1]);
-    }
-    at = end + 2;
-    at += s.slice(at).match(/^\s*/)[0].length;
-  }
-  return false;
-}
+// [E2] 这些重复括注所在位置的形态：粗体标签段上的（S34.1 豁免）／其余（照判）。判法 = termbase 的 labelAnnotationMatches
+// （TC-E-04 起 import；在那之前这里是判法的逐行副本）。
 console.log("\n[E2] 重复括注所在位置的形态（粗体标签段上／其余）");
 {
   const form = { "粗体标签段上": 0, "其余": 0 };
@@ -316,22 +295,23 @@ console.log("\n[E2] 重复括注所在位置的形态（粗体标签段上／其
   const rest = [];
   for (const r of runs) {
     const keys = new Map();
-    const texts = r.chunkTexts.map((c) => stripHeadingAnchors(c.text));
-    for (const t of texts) for (const s of fenceAwareAnnotationMatches(t).map((x) => x.trim())) if (!isExemptAnnotation(s, r.exempt)) keys.set(annoKey(s), (keys.get(annoKey(s)) ?? 0) + 1);
-    texts.forEach((t, i) => {
-      let fence = false;
-      for (const rawLine of t.split("\n")) {
-        if (/^\s*(```|~~~)/.test(rawLine)) { fence = !fence; continue; }
-        if (fence) continue;
-        const line = rawLine.trim();
-        for (const g of line.matchAll(/[（(]([^()（）]*?)[)）]/g)) {
-          if (!/[a-zA-Z]{2,}/.test(g[1]) || isExemptAnnotation(g[1].trim(), r.exempt) || (keys.get(annoKey(g[1].trim())) ?? 0) < 2) continue;
-          const k = onLabelSegment(line, g.index) ? "粗体标签段上" : "其余";
-          form[k]++;
-          byRun.set(r.title, (byRun.get(r.title) ?? { "粗体标签段上": 0, "其余": 0 }));
-          byRun.get(r.title)[k]++;
-          if (k === "其余") rest.push(`${r.title} ${r.chunkTexts[i].file}：「${clip(flat(line), 70)}」`);
-        }
+    const per = r.chunkTexts.map((c) => labelAnnotationMatches(c.text));
+    for (const anns of per) {
+      for (const a of anns) {
+        const s = a.s.trim();
+        if (!isExemptAnnotation(s, r.exempt)) keys.set(annoKey(s), (keys.get(annoKey(s)) ?? 0) + 1);
+      }
+    }
+    per.forEach((anns, i) => {
+      const lines = r.chunkTexts[i].text.split("\n");
+      for (const a of anns) {
+        const s = a.s.trim();
+        if (isExemptAnnotation(s, r.exempt) || (keys.get(annoKey(s)) ?? 0) < 2) continue;
+        const k = a.onLabel ? "粗体标签段上" : "其余";
+        form[k]++;
+        byRun.set(r.title, (byRun.get(r.title) ?? { "粗体标签段上": 0, "其余": 0 }));
+        byRun.get(r.title)[k]++;
+        if (k === "其余") rest.push(`${r.title} ${r.chunkTexts[i].file}：「${clip(flat(lines[a.lineNo - 1]), 70)}」`);
       }
     });
     if (byRun.has(r.title)) console.log(`- ${r.title}：标签段上 ${byRun.get(r.title)["粗体标签段上"]}、其余 ${byRun.get(r.title)["其余"]}`);

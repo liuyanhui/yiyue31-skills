@@ -21,6 +21,8 @@
 //     回传件缺失按空台账；不合规的回传件只 WARN；keep-list 解析失败时回传不下判定
 //   - G3 括注对账去掉机械类括注（TD6，S31）：带 scheme 的 URL、文件路径、裸域名两头都不计（判据同括注重复，isMechanicalAnnotation）；
 //     空洞合规在去掉之后判；R23 形态硬判照旧；产品名（Node.js）不在机械类里，照报
+//   - 括注重复不判界面标签（TE3-F，S34；TC-E-04）：终检第 6.5 段同 chunk / 跨 chunk 两条路径上粗体标签段上的括注不进判定；
+//     "每一处""至少一处"与粗体整句 / 行中加粗 / 表格单元格照判的钉子（TE3-F3 / F4）
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -2167,4 +2169,94 @@ test("TD6-T7b 【改前绿·钉子】同上，译文有「配置文件（config.
   const r = td6Run(td6C3({ en: "The agent keeps the settings in config.yaml.", cn: "智能体（agent）把配置放在配置文件（config.yaml）里。", keep: ["agent"] }), "config.yaml :: 配置文件\n");
   assert.deepEqual(r.fails, [], failLines(r));
   assert.equal(r.exitCode, 0);
+});
+
+// ---------- TC-E-04（S34）：括注重复不判界面标签——终检第 6.5 段这一头 ----------
+//
+// 为什么：界面标签（**推理（Reasoning）**）逐节重复是版式决定的，译者删不掉；已交付译文拷贝上终检的 7 条 annotation-dup 有 5 条是它（wsp），
+// 而 annotation-dup 计入"连续 FAIL ≥3 → PENDING-USER"，照报会把一个改不掉的东西刷成挂起。同 chunk 与跨 chunk 两条路径都不判粗体标签段上的
+// 括注（判法在 termbase，纯函数层钉在 termbase.test 的 TE3-T）；标签上的括注照旧进第 6 段的括注对账——台账里要有它。
+// 夹具：译文在锚行之后放若干行（lines 之间空行隔开），台账保留 keeps。
+
+const te3Chunk = (n, en, cn, lines, keeps) => ({
+  name: `chunk-${nn2(n)}-part.md`,
+  orig: `## ${en}\n\nPlain paragraph number ${n} with nothing special inside.\n`,
+  trans: `## ${cn}\n*${en}*\n\n${lines.join("\n\n")}\n\n普通段落，编号 ${n}，无特殊内容。\n`,
+  ledger: `# 台账 ${nn2(n)}\n${keeps.map((k) => `- «${k}» → 保留`).join("\n")}\n`,
+});
+// 7 chunk 规格跑一遍终检（c5 必给；c3 / c7 缺省是普通小节），跑完即删
+const te3Gate = (c5, { c3 = DEFAULT_CHUNKS[2], c7 = plainChunk(7, "Omega Tail", "欧米伽收尾") } = {}) => {
+  const g = greenDirWith(spec7({ c3, c5, c7 }));
+  try {
+    return runGate(g.dir, { probeTruth: g.truthFile });
+  } finally {
+    rmGreen(g);
+  }
+};
+const TE3_C5 = plainChunk(5, "Epsilon Five", "伊普西隆五");
+const TE3_SENT = "**Air Street Capital 普通合伙人，投资 AI 优先（AI-first）公司。**"; // soai 实形：粗体整句
+
+test("TE3-F1 【改前红】终检同 chunk：粗体标签段上的括注不进重复——独占一行的标签两次、列表里的标签两次 → 不报 annotation-dup、整检 PASS；一处标签 + 两处正文 → 报，count 是 2（改前 3）", () => {
+  // a. 独占一行的标签两次（wsp 实形）——改前：{ scope: 5 }「出现 2 次」
+  let r = te3Gate(te3Chunk(5, "Epsilon Five", "伊普西隆五", ["**推理（Reasoning）**", "**推理（Reasoning）**"], ["Reasoning"]));
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+  // b. 列表里的标签两次；标签后跟同行的说明文字不影响
+  r = te3Gate(te3Chunk(5, "Epsilon Five", "伊普西隆五", ["- **真值（Truth）：**每个头部都有一份。", "- **真值（Truth）：**每个头部都有一份。"], ["Truth"]));
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+  // c. 按位置去掉、不按括注串：一处标签 + 两处正文 → 报，count 是 2
+  r = te3Gate(te3Chunk(5, "Epsilon Five", "伊普西隆五", ["**推理（Reasoning）**", "正文里再提推理（Reasoning）一次。", "末尾又提推理（Reasoning）。"], ["Reasoning"]));
+  assert.deepEqual(r.fails, [{ scope: 5, check: "annotation-dup", message: "括注重复：「reasoning」在本 chunk 译文出现 2 次——只保留首处" }], failLines(r));
+  assert.equal(r.exitCode, 3);
+});
+
+test("TE3-F2 【改前红】终检跨 chunk：标签方不进判定——标签方是违规方、标签方是归属方（首现）两种都不报 annotation-dup、整检 PASS", () => {
+  // a. c03 正文一处（首现保留）、c07 标签一处——改前：{ scope: 7, check: annotation-dup }，message 含「首现 c03」
+  let r = te3Gate(TE3_C5, { c3: C3_AGENT, c7: te3Chunk(7, "Omega Tail", "欧米伽收尾", ["**智能体（agent）**：收尾。"], ["agent"]) });
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+  // b. c03 标签一处、c07 正文一处——改前：归属方 c03、违规方 c07
+  r = te3Gate(TE3_C5, {
+    c3: te3Chunk(3, "Gamma End", "伽马收尾", ["**智能体（agent）**：开篇。"], ["agent"]),
+    c7: te3Chunk(7, "Omega Tail", "欧米伽收尾", ["智能体（agent）参与复核。"], ["agent"]),
+  });
+  assert.deepEqual(r.fails, [], failLines(r));
+  assert.equal(r.exitCode, 0);
+});
+
+test("TE3-F3 【改前绿·钉子】终检跨 chunk 的两头：标签 + 正文各一处（不是\"每一处\"）→ 照报；台账有、译文没有（零处不算）→ annotation-dup 照报（G3 的空洞合规另报）", () => {
+  const CROSS7 = { scope: 7, check: "annotation-dup", message: "括注重复：「agent」全文已在 chunk 03 保留，本 chunk 再现应删除标记（首现 c03）" };
+  // 只看跨 chunk 那一头：同 chunk 那一头（标签 + 正文按位置数）是 TE3-F1 c 的事
+  const crossOnly = (r) => r.fails.filter((f) => f.check === "annotation-dup" && f.message.includes("全文已在"));
+  // a. c07：标签一处 + 正文一处
+  let r = te3Gate(TE3_C5, { c3: C3_AGENT, c7: te3Chunk(7, "Omega Tail", "欧米伽收尾", ["**智能体（agent）**：收尾。", "再提智能体（agent）。"], ["agent"]) });
+  assert.deepEqual(crossOnly(r), [CROSS7], failLines(r));
+  assert.equal(r.exitCode, 3);
+  // b. c03 正文一处保留 «beta»；c07 台账有 «beta»、译文里没有——跨 chunk 的重复照报；译文里缺这个括注是 G3 的事（空洞合规 + 括注缺失两条），各报各的
+  const c3Beta = { ...DEFAULT_CHUNKS[2], trans: C3_TRANS.replace("已验证两次。", "已验证两次。测试版（beta）先行。"), ledger: "# 台账 03\n- «beta» → 保留\n" };
+  r = te3Gate(TE3_C5, { c3: c3Beta, c7: te3Chunk(7, "Omega Tail", "欧米伽收尾", ["收尾段落，编号 7，附最终备注。"], ["beta"]) });
+  assert.deepEqual(
+    r.fails,
+    [
+      { scope: 7, check: "annotation", message: "chunk 07 译文括注为空但应兑现集合非空（1 条）——空洞合规（G3：空集对非空台账即 FAIL）" },
+      { scope: 7, check: "annotation", message: "chunk 07 括注缺失：beta（台账保留/R23 必兑现）" },
+      { scope: 7, check: "annotation-dup", message: "括注重复：「beta」全文已在 chunk 03 保留，本 chunk 再现应删除标记（首现 c03）" },
+    ],
+    failLines(r)
+  );
+});
+
+test("TE3-F4 【改前绿·钉子】终检同 chunk 照判：粗体整句、行中加粗片段、表格单元格里的括注各出现两次 → 各恰一条 annotation-dup、exit 3", () => {
+  const within = (key) => ({ scope: 5, check: "annotation-dup", message: `括注重复：「${key}」在本 chunk 译文出现 2 次——只保留首处` });
+  const cases = [
+    ["粗体整句（soai 实形）", [TE3_SENT, TE3_SENT], ["AI-first"], within("ai-first")],
+    ["行中加粗片段", ["这份**报告（Report）**值得细读。", "那份**报告（Report）**也值得。"], ["Report"], within("report")],
+    ["表格单元格", ["| 维度 | 评价 |\n|---|---|\n| 推理（Reasoning） | 高 |\n| 推理（Reasoning） | 中 |"], ["Reasoning"], within("reasoning")],
+  ];
+  for (const [label, lines, keeps, want] of cases) {
+    const r = te3Gate(te3Chunk(5, "Epsilon Five", "伊普西隆五", lines, keeps));
+    assert.deepEqual(r.fails, [want], `${label}：${failLines(r)}`);
+    assert.equal(r.exitCode, 3, label);
+  }
 });

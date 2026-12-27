@@ -30,8 +30,10 @@
 //      R23 精选表兑现：chunk 原文含左值 → 译文须以 中文（English）括注形态；
 //      精选表左值含括号 → 登记类 FAIL special-phrases-form（global，S29：括注对账只认括号内的整段，带括号的左值永远兑现不了）
 //  6.5 括注重复（scoped/chunk，T7）：同一括注在多个 chunk 的台账里各保留一次（归属 = 最小 chunk 号，
-//      违规方 = 其余 chunk）或同 chunk 译文里同一括注出现 ≥2 次（不计标题双语锚行）→ 违规 chunk 报 annotation-dup；
-//      URL 括注、文件路径与裸域名括注（原样保留、无译法漂移）、精选表左值豁免
+//      违规方 = 其余 chunk）或同 chunk 译文里同一括注出现 ≥2 次（不计标题双语锚行与粗体标签段上的括注，S34）
+//      → 违规 chunk 报 annotation-dup；URL 括注、文件路径与裸域名括注（原样保留、无译法漂移）、精选表左值、
+//      粗体标签段上的括注（界面标签的原文——逐节重复是版式定的，译者删不掉）豁免；跨 chunk 那头要该键在这个 chunk
+//      译文里至少有一处、且每一处都在标签段上（零处不算——终检 G3 另报）
 //   7. 标题双语锚（global）：分母 = 原文 fence 感知标题扫描（segment.mjs 同款状态机）；
 //      逐标题核对中文标题行 + 次行锚 `*English*` 逐字相等 + 级别序列一致；brief 关闭时随披露跳过
 //   8. G4 结构化核验（global）：冷读台账覆盖矩阵 = 全稿（逐 chunk sha）；pm-review 选样全覆盖
@@ -71,7 +73,7 @@ import { fenceAwareHeadings } from "./segment/segment.mjs";
 import { verify, loadBrief, fenceAwareAnnotationMatches, duplicateAnnotations } from "./verify-mech.mjs";
 import { assemble } from "./merge.mjs";
 import { parseGlossary, projectionFor, renderProjection } from "./handoff.mjs";
-import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry, parseGlossaryContexts, findGlossaryFile, parseReturnLedger, isExemptAnnotation } from "./termbase.mjs";
+import { parseLedger, parseSpecialPhrases, findDuplicateKeeps, judgeCoverage, loadRegistry, parseGlossaryContexts, findGlossaryFile, parseReturnLedger, isExemptAnnotation, labelOnlyKeys, annoKey } from "./termbase.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
 
 // 登记类检查（S21 / §1.7 #17；S27 加 keep-list-scoped；S29 加 special-phrases-form）：FAIL 的处置是补登记、改台账或改表、不动译文。
@@ -594,7 +596,12 @@ export function runGate(dir, opts = {}) {
     const orig = safeRead(path.join(dir, "chunks", c.name));
     if (!t || orig == null) continue;
     const ledger = parseLedger(safeRead(path.join(dir, "adjudications", `adjudication-chunk-${nn2(c.nn)}.md`)) ?? "");
-    ledgerRows.push({ nn: c.nn, keep: ledger.keep });
+    // 6.5 跨 chunk 的输入：减键（S34；TC-E-04）——粗体标签段上的括注（界面标签的原文，**推理（Reasoning）**）逐节重复是版式定的，
+    // 译者删不掉，不进跨 chunk 判定。该 chunk 的某个保留键在译文里至少有一处、且每一处都在标签段上（labelOnlyKeys），就从 keep 里
+    // 减掉再传；零处不减（台账有、译文无是上面 G3 的事，不能在这里被静默放过）；有一处在正文不减（它也是这个 chunk 的术语括注）。
+    // 下面 G3 括注对账的 expected / actual 不减——标签上的括注照旧两头都算，台账里要有它。findDuplicateKeeps 本身不动。
+    const only = labelOnlyKeys(t.text);
+    ledgerRows.push({ nn: c.nn, keep: new Set([...ledger.keep].filter((k) => !only.has(annoKey(k)))) });
     annotationDups.push({ nn: c.nn, dups: duplicateAnnotations(t.text, { exempt }) });
     // R23 必兑现集：左值出现于该 chunk 原文的条目
     const r23 = phrases.filter((p) => orig.includes(p.en));
@@ -620,6 +627,9 @@ export function runGate(dir, opts = {}) {
   // 全文只保留首现那一处（adjudicate-prompt.md）：同一括注在多个 chunk 的台账里各保留一次 = 裁定互相矛盾；
   // 同 chunk 译文里同一括注出现 ≥2 次同理（台账解析返回集合、相同的行被折叠，故以译文出现次数为准，D14；
   // 不计标题双语锚行——锚行是英文标题照录，其中自带的括号不是译文括注，TC-A-13）。
+  // 也不计粗体标签段上的括注（S34；TC-E-04）：界面标签（**推理（Reasoning）**）逐节重复是版式定的，译者删不掉——同 chunk 由
+  // duplicateAnnotations 按位置去掉；跨 chunk 在上面第 6 段组 ledgerRows 时减键（该键在本 chunk 译文里至少有一处、且每一处都在
+  // 标签段上才减，labelOnlyKeys；零处不减——那是 G3 的事；有一处在正文不减）。粗体整句、行中加粗片段、表格单元格照判。
   // 同一括注 = annoKey 归一后同键（«agent» 与 «Agents» 同判）。归属 = 最小 chunk 号，违规方 = 其余 chunk——
   // scope 落在违规 chunk（回 Step 4 删标记）。URL 括注、文件路径与裸域名括注、精选表左值豁免——URL 与路径 /
   // 域名在译文里原样保留，不存在译法漂移；路径 / 域名只认"小写扩展名 + 主干不混合大小写"，免得放过真术语括注。
@@ -898,7 +908,7 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
     ignored）；候选与落位都重推导、不拿 termbase/candidates 下结论——防删件 / 改件灭判（不一致仅 WARN）；
     回传过的英文不报「ignored 非候选」
   - 括注重复（scoped）：同一括注在多个 chunk 的台账里各保留一次，或同 chunk 译文里出现 ≥2 次（不计标题双语
-    锚行）→ 违规 chunk 报 annotation-dup；豁免 URL、精选表左值、文件路径与裸域名
+    锚行）→ 违规 chunk 报 annotation-dup；豁免 URL、精选表左值、文件路径、裸域名与粗体标签段上的括注
   - 完备性矩阵（裁定 + 4 维 × 逐节 fresh——节级锚，未变节豁免）；准确性维度缺失 = 无条件 FAIL
   - G3 括注对账双向相等（台账保留 ∪ R23 必兑现；带 scheme 的 URL、文件路径、裸域名两头都不计，判据同括注重复——S31）；
     R23 精选表兑现硬判；精选表左值含括号 → 登记类 FAIL special-phrases-form（改表后重跑）

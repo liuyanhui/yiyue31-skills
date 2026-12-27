@@ -1,5 +1,5 @@
 // termbase.mjs — xl-translator 术语一致性的地基模块（术语表 / 裁定台账 / 精选表解析 + 形态归一 + sha 锚 / 原子写
-//                + 术语候选提取（名字跨度）/ 候选件渲染 + 登记表读取 / 覆盖判定（含语境内的词级包含）+ 括注匹配 / 括注重复聚合
+//                + 术语候选提取（名字跨度）/ 候选件渲染 + 登记表读取 / 覆盖判定（含语境内的词级包含）+ 括注匹配 / 粗体标签段上的括注定位（S34）/ 括注重复聚合
 //                + 批 B：glossary 义项读取 / 译者回传台账解析 / 回传归并判定 / 投影正文 / 选术语表文件）
 //
 // 依赖纪律（D1 / S1）：import 只允许 node:fs、node:path、node:crypto、node:url、./cli-guard.mjs。
@@ -233,18 +233,26 @@ export function parseReturnLedger(text) {
 //
 // 为什么在这里：括注重复判定（duplicateAnnotations）与 status.mjs 的状态推导都要用同一套围栏感知匹配，
 // 而 verify-mech.mjs 已 import status.mjs——匹配函数留在那边，status 要么反向 import 成环，要么另抄一份正则。
-// 迁入后只有这一份实现；函数体逐字未改，对同一输入输出不变（迁移前实取的输出钉在 termbase.test.mjs）。
+// 迁入后只有这一份实现；自 S34（TC-E-04）起 englishAnnotationMatches 是 scanAnnotations 的薄封装——取法只此一处，
+// 对同一输入输出不变（迁移前实取的输出钉在 termbase.test.mjs）。
 
 // 括注（英文）定义：半角 ( ) 与全角（ ）都计入，括注内须含 ≥2 个连续 ASCII 字母。
 // final-gate G3 括注对账复用同一匹配（同源——两处口径不一致时对账必误伤）。
-export function englishAnnotationMatches(text) {
+// 括注匹配的内核（模块私有）：在 text 上逐个取括注 → [{ s, index }]——s 是括号内的原串（不 trim），index 是左括号在 text 里的位置。
+// 为什么单独成一层：S34 的 labelAnnotationMatches 要行号与列，得有 index；而取法（正则 +"≥2 个字母"）只许有一份——这一批治的
+// 就是"各抄一份、改其一必须同改其余"（S32），所以 englishAnnotationMatches 与 labelAnnotationMatches 都做成它的薄封装，
+// 不让新函数再抄一份正则。
+function scanAnnotations(text) {
   const out = [];
   const re = /[（(]([^()（）]*?)[)）]/g;
   let m;
   while ((m = re.exec(text)) !== null) {
-    if (/[a-zA-Z]{2,}/.test(m[1])) out.push(m[1]);
+    if (/[a-zA-Z]{2,}/.test(m[1])) out.push({ s: m[1], index: m.index });
   }
   return out;
+}
+export function englishAnnotationMatches(text) {
+  return scanAnnotations(String(text)).map((a) => a.s);
 }
 
 // B1 围栏豁免（2026-09-14 M3 回写）：G3 括注对账时剥离围栏代码块——块内英文括注
@@ -389,19 +397,93 @@ export function isExemptAnnotation(s, exempt) {
   return (exempt instanceof Set ? exempt : new Set(exempt ?? [])).has(t);
 }
 
+// 粗体标签段上的括注（S34；TC-E-04）——括注重复的另一例豁免，与上面的机械类豁免并列、互不替代。
+// 什么是粗体标签段（S34.1）：括注所在的行以粗体起头（前面只允许空白或列表符号），括注落在这行开头连着的某个粗体段里
+// （段与段之间只允许空白），该段是「中文（English）」加可选的冒号（： / :），且括号前那段不含句号「。」与分号「；」。
+// 为什么豁免：界面标签（**实验设置（Setup）**、**回答（Answer）** 游戏：…、列表项 *   **真值（Truth）：**每个头…）逐节重复是
+// 版式决定的，译者删不掉——已交付译文里的 11 处重复括注有 7 处是它（wsp 的 **推理（Reasoning）**），照报等于让人去改一个
+// 改不掉的东西（status 回 adjudicate、终检 annotation-dup 还计入"连续 FAIL ≥3"）。
+// 粗体整句为什么不算：图注、作者简介——**Air Street Capital …（AI-first）公司。**——带句号，其中的括注是术语括注或照录的原文，
+// 不是标签的一部分（soai 两处）；所以括号前那段一含「。」「；」就不算。不做"是不是中文"的判定：「中文部分」只是括号前的一段
+// 非括号字符，可以是 Claude Code、带问号 / 顿号 / 逗号的一句（界面上的提问 **…？（Which game …?）**）。
+// 已知边界：粗体整句的句号在粗体外面时（**…（Term）**。）也会算标签——不处理。
+// line 是括注所在的那一行（不含换行），idx 是左括号在这一行里的列（从 0 数）。写法与规划时的取证原型相同
+// （docs/term-consistency/measure/measure-e.mjs [E2]，自 TC-E-04 起 import 这里的函数）。
+function onLabelSegment(line, idx) {
+  const lead = line.match(/^\s*(?:(?:[-*+]|\d+[.)])\s+)?(\*\*.*)$/);
+  if (!lead) return false;
+  const s = lead[1];
+  idx -= line.length - s.length;
+  let at = 0;
+  while (s.startsWith("**", at)) {
+    const end = s.indexOf("**", at + 2);
+    if (end === -1) return false;
+    if (idx >= at && idx < end + 2) {
+      const lab = s.slice(at + 2, end).match(/^([^（()（）]+)[（(][^（）()]*[A-Za-z]{2,}[^（）()]*[)）][：:]?$/);
+      return !!lab && !/[。；]/.test(lab[1]);
+    }
+    at = end + 2;
+    at += s.slice(at).match(/^\s*/)[0].length;
+  }
+  return false;
+}
+
+// 括注定位（纯函数，判法只有这一处）→ [{ s, lineNo, onLabel }]。
+// s       括号内的原串，不去首尾空白——与 englishAnnotationMatches / fenceAwareAnnotationMatches 给的是同一个串，调用方照旧 trim；
+// lineNo  左括号所在的行，从 1 数，按原文数；
+// onLabel 是否落在粗体标签段上（onLabelSegment）。
+// 取法与 duplicateAnnotations 原先的一致：先剥标题双语锚行，再处理围栏，同一条正则（scanAnnotations）——不是字面复用
+// fenceAwareAnnotationMatches，而要在**保留版式的掩码**上取：两种围栏换成 blankKeepNewlines（等长空白、换行照留），行号与列才
+// 对得上原文——fenceAwareAnnotationMatches 把整块围栏换成单个空格，围栏里吃掉的换行会让它之后的括注行号全部偏小。
+// 两种围栏的常量与次序同它。入参任意（null / undefined / 数字 / 空串 → []）。
+export function labelAnnotationMatches(text) {
+  const masked = stripHeadingAnchors(String(text ?? ""))
+    .replace(FENCE_BACKTICK_RE, blankKeepNewlines)
+    .replace(FENCE_TILDE_RE, blankKeepNewlines);
+  const out = [];
+  for (const { s, index } of scanAnnotations(masked)) {
+    const lineNo = masked.slice(0, index).split("\n").length;
+    const ls = masked.lastIndexOf("\n", index - 1) + 1;
+    let le = masked.indexOf("\n", index);
+    if (le === -1) le = masked.length;
+    // 行文本去掉行尾的 \r：CRLF 文件里不去掉的话，onLabelSegment 的行尾锚（…[：:]?$）对不上，整份文件的标签都判不出来
+    out.push({ s, lineNo, onLabel: onLabelSegment(masked.slice(ls, le).replace(/\r$/, ""), index - ls) });
+  }
+  return out;
+}
+
+// 只在粗体标签段上的键（纯函数）→ Set，元素是归一键（annoKey，与台账的保留键可比）：某个键在这份译文里**至少有一处、且每一处**
+// 括注都在粗体标签段上，才收；有一处在别处就不收；译文里一处都没有的键不在集合里。
+// 给跨 chunk 那条路径用：status 与终检在组 ledgers 时，把这样的键从该 chunk 的 keep 里减掉再传 findDuplicateKeeps——它不是术语
+// 括注，是界面标签的原文。findDuplicateKeeps 的签名与既有用例不动，减键在调用方做。两头各防什么：
+//   "至少一处"——零处 = 台账有、译文无，那是另一种不一致（终检 G3 另报），不能在这里被静默放过；
+//   "每一处"  ——有一处在别处，说明它也是这个 chunk 的术语括注，照旧进跨 chunk 判定。
+// 入参任意。
+export function labelOnlyKeys(text) {
+  const only = new Map();
+  for (const { s, onLabel } of labelAnnotationMatches(text)) {
+    const key = annoKey(s.trim());
+    only.set(key, (only.get(key) ?? true) && onLabel);
+  }
+  return new Set([...only].filter(([, v]) => v).map(([k]) => k));
+}
+
 // 同 chunk 括注重复（S9）：译文 text 里同一括注出现 ≥2 次的逐键报 { key, count }——同一括注 = 按 annoKey
 // 归一后同键（«agent» 与 «Agents» 同判，D6）；只留 count ≥2 的，按键在译文里的首现顺序。
 // 判据是译文的出现次数，不看台账行数（D14）。围栏内的括注不计（块内英文括注是代码本体）；标题双语锚行里的括注
 // 也不计（TC-A-13）——锚行是英文标题照录，其中的括号不是译文括注。不剥则同 chunk 里这个术语唯一的一处真括注会与它
 // 同键、被报成重复（State-of-AI c01 实有），而照提示"只留首处"修不掉：首处是真括注，第二处按契约不能改。
 // 与 keep-list 正文保留（S10）同一条理由：锚行是原文照录，不算译文。
+// 粗体标签段上的括注不计（S34；TC-E-04）——按位置去掉，不按括注串：同一个括注串既出现在标签段上、又出现在别处时，别处那一处
+// 照数（标签是版式定的重复，正文那一处是术语括注）。取括注改走 labelAnnotationMatches：剥锚行、围栏、正则都是原先那一条。
 // 纯函数：status 推导与终检（final-gate 第 6.5 段）两个消费方共用，判定只有这一处；verify-mech.mjs 再导出。
 export function duplicateAnnotations(text, { exempt } = {}) {
   const counts = new Map();
-  for (const raw of fenceAwareAnnotationMatches(stripHeadingAnchors(String(text ?? "")))) {
-    const s = raw.trim(); // 与 final-gate G3 对账的 actual 集合同样 trim
-    if (isExemptAnnotation(s, exempt)) continue;
-    const key = annoKey(s);
+  for (const { s, onLabel } of labelAnnotationMatches(text)) {
+    if (onLabel) continue;
+    const t = s.trim(); // 与 final-gate G3 对账的 actual 集合同样 trim
+    if (isExemptAnnotation(t, exempt)) continue;
+    const key = annoKey(t);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return [...counts].filter(([, count]) => count >= 2).map(([key, count]) => ({ key, count }));

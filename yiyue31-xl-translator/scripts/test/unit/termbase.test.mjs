@@ -30,6 +30,8 @@
 //   - TC-E-02（S32 共用件第二步 + 第 7 条）TE1-T3…T6：七条剥离正则常量（配 replace / match 用、逐条行为手算）、取样视图 sampleView
 //     （去围栏 / SVG / HTML 注释 / 元信息行 / 文件开头的 YAML 头——以分隔线开头的不算；行内代码 / URL / 裸域名 / HTML 标签留着）、
 //     candidateView 改取常量后 body 逐字节不变（TE1-T5 是钉子）、九条常量的 .source 只在 termbase.mjs 里各一份（TE1-T6）
+//   - TC-E-04（S34）TE3-T1…T7：labelAnnotationMatches（标签段上的括注、行号、与现行取法逐条相同）、labelOnlyKeys、同 chunk 按位置去掉
+//     标签段上的括注；粗体整句 / 行中加粗 / 表格单元格 / 不带粗体的标签行照判（TE3-T5 是钉子）
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -2676,5 +2678,150 @@ test("TE1-T6 【改前红】剥离正则只留一份：九条常量（R1 的七�
     assert.equal(count(src["termbase.mjs"], s), 1, `${k}.source 在 termbase.mjs 里恰 1 次`);
     assert.equal(count(src["verify-mech.mjs"], s), 0, `${k}.source 在 verify-mech.mjs 里 0 次`);
     assert.equal(count(src["consistency.mjs"], s), 0, `${k}.source 在 consistency.mjs 里 0 次`);
+  }
+});
+
+// ---------- TC-E-04（S34）：括注重复不判界面标签 ----------
+//
+// 为什么：界面标签（**实验设置（Setup）**、**回答（Answer）** 游戏：…）逐节重复是版式决定的，译者删不掉；已交付译文里 11 处重复括注有 7 处
+// 是它（plan-TC-E.md §2.5）。判法只有一处——labelAnnotationMatches（括注串、行号、是否落在粗体标签段上）：同 chunk 按位置去掉标签段上的
+// 再计数；跨 chunk 由调用方用 labelOnlyKeys 把"至少一处、且每一处都在标签段上"的键从保留集里减掉（status.test 的 TE3-S、
+// final-gate.test 的 TE3-F 在两个入口上钉）。
+// 期望值：改前的输出取改前的真函数；新口径取规格 S34.2 写法的参照实现（主会话在改前的树上用脚本算的，/tmp/tce-04/pre-values.out）。
+
+// 夹具（文本逐字——pre-values.mjs 里是同一份）
+const TE3 = {
+  // 标签形态（落在粗体标签段上）
+  LAB_WSP:
+    "**推理（Reasoning）**\n\n权重空间里的程序是激活值上的函数。\n\n**推理（Reasoning）**\n\n每个头部各有一份。\n", // wsp 实形：独占一行的粗体标签，两次
+  LAB_LIST: "- **真值（Truth）：**每个头部都有一份。\n\n- **真值（Truth）：**每个头部都有一份。\n", // 列表符号、冒号在粗体里；标签后跟同行的说明文字
+  LAB_FORMS: [
+    "**推理（Reasoning）**", // 独占一行
+    "- **真值（Truth）：**每个头部都有一份。", // 列表符号 + 冒号在粗体里
+    "1. **真值（Truth）**：每个头部都有一份。", // 有序列表 + 冒号在粗体外
+    "**回答（Answer）** 游戏：玩家输入的是激活值。", // 标签后跟同行的说明文字
+    "  **推理(Reasoning)**", // 行首缩进、半角括号
+    "**回答（Answer）** **推理（Reasoning）**", // 同行连着的两个粗体段，各算
+  ].join("\n\n") + "\n",
+  LAB_MIX: "**推理（Reasoning）**\n\n正文里再提推理（Reasoning）一次，末尾又提推理（Reasoning）。\n", // 一处标签 + 两处正文
+  // 照判形态（不在粗体标签段上）
+  SENT_AI:
+    "**Air Street Capital 普通合伙人，投资 AI 优先（AI-first）公司。**\n\n**Air Street Capital 普通合伙人，投资 AI 优先（AI-first）公司。**\n", // soai 实形：粗体整句
+  MID_BOLD: "这份**报告（Report）**值得细读。\n\n那份**报告（Report）**也值得。\n", // 行中加粗片段
+  TABLE_CELL: "| 维度 | 评价 |\n|---|---|\n| 推理（Reasoning） | 高 |\n| 推理（Reasoning） | 中 |\n", // 表格单元格
+  PLAIN_LABEL: "推理（Reasoning）：第一段。\n\n推理（Reasoning）：第二段。\n", // 不带粗体的标签行
+  SEMI_LABEL: "**先建台账；再复核（Check）**\n\n**先建台账；再复核（Check）**\n", // 括号前那段含分号
+  GAP_BOLD: "**前言** 与 **推理（Reasoning）**\n\n**前言** 与 **推理（Reasoning）**\n", // 两个粗体段之间有字
+  TAIL_BOLD: "**推理（Reasoning）是权重空间里的程序**\n\n**推理（Reasoning）是权重空间里的程序**\n", // 粗体段里括注后还有字
+  // 行号：多行围栏之后、标题双语锚行之后
+  LINES_FIX: [
+    "## 一", // 1
+    "", // 2
+    "正文（First）一段。", // 3
+    "", // 4
+    "```md", // 5
+    "# 不是标题（Fake）", // 6  围栏里
+    "```", // 7
+    "", // 8
+    "~~~", // 9
+    "x（Fenced）", // 10  围栏里
+    "~~~", // 11
+    "", // 12
+    "## 二", // 13
+    "*Heading Two (H2)*", // 14  标题双语锚行
+    "", // 15
+    "**推理（Reasoning）**", // 16
+    "", // 17
+    "末段（Last）。", // 18
+  ].join("\n") + "\n",
+};
+const TE3_JUDGED = ["SENT_AI", "MID_BOLD", "TABLE_CELL", "PLAIN_LABEL", "SEMI_LABEL", "GAP_BOLD", "TAIL_BOLD"];
+
+test("TE3-T1 【改前红】labelAnnotationMatches：标签形态的括注都落在粗体标签段上（onLabel = true），行号与原文对得上；返回 [{ s, lineNo, onLabel }]；入参任意", () => {
+  const f = termbase.labelAnnotationMatches;
+  assert.deepEqual(f(TE3.LAB_WSP), [
+    { s: "Reasoning", lineNo: 1, onLabel: true },
+    { s: "Reasoning", lineNo: 5, onLabel: true },
+  ]);
+  assert.deepEqual(f(TE3.LAB_LIST), [
+    { s: "Truth", lineNo: 1, onLabel: true },
+    { s: "Truth", lineNo: 3, onLabel: true },
+  ]);
+  assert.deepEqual(f(TE3.LAB_FORMS), [
+    { s: "Reasoning", lineNo: 1, onLabel: true }, // 独占一行
+    { s: "Truth", lineNo: 3, onLabel: true }, // 列表符号 + 冒号在粗体里
+    { s: "Truth", lineNo: 5, onLabel: true }, // 有序列表 + 冒号在粗体外
+    { s: "Answer", lineNo: 7, onLabel: true }, // 标签后跟同行的说明文字
+    { s: "Reasoning", lineNo: 9, onLabel: true }, // 行首缩进、半角括号
+    { s: "Answer", lineNo: 11, onLabel: true }, // 同行连着的两个粗体段：各算
+    { s: "Reasoning", lineNo: 11, onLabel: true },
+  ]);
+  // s 是括号内的原串、不去首尾空白——与现行取法给的是同一个串（调用方照旧 trim）
+  assert.deepEqual(f("（ Spaced Out ）"), [{ s: " Spaced Out ", lineNo: 1, onLabel: false }]);
+  // 入参任意
+  assert.deepEqual([f(null), f(undefined), f(123), f("")], [[], [], [], []]);
+});
+
+test("TE3-T2 【改前红】同 chunk：粗体标签段上的括注不进计数——独占一行的标签两次、列表里的标签两次、六种写法的标签都不报（改前各报一条）", () => {
+  assert.deepEqual(termbase.duplicateAnnotations(TE3.LAB_WSP), []);
+  assert.deepEqual(termbase.duplicateAnnotations(TE3.LAB_LIST), []);
+  assert.deepEqual(termbase.duplicateAnnotations(TE3.LAB_FORMS), []);
+});
+
+test("TE3-T3 【改前红】按位置去掉、不按括注串：同一个括注串一处在标签段上、两处在正文 → 报，count 是 2（改前 3）", () => {
+  assert.deepEqual(termbase.duplicateAnnotations(TE3.LAB_MIX), [{ key: "reasoning", count: 2 }]);
+});
+
+test("TE3-T4 【改前红】labelOnlyKeys：至少有一处、且每一处都在粗体标签段上的键；键按 annoKey 归一（与台账键可比）", () => {
+  const f = termbase.labelOnlyKeys;
+  assert.deepEqual(f(TE3.LAB_WSP), new Set(["reasoning"]));
+  assert.deepEqual(f("**智能体（Agents）**\n\n**智能体（agents）**\n"), new Set(["agent"]), "归一键");
+  assert.deepEqual(f(TE3.LAB_MIX), new Set(), "有一处在正文：不算");
+  assert.deepEqual(f(TE3.PLAIN_LABEL), new Set(), "没有粗体：不算");
+  assert.deepEqual(f(TE3.LINES_FIX), new Set(["reasoning"]));
+  assert.deepEqual([f(""), f(null)], [new Set(), new Set()]);
+});
+
+test("TE3-T5 【改前绿·钉子】照判：粗体整句、行中加粗片段、表格单元格、不带粗体的标签行、括号前含分号、两个粗体段之间有字、粗体段里括注后还有字——重复照报（只调 duplicateAnnotations）", () => {
+  const expected = {
+    SENT_AI: [{ key: "ai-first", count: 2 }],
+    MID_BOLD: [{ key: "report", count: 2 }],
+    TABLE_CELL: [{ key: "reasoning", count: 2 }],
+    PLAIN_LABEL: [{ key: "reasoning", count: 2 }],
+    SEMI_LABEL: [{ key: "check", count: 2 }],
+    GAP_BOLD: [{ key: "reasoning", count: 2 }],
+    TAIL_BOLD: [{ key: "reasoning", count: 2 }],
+  };
+  for (const [name, want] of Object.entries(expected)) {
+    assert.deepEqual(termbase.duplicateAnnotations(TE3[name]), want, `${name}：照判`);
+  }
+});
+
+test("TE3-T6 【改前红】照判：这七种形态的括注都不在粗体标签段上（onLabel = false）", () => {
+  for (const name of TE3_JUDGED) {
+    const got = termbase.labelAnnotationMatches(TE3[name]);
+    assert.ok(got.length >= 2, `${name}：前置——夹具里至少两处括注`);
+    assert.deepEqual(got.map((a) => a.onLabel), got.map(() => false), `${name}：不在标签段上`);
+  }
+});
+
+test("TE3-T7 【改前红】与现行取法逐条相同、行号与原文对得上：多行围栏之后的括注行号不变；围栏里与标题双语锚行里的括注照旧不取", () => {
+  assert.deepEqual(termbase.labelAnnotationMatches(TE3.LINES_FIX), [
+    { s: "First", lineNo: 3, onLabel: false },
+    { s: "Reasoning", lineNo: 16, onLabel: true },
+    { s: "Last", lineNo: 18, onLabel: false },
+  ]);
+  // 括注串序列与现行取法逐条相同（同一条正则、同样不看围栏与锚行）
+  const legacy = termbase.fenceAwareAnnotationMatches(termbase.stripHeadingAnchors(TE3.LINES_FIX));
+  assert.deepEqual(legacy, ["First", "Reasoning", "Last"]);
+  assert.deepEqual(termbase.labelAnnotationMatches(TE3.LINES_FIX).map((a) => a.s), legacy);
+  // 行号指回原文的那一行
+  const lines = TE3.LINES_FIX.split("\n");
+  for (const a of termbase.labelAnnotationMatches(TE3.LINES_FIX)) {
+    assert.ok(lines[a.lineNo - 1].includes(`（${a.s}）`), `第 ${a.lineNo} 行应有（${a.s}）`);
+  }
+  // 全部夹具上逐条相同
+  for (const [name, text] of Object.entries(TE3)) {
+    assert.deepEqual(termbase.labelAnnotationMatches(text).map((a) => a.s), termbase.fenceAwareAnnotationMatches(termbase.stripHeadingAnchors(text)), name);
   }
 });

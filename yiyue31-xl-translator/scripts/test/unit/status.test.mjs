@@ -12,6 +12,8 @@
 //     / writeAtomic 目录 fsync / symlink 调用防呆 / 预算收尾 session-end（GR1-GR6）
 //   - TC-B-04（S20）回传聚合与投影变更提示（TB7-）：scanWorkdir 多读回传件 / 术语表 / 登记表 / 落盘投影；
 //     五类回传 ⚠ 与投影三条（含阶段回 verify、residue 优先）；指纹含术语表 sha 与回传摘要（D16）；retranslate / restart 清回传件（D20）
+//   - TC-E-04（S34）括注重复不判界面标签（TE3-S）：同 chunk / 跨 chunk 两条路径上标签段上的括注不进判定；"每一处""至少一处"
+//     与粗体整句照判的钉子（TE3-S3 / S4）
 //
 // 夹具程序化生成：segment.run 真跑出 chunks+manifest（min/max 调小造多 chunk 小文档），
 // 再手工补 translated/adjudication/reviews/verify-results/events 模拟各阶段。
@@ -3458,5 +3460,134 @@ test("TD3-S3 【改前红】十个 CLI 的 --help 契约：status、consistency�
     assert.equal(r.status, 0, `${name}.mjs --help 应退出 0：${r.stdout}${r.stderr}`);
     assert.ok(r.stdout.trim().length > 0, `${name}.mjs --help 的 stdout 非空`);
     assert.equal(r.stderr, "", `${name}.mjs --help 不走 stderr`);
+  }
+});
+
+// ---------- TC-E-04（S34）：括注重复不判界面标签——status 这一头 ----------
+//
+// 为什么：界面标签（**推理（Reasoning）**）逐节重复是版式决定的，译者删不掉；已交付译文里 status 的 7 条括注重复 ⚠ 有 5 条是它（wsp），
+// 照提示"回 Step 4 删标记"修不掉。同 chunk 与跨 chunk 两条路径都不判粗体标签段上的括注；判法在 termbase 的 labelAnnotationMatches /
+// labelOnlyKeys（纯函数层在 termbase.test 的 TE3-T），这里钉两个入口：阶段回落、state.warnings、--json 的 annotationDups。
+
+// TE3 共用：3 chunk 都推进到审校前（译文 / 台账 / 4 维报告齐）；over 指定的 chunk 换译文与台账，其余用默认夹具
+const te3Text = (n, lines) =>
+  `## 一\n\n第 ${n} 块段一：术语 alpha 保留。\n\n## 二\n\n${lines.join("\n\n")}\n\n## 三\n\n段三：结尾。`;
+function seedTe3(dir, over = {}) {
+  for (const n of [1, 2, 3]) {
+    const o = over[n];
+    pushThroughVerify(dir, n, o?.lines ? te3Text(n, o.lines) : undefined);
+    writeLedger(dir, n, ...(o?.ledger ?? [`- «alpha-${n}» → 保留`]));
+    writeReviews(dir, n);
+  }
+}
+const TE3_NO_DUP = { cross: [], within: [] };
+const te3Rm = (dir) => fs.rmSync(dir, { recursive: true, force: true });
+
+test("TE3-S1 【改前红】同 chunk：粗体标签段上的括注不进重复——独占一行的标签两次、列表里的标签两次都不报、阶段不回；一处标签 + 两处正文 → 报，count 是 2（改前 3）", () => {
+  const dir = makeWorkdir3();
+  try {
+    // a. 独占一行的标签两次（wsp 实形）
+    seedTe3(dir, { 2: { lines: ["**推理（Reasoning）**", "段二：数字 42 与单位 3km 保持。", "**推理（Reasoning）**"], ledger: ["- «Reasoning» → 保留"] } });
+    let r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, TE3_NO_DUP);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"], "同 chunk 重复不再把 chunk 02 派回 adjudicate");
+    assert.ok(!r.state.warnings.some((w) => w.startsWith("括注重复")), r.state.warnings.join("\n"));
+    assert.ok(!r.statusText.includes("⚠ 括注重复"), "人话段无括注重复 ⚠ 行");
+    assert.equal(r.state.global, "ready-merge", "全局阶段照常推进");
+    // b. 列表里的标签两次；标签后跟同行的说明文字不影响
+    seedTe3(dir, {
+      2: { lines: ["- **真值（Truth）：**每个头部都有一份。", "段二：数字 42 与单位 3km 保持。", "- **真值（Truth）：**每个头部都有一份。"], ledger: ["- «Truth» → 保留"] },
+    });
+    r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, TE3_NO_DUP);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+    // c. 按位置去掉、不按括注串：一处标签 + 两处正文 → 报，count 是 2
+    seedTe3(dir, {
+      2: { lines: ["**推理（Reasoning）**", "段二：数字 42 与单位 3km 保持，再提推理（Reasoning）。", "末段又提推理（Reasoning）。"], ledger: ["- «Reasoning» → 保留"] },
+    });
+    r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, { cross: [], within: [{ nn: 2, key: "reasoning", count: 2 }] });
+    assert.equal(r.state.chunks[1].stage, "adjudicate");
+    assert.deepEqual(r.state.warnings.filter((w) => w.startsWith("括注重复")), ["括注重复：chunk 02 译文里「reasoning」出现 2 次——回 Step 4 只留首处"]);
+  } finally {
+    te3Rm(dir);
+  }
+});
+
+test("TE3-S2 【改前红】跨 chunk：标签方不进判定——标签方是违规方、标签方是归属方（首现）两种都不报；三个 chunk 阶段都是 done", () => {
+  const dir = makeWorkdir3();
+  try {
+    // a. chunk 01 正文一处（首现保留）、chunk 02 标签一处——改前：cross 一条，violators [2]，chunk 02 回 adjudicate
+    seedTe3(dir, {
+      1: { lines: ["智能体（agent）完成核验。"], ledger: ["- «agent» → 保留"] },
+      2: { lines: ["**智能体（agent）**：收尾。"], ledger: ["- «agent» → 保留"] },
+    });
+    let r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, TE3_NO_DUP);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+    assert.ok(!r.state.warnings.some((w) => w.startsWith("括注重复")), r.state.warnings.join("\n"));
+    // b. chunk 01 标签一处、chunk 02 正文一处——改前：归属方 chunk 01、违规方 chunk 02
+    seedTe3(dir, {
+      1: { lines: ["**智能体（agent）**：开篇。"], ledger: ["- «agent» → 保留"] },
+      2: { lines: ["智能体（agent）完成核验。"], ledger: ["- «agent» → 保留"] },
+    });
+    r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, TE3_NO_DUP);
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "done", "done"]);
+  } finally {
+    te3Rm(dir);
+  }
+});
+
+test("TE3-S3 【改前绿·钉子】跨 chunk 的两头：标签 + 正文各一处（不是\"每一处\"）→ 照报；台账有、译文没有（零处不算）→ 照报", () => {
+  const dir = makeWorkdir3();
+  try {
+    // 只看跨 chunk 那一头：同 chunk 那一头（标签 + 正文按位置数）是 TE3-S1 c 的事
+    const CROSS = [{ key: "agent", owner: 1, violators: [2] }];
+    const crossOnly = (r) => r.state.annotationDups.cross;
+    const W = "括注重复：「agent」全文已在 chunk 01 首现保留，chunk 02 须回 Step 4 删除该标记";
+    const crossWarnings = (r) => r.state.warnings.filter((w) => w.startsWith("括注重复：") && w.includes("全文已在"));
+    // a. chunk 02：标签一处 + 正文一处
+    seedTe3(dir, {
+      1: { lines: ["智能体（agent）完成核验。"], ledger: ["- «agent» → 保留"] },
+      2: { lines: ["**智能体（agent）**：收尾。", "再提智能体（agent）。"], ledger: ["- «agent» → 保留"] },
+    });
+    let r = run(dir, {});
+    assert.deepEqual(crossOnly(r), CROSS);
+    assert.equal(r.state.chunks[1].stage, "adjudicate");
+    assert.deepEqual(crossWarnings(r), [W]);
+    // b. chunk 02：台账有 «agent»、译文里没有
+    seedTe3(dir, {
+      1: { lines: ["智能体（agent）完成核验。"], ledger: ["- «agent» → 保留"] },
+      2: { lines: ["这里没有括注。"], ledger: ["- «agent» → 保留"] },
+    });
+    r = run(dir, {});
+    assert.deepEqual(crossOnly(r), CROSS);
+    assert.equal(r.state.chunks[1].stage, "adjudicate");
+    assert.deepEqual(crossWarnings(r), [W]);
+  } finally {
+    te3Rm(dir);
+  }
+});
+
+test("TE3-S4 【改前绿·钉子】照判：粗体整句里的括注出现两次 → 同 chunk 重复照报、阶段回 adjudicate", () => {
+  const dir = makeWorkdir3();
+  try {
+    seedTe3(dir, {
+      2: {
+        lines: [
+          "**Air Street Capital 普通合伙人，投资 AI 优先（AI-first）公司。**",
+          "段二：数字 42 与单位 3km 保持。",
+          "**Air Street Capital 普通合伙人，投资 AI 优先（AI-first）公司。**",
+        ],
+        ledger: ["- «AI-first» → 保留"],
+      },
+    });
+    const r = run(dir, {});
+    assert.deepEqual(r.state.annotationDups, { cross: [], within: [{ nn: 2, key: "ai-first", count: 2 }] });
+    assert.deepEqual(r.state.chunks.map((c) => c.stage), ["done", "adjudicate", "done"]);
+    assert.deepEqual(r.state.warnings.filter((w) => w.startsWith("括注重复")), ["括注重复：chunk 02 译文里「ai-first」出现 2 次——回 Step 4 只留首处"]);
+  } finally {
+    te3Rm(dir);
   }
 });
