@@ -2368,8 +2368,8 @@ test("TE5-2 【改前红】humanTailOf：四份交付件的结构（机器段、
     "",
   ].join("\n");
   const cases = [
-    ["cct / soai / wsp：人工段紧跟边界标题那一节", ""],
-    ["com：机器段与人工段之间一条 ---", "---\n\n"],
+    ["soai / wsp：人工段紧跟边界标题那一节", ""],
+    ["com / cct：机器段与人工段之间一条 ---", "---\n\n"],
   ];
   for (const [label, between] of cases) {
     const r = humanTailOf(`${machine}${between}${TE5_TAIL}`, machine);
@@ -2566,4 +2566,27 @@ test("TE5-11 【改前红】FAIL 的重入同样沿用：连续 FAIL 的目录�
   } finally {
     rmGreen(g);
   }
+});
+
+// 评估 TC-E-06（2026-12-28）时的观察 4：把 isH2 放宽成 startsWith("##")（### 也当边界）当时没有被任何用例抓住——实现是对的，这里钉住。
+// 主会话照评估给的补法补的，只加断言；这一步没有第二双眼睛，留给整批评估复核。
+test("TE5-12 【钉子（评估后补）】三级标题不是人工段的边界：边界标题那一节里夹着 ### 子节时，尾段仍从第一个 ## 那一行起；兜底那一路同样只认 ##", () => {
+  const machine = [
+    "# REPORT — fintest 交付体检报告",
+    "",
+    "## audit 使用说明",
+    "",
+    "### 怎么读",
+    "",
+    "- 先看结论，再看 FAIL 清单",
+    "",
+    "- 用户可随时运行 audit。",
+    "",
+  ].join("\n");
+  assert.deepEqual({ ...humanTailOf(`${machine}${TE5_TAIL}`, machine) }, { tail: TE5_TAIL, from: TE5_FROM, mode: "heading" });
+  // 兜底：机器段里有一个 ### 子节、旧件里另有 ### 子节——都不当起点，从第一个机器段没有的 ## 起
+  const tail = `## ${TE5_FROM}\n\n- 准确性：复核通过\n`;
+  const noBoundary = ["# REPORT — fintest 交付体检报告", "", "## 覆盖明细（完备性矩阵，分母 = 原文钉死）", "", "### 机器段里的子节", ""].join("\n");
+  const old = `${noBoundary}### 旧件里的子节\n\n- 不是人工段的起点\n${tail}`;
+  assert.deepEqual({ ...humanTailOf(old, noBoundary) }, { tail, from: TE5_FROM, mode: "unknown-heading" });
 });
