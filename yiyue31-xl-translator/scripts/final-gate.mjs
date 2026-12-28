@@ -52,6 +52,8 @@
 //   fails 里含 keep-list-scoped 时句末追加半句（REGISTRY_RADIUS_KEEP_SCOPED_TEXT：改表之后报过的 chunk 重跑一次 Step 5）；
 //   退出码、radius 字段与连续 FAIL 计数照旧（term-coverage 仍是 global，回传类仍是 scoped）。
 //   已存在不一致交付物时拒绝覆盖（R18-⑥ 手修永不覆盖，转人工裁决）。
+//   重入时 REPORT.md 沿用旧件的人工尾段（S36）：机器段最后一节之后、第一个二级标题起到文件末尾，最前面留一行标记（复核后删）；
+//   旧件里没有那一节、而有机器段里没有的二级标题时照样沿用（兜底，stdout 出 ⚠）；没有人工尾段时输出与没有旧件时相同。
 //
 // 结构化解析契约（M1c 冻结，M2 各 prompt 对齐）：
 //   裁定台账行  `- «english» → 保留|删除`（→ 与 -> 均认）
@@ -358,6 +360,42 @@ export function c4SpotCheck(dir, events, seed = 0) {
   return { sampled, fails, poolSize: pool.length, seed };
 }
 
+// ---------- REPORT 的人工尾段（S36；TC-E-06） ----------
+
+// 机器段最后一节的标题。渲染机器段与取人工尾段共用这一个常量：两处各写一份字面的话，改了其中一处，另一处就找不到边界——
+// 重入终检会把人工段静默冲掉。
+export const AUDIT_HEADING = "## audit 使用说明";
+
+// 取旧 REPORT.md 里的人工尾段：交付后按 delivery-template §三 追加的各节（四维各一句、章 ↔ chunk 映射对账、异常与升级记录、
+// 遗留问题……）。为什么重入终检要沿用：交付后的术语统一轻命令要重入终检（SKILL.md"交付后"一条），重入会重写 REPORT.md——
+// 机器段每次重算，人工写的结论只存在于旧件里，不沿用就没了。
+// oldText = 工作目录里已有的 REPORT.md（没有就传 null）；machineText = 本次渲染的机器段。返回 { tail, from, mode }：
+//   tail   = 人工尾段（从标题行起到旧件末尾，逐字节；没有就是空串）
+//   from   = 尾段起始那一行标题的文字（不带 "## "）
+//   mode   = "heading"          常规：旧件里第一个边界标题之后，从第一个二级标题那一行起到末尾
+//            "unknown-heading"  兜底：旧件里没有边界标题时，从旧件里第一个机器段没有的二级标题起到末尾
+//            "none"             不沿用：没有旧件；有边界标题、但之后没有二级标题（旧件只有机器段）；兜底也没找到
+// 为什么兜底只认"旧件里没有边界标题"：机器段的二级标题随状态变（「FAIL 清单与打回指令」「遗留 WARN」「章 ↔ chunk 映射对账（R5）」
+// 都是条件出）——按"旧件里有机器段没有的标题"去判的话，一份只有机器段、上一轮状态不同的旧件会把旧的「遗留 WARN」整节当成
+// 人工段沿用。
+export function humanTailOf(oldText, machineText) {
+  const none = { tail: "", from: "", mode: "none" };
+  if (oldText == null) return none;
+  const oldLines = String(oldText).split("\n");
+  const isH2 = (line) => line.startsWith("## ");
+  const machineH2 = new Set(String(machineText ?? "").split("\n").filter(isH2));
+  // 起点：有边界标题 → 它之后的第一个二级标题；没有 → 旧件里第一个机器段没有的二级标题
+  const boundary = oldLines.indexOf(AUDIT_HEADING);
+  const start = oldLines.findIndex((line, i) => i > boundary && isH2(line) && (boundary !== -1 || !machineH2.has(line)));
+  if (start === -1) return none;
+  return { tail: oldLines.slice(start).join("\n"), from: oldLines[start].slice(3), mode: boundary === -1 ? "unknown-heading" : "heading" };
+}
+
+// 沿用的人工段最前面的那一行（带换行）——重入后由人复核、复核后删掉
+function carriedMarker(finalPassed) {
+  return `> ⚠ 以下人工段沿用自旧件（重入于 ${new Date().toISOString()}，本次终检 ${finalPassed ? "PASS" : "FAIL"}）——重入后请复核，复核后删除本行\n`;
+}
+
 // ---------- 主检 ----------
 
 export function runGate(dir, opts = {}) {
@@ -598,7 +636,7 @@ export function runGate(dir, opts = {}) {
     const ledger = parseLedger(safeRead(path.join(dir, "adjudications", `adjudication-chunk-${nn2(c.nn)}.md`)) ?? "");
     // 6.5 跨 chunk 的输入：减键（S34；TC-E-04）——粗体标签段上的括注（界面标签的原文，**推理（Reasoning）**）逐节重复是版式定的，
     // 译者删不掉，不进跨 chunk 判定。该 chunk 的某个保留键在译文里至少有一处、且每一处都在标签段上（labelOnlyKeys），就从 keep 里
-    // 减掉再传；零处不减（台账有、译文无是上面 G3 的事，不能在这里被静默放过）；有一处在正文不减（它也是这个 chunk 的术语括注）。
+    // 减掉再传；零处不减（台账有、译文无是下面 G3 的事，不能在这里被静默放过）；有一处在正文不减（它也是这个 chunk 的术语括注）。
     // 下面 G3 括注对账的 expected / actual 不减——标签上的括注照旧两头都算，台账里要有它。findDuplicateKeeps 本身不动。
     const only = labelOnlyKeys(t.text);
     ledgerRows.push({ nn: c.nn, keep: new Set([...ledger.keep].filter((k) => !only.has(annoKey(k)))) });
@@ -788,7 +826,14 @@ export function runGate(dir, opts = {}) {
   }
 
   // ---- REPORT 定稿（PASS/FAIL 均落盘；终检报告自身在新鲜度豁免 glob 内） ----
-  const report = renderReport({ title, inv, total, fails, warns, finalPassed, delivered, deliverable, deliverablePath, briefTh, anchorSkipped, matrix, probeTruth, dir, c4spot, registryOnly, radiusText });
+  const machine = renderReport({ title, inv, total, fails, warns, finalPassed, delivered, deliverable, deliverablePath, briefTh, anchorSkipped, matrix, probeTruth, dir, c4spot, registryOnly, radiusText });
+  // 重入时沿用旧件的人工尾段（S36）：机器段每次重算，人工写的各节只存在于旧件里。旧件在写之前读。
+  // 新件 = 机器段 + 空行 + 标记行 + 人工尾段；没有人工尾段时与没有旧件时逐字节相同。
+  // 标记行写在尾段之前，而上一次重入留下的旧标记行在尾段标题之前——取尾段时带不进来，再入后文件里的标记行仍只有一行。
+  // FAIL 的重入同样沿用：人工段不该因为机器段这一轮没过就丢，标记行里写着本次是 PASS 还是 FAIL。
+  const carried = humanTailOf(safeRead(path.join(dir, "REPORT.md")), machine);
+  const carriedLines = carried.tail === "" ? 0 : carried.tail.split("\n").length - (carried.tail.endsWith("\n") ? 1 : 0);
+  const report = carried.tail === "" ? machine : `${machine}\n${carriedMarker(finalPassed)}${carried.tail}`;
   fs.writeFileSync(path.join(dir, "REPORT.md"), report, "utf-8");
 
   const summary = finalPassed
@@ -806,6 +851,9 @@ export function runGate(dir, opts = {}) {
     report,
     radius: finalPassed ? null : hasGlobal ? "global" : "scoped",
     scopedChunks: finalPassed ? [] : [...scoped],
+    carriedHumanLines: carriedLines, // 沿用的人工尾段行数（标记行不计）；没沿用 = 0
+    carriedHumanMode: carried.mode, // "heading" / "unknown-heading" / "none"
+    carriedHumanFrom: carried.from, // 尾段起始标题的文字——只给 CLI 的人话行用，--json 不输出
   };
 }
 
@@ -872,7 +920,7 @@ function renderReport({ title, inv, total, fails, warns, finalPassed, delivered,
     for (const w of warns) L.push(`- ${w}`);
     L.push("");
   }
-  L.push("## audit 使用说明");
+  L.push(AUDIT_HEADING);
   L.push("");
   L.push("- 用户可随时运行 audit（指向源仓只读脚本，M5 落地）：输出人话 PASS/FAIL，不阻塞交付。");
   L.push("");
@@ -922,6 +970,8 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
     FAIL 里只有登记类检查（term-coverage / return-merged / return-format / keep-list-scoped / special-phrases-form）时摘要 / 菜单 / REPORT 结论另写一档
     「登记类：补登记后重跑终检（回传类先重跑 Step 5）——不作废译文、不重审」（退出码照旧）；含 keep-list-scoped 时句末追加
     「；keep-list-scoped 类改表之后，报过的 chunk 重跑一次 Step 5（记录的 passed: false 要刷新）」
+  - 重入时 REPORT.md 沿用旧件的人工尾段（机器段最后一节之后、第一个二级标题起到文件末尾），尾段最前面留一行标记——复核后删除；
+    旧件里没有那一节、而有机器段里没有的二级标题时照样沿用并出 ⚠（没找到边界不静默覆盖）
 
 退出码: 0 PASS / 1 用法 / 2 工作目录异常 / 3 FAIL(scoped) / 4 FAIL(global)
 补充: 经 symlink 调用 → S3⑤ 防呆守卫前置 exit 4（stderr 警示——与 4 FAIL(global) 共用码，以 stderr 区分）`;
@@ -940,8 +990,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
   console.log(r.passed ? `✅ ${r.summary}` : `❌ ${r.summary}`);
   for (const f of r.fails ?? []) console.log(`  • [${f.check}] ${f.message}`);
   for (const w of r.warns ?? []) console.log(`  ⚠ ${w}`);
+  // 沿用了人工段就在 stdout 说一声（S36）。兜底那一路是 ⚠：没找到边界，是照旧沿用、不是确认过边界
+  if (r.carriedHumanLines > 0) {
+    console.log(
+      r.carriedHumanMode === "unknown-heading"
+        ? `⚠ REPORT.md：没找到人工段的边界，但旧件里有本次机器段没有的二级标题——从「${r.carriedHumanFrom}」起照旧沿用，请复核`
+        : `ℹ REPORT.md 沿用了旧件的人工段（${r.carriedHumanLines} 行，从「${r.carriedHumanFrom}」起）——重入后请复核`
+    );
+  }
   if (opts.json) {
-    const { report, ...rest } = r;
+    const { report, carriedHumanFrom, ...rest } = r;
     console.log(JSON.stringify({ ...rest, errors: rest.errors ?? [] }, null, 2));
   }
   process.exit(r.exitCode);

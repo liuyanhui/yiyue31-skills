@@ -23,6 +23,9 @@
 //     空洞合规在去掉之后判；R23 形态硬判照旧；产品名（Node.js）不在机械类里，照报
 //   - 括注重复不判界面标签（TE3-F，S34；TC-E-04）：终检第 6.5 段同 chunk / 跨 chunk 两条路径上粗体标签段上的括注不进判定；
 //     "每一处""至少一处"与粗体整句 / 行中加粗 / 表格单元格照判的钉子（TE3-F3 / F4）
+//   - 终检沿用 REPORT.md 的人工尾段（TE5，S36；TC-E-06）：重入时旧件里边界标题之后、第一个二级标题起到末尾照样留着，最前面一行标记
+//     （PASS / FAIL 都加，再入后仍只有一行）；没找到边界而旧件有机器段没有的二级标题时照样沿用并出 ⚠；旧件只有机器段 /
+//     没有旧件时输出不变；渲染与取尾段共用边界标题常量
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -2258,5 +2261,309 @@ test("TE3-F4 【改前绿·钉子】终检同 chunk 照判：粗体整句、行�
     const r = te3Gate(te3Chunk(5, "Epsilon Five", "伊普西隆五", lines, keeps));
     assert.deepEqual(r.fails, [want], `${label}：${failLines(r)}`);
     assert.equal(r.exitCode, 3, label);
+  }
+});
+
+// ---------- TC-E-06（S36）：终检沿用 REPORT.md 的人工尾段 ----------
+//
+// 为什么：交付后的术语统一轻命令要重入终检，重入会重写 REPORT.md——机器段可以重算，交付后按 delivery-template §三 追加的人工段
+// （四维各一句、章 ↔ chunk 映射对账、异常与升级记录、遗留问题）只存在于旧件里，不沿用就没了（五个已交付运行里四个带人工段）。
+// 沿用的尾段最前面留一行标记：沿用的内容可能已经过期，只在 stdout 提示的话读报告的人看不到。
+// 判法只有一处——humanTailOf（旧件，本次机器段）→ { tail, from, mode }；边界标题与渲染机器段共用常量 AUDIT_HEADING。
+// 夹具：全绿目录跑一遍终检得到机器段（greenDir）；人工尾段照四份交付件的形态手写（标题行起、末尾又一个边界标题）。
+// 机器段不是跨次不变的——「消耗对账」里"final-gate 执行 N 次（含本次）"每跑一次加一（每跑一次追加一条终检事件），PASS 之后
+// merged-draft 没了、新鲜度 WARN 也没了。所以"逐字节相同"都落在跑的遍数相同的两份之间：PASS 路径上"本次机器段"取自另一份
+// 同状态目录的第二遍；FAIL 路径上把计数对上；旧件只有机器段的钉子里两份都是第一次跑。
+// 新导出用 await import 取——改前的树上这个测试文件也要能整份加载，红的只有这一节的用例。
+
+const { humanTailOf, AUDIT_HEADING } = await import("../../final-gate.mjs");
+
+// 交付件人工段的实形（com / cct / soai / wsp 同构）：从「四维各一句（人工结论）」那一行起，末尾又一个边界标题；以换行收尾
+const TE5_TAIL = [
+  "## 四维各一句（人工结论）",
+  "",
+  "- 准确性：数字密集章复核通过，无范围漂移",
+  "- 可读性：尾部 500 字定向无退化",
+  "",
+  "## 异常与升级记录",
+  "",
+  "- 无",
+  "",
+  "## audit 使用说明",
+  "",
+  "- 用户可随时运行 audit。",
+  "",
+].join("\n");
+const TE5_TAIL_LINES = TE5_TAIL.split("\n").length - 1;
+const TE5_FROM = "四维各一句（人工结论）";
+const TE5_MARKER_START = "> ⚠ 以下人工段沿用自旧件（重入于 ";
+// 标记行整行（时间戳按 ISO 8601 的 UTC 形态比；PASS / FAIL 由调用处给）
+const te5MarkerRe = (verdict) =>
+  new RegExp(`^> ⚠ 以下人工段沿用自旧件（重入于 \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z，本次终检 ${verdict}）——重入后请复核，复核后删除本行$`);
+const te5Markers = (text) => text.split("\n").filter((l) => l.startsWith(TE5_MARKER_START));
+// FAIL 路径上 merged-draft 还在，同一个目录连跑两遍的机器段只差"final-gate 执行 N 次（含本次）"的计数——比对时把计数对上
+const te5Count = (text, from, to) => {
+  const line = `final-gate 执行 ${from} 次（含本次）`;
+  assert.ok(text.includes(line), `夹具里应有"${line}"`);
+  return text.replace(line, `final-gate 执行 ${to} 次（含本次）`);
+};
+// PASS 路径上同一个目录第二遍的机器段与第一遍不逐字节相同（计数加一；PASS 后 merged-draft 没了，新鲜度 WARN 也没了）——
+// "本次机器段"取自另一份同状态目录的第二遍（control），逐字节比、不用把哪一行归一
+const te5MachineOfSecondPass = () => {
+  const control = greenDir();
+  try {
+    assert.equal(runGate(control.dir, { probeTruth: control.truthFile }).exitCode, 0);
+    assert.equal(runGate(control.dir, { probeTruth: control.truthFile }).exitCode, 0);
+    return fs.readFileSync(path.join(control.dir, "REPORT.md"), "utf-8");
+  } finally {
+    rmGreen(control);
+  }
+};
+
+test("TE5-1 【改前红】来回：PASS 后在 REPORT.md 末尾追加人工段（前面一条 ---，com 的实形）再跑终检 → 新件 = 本次机器段 + 空行 + 标记行（PASS）+ 那一段；返回值带行数、mode 与起始标题", () => {
+  const g = greenDir();
+  try {
+    const first = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(first.exitCode, 0, failLines(first));
+    const reportPath = path.join(g.dir, "REPORT.md");
+    const after1 = fs.readFileSync(reportPath, "utf-8");
+    assert.equal(te5Markers(after1).length, 0, "没有旧件：没有标记行");
+    fs.writeFileSync(reportPath, `${after1}---\n\n${TE5_TAIL}`, "utf-8");
+    const machine2 = te5MachineOfSecondPass();
+    assert.ok(after1.includes("final-gate 执行 1 次（含本次）") && machine2.includes("final-gate 执行 2 次（含本次）"), "夹具：两份分别是第一遍与第二遍");
+    assert.notEqual(machine2, after1, "夹具：第二遍的机器段与第一遍不逐字节相同");
+
+    const second = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(second.exitCode, 0, failLines(second));
+    const now = fs.readFileSync(reportPath, "utf-8");
+    const marker = te5Markers(now);
+    assert.equal(marker.length, 1, "标记行：" + now.slice(-300));
+    assert.match(marker[0], te5MarkerRe("PASS"));
+    // 机器段是本次重算的（与同状态目录第二遍的机器段逐字节相同），不是把旧件的机器段原样留下
+    assert.equal(now, `${machine2}\n${marker[0]}\n${TE5_TAIL}`);
+    assert.equal(second.report, now, "返回值里的 report 就是落盘的新件");
+    assert.equal(second.carriedHumanLines, TE5_TAIL_LINES, "行数：标记行不计");
+    assert.equal(second.carriedHumanMode, "heading");
+    assert.equal(second.carriedHumanFrom, TE5_FROM);
+    assert.equal(first.carriedHumanLines, 0, "第一遍没有旧件：0");
+    assert.equal(first.carriedHumanMode, "none", "第一遍没有旧件：none");
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TE5-2 【改前红】humanTailOf：四份交付件的结构（机器段、边界标题、人工段、末尾又一个同名标题）→ 从「## 四维各一句（人工结论）」那一行起到末尾；com 那条 --- 不带", () => {
+  const machine = [
+    "# REPORT — fintest 交付体检报告",
+    "",
+    "> **结论：可发布。**",
+    "",
+    "## 覆盖明细（完备性矩阵，分母 = 原文钉死）",
+    "",
+    "| 01 | ✅ | 4/4 | ✅ |",
+    "",
+    "## audit 使用说明",
+    "",
+    "- 用户可随时运行 audit（指向源仓只读脚本，M5 落地）：输出人话 PASS/FAIL，不阻塞交付。",
+    "",
+  ].join("\n");
+  const cases = [
+    ["cct / soai / wsp：人工段紧跟边界标题那一节", ""],
+    ["com：机器段与人工段之间一条 ---", "---\n\n"],
+  ];
+  for (const [label, between] of cases) {
+    const r = humanTailOf(`${machine}${between}${TE5_TAIL}`, machine);
+    assert.deepEqual({ ...r }, { tail: TE5_TAIL, from: TE5_FROM, mode: "heading" }, label);
+  }
+});
+
+test("TE5-3 【改前红】兜底：旧件没有边界标题、有两个机器段里没有的二级标题 → unknown-heading，从第一个起（不是最后一个）", () => {
+  const machine = ["# REPORT — fintest 交付体检报告", "", "## 覆盖明细（完备性矩阵，分母 = 原文钉死）", ""].join("\n");
+  const tail = "## 异常与升级记录\n\n- 无\n\n## 遗留问题\n\n- 待定\n";
+  assert.deepEqual({ ...humanTailOf(`${machine}${tail}`, machine) }, { tail, from: "异常与升级记录", mode: "unknown-heading" });
+});
+
+test("TE5-4 【改前红】不沿用（纯函数）：没有旧件；只有机器段的旧件——同一状态、或上一轮状态不同（带「遗留 WARN」节）；没有边界标题而其余二级标题机器段里都有 → 都是 none", () => {
+  const machine = [
+    "# REPORT — fintest 交付体检报告",
+    "",
+    "## 覆盖明细（完备性矩阵，分母 = 原文钉死）",
+    "",
+    "## audit 使用说明",
+    "",
+    "- 用户可随时运行 audit。",
+    "",
+  ].join("\n");
+  // 上一轮状态不同的两份旧件：各多一节这一轮的条件出节（机器段的二级标题随状态变）
+  const prevWarn = machine.replace("## audit 使用说明", "## 遗留 WARN\n\n- 新鲜度：x.md 晚于 merged-draft.md\n\n## audit 使用说明");
+  const prevFail = machine.replace("## audit 使用说明", "## FAIL 清单与打回指令\n\n- [g4]（半径：全局）上一轮的失败项\n\n## audit 使用说明");
+  assert.ok(prevWarn.includes("## 遗留 WARN") && prevFail.includes("## FAIL 清单") && !machine.includes("遗留 WARN") && !machine.includes("FAIL 清单"), "夹具：旧件各带一节这一轮没有的");
+  const cases = [
+    ["没有旧件", null],
+    ["只有机器段（同一状态）", machine],
+    ["只有机器段、上一轮带「遗留 WARN」节", prevWarn],
+    ["只有机器段、上一轮带「FAIL 清单」节", prevFail],
+    ["没有边界标题、其余二级标题机器段里都有", machine.slice(0, machine.indexOf("## audit 使用说明"))],
+  ];
+  for (const [label, old] of cases) assert.deepEqual({ ...humanTailOf(old, machine) }, { tail: "", from: "", mode: "none" }, label);
+});
+
+test("TE5-5 【改前红】再入两次：第二次重入后文件里的标记行仍只有一行，标记行之后就是人工段（上一轮的标记行没被当成人工段带进来）", () => {
+  const g = greenDir();
+  try {
+    assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 0);
+    const reportPath = path.join(g.dir, "REPORT.md");
+    fs.appendFileSync(reportPath, `\n${TE5_TAIL}`, "utf-8"); // soai 的实形：空一行接人工段，没有 ---
+    for (const round of [2, 3]) {
+      assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 0, `第 ${round} 遍`);
+      const lines = fs.readFileSync(reportPath, "utf-8").split("\n");
+      const at = lines.flatMap((l, i) => (l.startsWith(TE5_MARKER_START) ? [i] : []));
+      assert.equal(at.length, 1, `第 ${round} 遍后：标记行只有一行`);
+      assert.equal(lines.slice(at[0] + 1).join("\n"), TE5_TAIL, `第 ${round} 遍后：标记行之后就是人工段`);
+      assert.equal(lines[at[0] - 1], "", "标记行前是空行");
+      assert.match(lines[at[0] - 2], /^- 用户可随时运行 audit/, "空行前是机器段的最后一行");
+    }
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TE5-6 【改前绿·钉子】旧件只有机器段（上一轮状态不同——多一节这一轮没有的「FAIL 清单」/ 同一状态）→ 不沿用：新件与没有旧件时逐字节相同，没有标记行", () => {
+  const [a, b, c] = [greenDir(), greenDir(), greenDir()];
+  try {
+    assert.equal(runGate(a.dir, { probeTruth: a.truthFile }).exitCode, 0); // a：没有旧件
+    const fresh = fs.readFileSync(path.join(a.dir, "REPORT.md"), "utf-8");
+    assert.ok(fresh.includes("## 遗留 WARN") && !fresh.includes("## FAIL 清单"), "夹具：这一轮有「遗留 WARN」节、没有 FAIL 清单节");
+    // b 的旧件：上一轮带 FAIL（机器段多一节「FAIL 清单与打回指令」）——机器段的二级标题随状态变，这一轮没有那一节
+    const prevFail = fresh.replace("## 遗留 WARN", "## FAIL 清单与打回指令\n\n- [g4]（半径：全局）上一轮的失败项\n\n## 遗留 WARN");
+    assert.ok(prevFail.includes("## FAIL 清单"), "夹具：旧件带这一轮没有的 FAIL 清单节");
+    fs.writeFileSync(path.join(b.dir, "REPORT.md"), prevFail, "utf-8");
+    fs.writeFileSync(path.join(c.dir, "REPORT.md"), fresh, "utf-8");
+    // b / c 都是第一次跑——「消耗对账」的计数与 a 相同，可以逐字节比
+    for (const [label, g] of [["上一轮状态不同（多一节 FAIL 清单）", b], ["同一状态", c]]) {
+      assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 0, label);
+      const now = fs.readFileSync(path.join(g.dir, "REPORT.md"), "utf-8");
+      assert.equal(now, fresh, `${label}：与没有旧件时逐字节相同`);
+      assert.equal(te5Markers(now).length, 0, label);
+    }
+  } finally {
+    for (const g of [a, b, c]) rmGreen(g);
+  }
+});
+
+test("TE5-7 【改前绿·钉子】边界标题在 final-gate.mjs 里只写一处：整个文件（含注释与 --help）里它的字面只出现一次——渲染机器段与取尾段读的是同一个常量", () => {
+  assert.equal(fs.readFileSync(SCRIPT, "utf-8").split("audit 使用说明").length - 1, 1);
+});
+
+test("TE5-8 【改前红】常量 AUDIT_HEADING 导出：它就是机器段实际渲染出的最后一节的标题", () => {
+  assert.equal(AUDIT_HEADING, "## audit 使用说明");
+  const g = greenDir();
+  try {
+    assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 0);
+    const lastH2 = fs.readFileSync(path.join(g.dir, "REPORT.md"), "utf-8").split("\n").filter((l) => l.startsWith("## ")).at(-1);
+    assert.equal(lastH2, AUDIT_HEADING);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TE5-9 【改前红】CLI：沿用了人工段 → stdout 多一行 ℹ（行数、起始标题）；--json 多 carriedHumanLines / carriedHumanMode，不输出 carriedHumanFrom", () => {
+  const g = greenDir();
+  try {
+    assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 0);
+    fs.appendFileSync(path.join(g.dir, "REPORT.md"), `\n${TE5_TAIL}`, "utf-8");
+    const text = spawnSync(process.execPath, [SCRIPT, g.dir, "--probe-truth", g.truthFile], { encoding: "utf-8" });
+    assert.equal(text.status, 0, text.stdout + text.stderr);
+    const info = text.stdout.split("\n").filter((l) => l.includes("REPORT.md 沿用了旧件的人工段"));
+    assert.equal(info.length, 1, text.stdout);
+    assert.equal(info[0], `ℹ REPORT.md 沿用了旧件的人工段（${TE5_TAIL_LINES} 行，从「${TE5_FROM}」起）——重入后请复核`);
+    const js = spawnSync(process.execPath, [SCRIPT, g.dir, "--probe-truth", g.truthFile, "--json"], { encoding: "utf-8" });
+    assert.equal(js.status, 0, js.stdout + js.stderr);
+    const obj = JSON.parse(js.stdout.slice(js.stdout.indexOf("\n{") + 1));
+    assert.equal(obj.carriedHumanLines, TE5_TAIL_LINES);
+    assert.equal(obj.carriedHumanMode, "heading");
+    assert.ok(!("carriedHumanFrom" in obj), "--json 不输出 carriedHumanFrom");
+    assert.ok(!("report" in obj), "--json 照旧不输出 report");
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TE5-10 【改前红】兜底走到底：旧件没有边界标题、而有机器段里没有的二级标题 → 照旧沿用（标记行 + 那一段）、mode 是 unknown-heading；CLI 出一行 ⚠ 而不是 ℹ；再入一次走回常规", () => {
+  // 旧件：边界标题那一节整个不在，机器段的前半之后直接是人工段。前半截到第一遍的「遗留 WARN」节之前——那一节第二遍的机器段里没有，
+  // 留着的话兜底会把它当成"机器段没有的二级标题"；这里只让「四维各一句」一个标题是机器段里没有的
+  const short = `## ${TE5_FROM}\n\n- 准确性：复核通过\n`;
+  const prepared = () => {
+    const g = greenDir();
+    try {
+      assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 0);
+      const fresh = fs.readFileSync(path.join(g.dir, "REPORT.md"), "utf-8");
+      fs.writeFileSync(path.join(g.dir, "REPORT.md"), `${fresh.slice(0, fresh.indexOf("## 遗留 WARN"))}${short}`, "utf-8");
+      return g;
+    } catch (e) {
+      rmGreen(g);
+      throw e;
+    }
+  };
+  const g = prepared();
+  const h = prepared();
+  try {
+    const machine2 = te5MachineOfSecondPass();
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(r.exitCode, 0, failLines(r));
+    const marker = te5Markers(r.report);
+    assert.equal(marker.length, 1, "标记行");
+    assert.equal(r.report, `${machine2}\n${marker[0]}\n${short}`);
+    assert.equal(r.carriedHumanMode, "unknown-heading");
+    assert.equal(r.carriedHumanFrom, TE5_FROM);
+    assert.equal(r.carriedHumanLines, 3);
+
+    const warnLine = `⚠ REPORT.md：没找到人工段的边界，但旧件里有本次机器段没有的二级标题——从「${TE5_FROM}」起照旧沿用，请复核`;
+    const infoLine = `ℹ REPORT.md 沿用了旧件的人工段（3 行，从「${TE5_FROM}」起）——重入后请复核`;
+    const cliRun = (dir, truthFile) => {
+      const out = spawnSync(process.execPath, [SCRIPT, dir, "--probe-truth", truthFile], { encoding: "utf-8" });
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      return out.stdout.split("\n");
+    };
+    const pass2 = cliRun(h.dir, h.truthFile); // 第二遍：兜底——出 ⚠、不出 ℹ
+    assert.deepEqual(pass2.filter((l) => l.startsWith("⚠ REPORT.md：")), [warnLine]);
+    assert.deepEqual(pass2.filter((l) => l.startsWith("ℹ")), []);
+    // 第三遍：旧件现在是"机器段 + 标记行 + 人工段"，边界标题在——走回常规，出 ℹ、不出 ⚠；标记行仍只有一行，后面还是那一段
+    const pass3 = cliRun(h.dir, h.truthFile);
+    assert.deepEqual(pass3.filter((l) => l.startsWith("⚠ REPORT.md：")), []);
+    assert.deepEqual(pass3.filter((l) => l.startsWith("ℹ")), [infoLine]);
+    const lines = fs.readFileSync(path.join(h.dir, "REPORT.md"), "utf-8").split("\n");
+    const at = lines.flatMap((l, i) => (l.startsWith(TE5_MARKER_START) ? [i] : []));
+    assert.equal(at.length, 1, "第三遍后：标记行只有一行");
+    assert.equal(lines.slice(at[0] + 1).join("\n"), short, "第三遍后：标记行之后还是那一段");
+  } finally {
+    rmGreen(g);
+    rmGreen(h);
+  }
+});
+
+test("TE5-11 【改前红】FAIL 的重入同样沿用：连续 FAIL 的目录上追加人工段 → 新件 = 本次机器段 + 空行 + 标记行（FAIL）+ 那一段", () => {
+  const g = greenDir();
+  try {
+    fs.rmSync(path.join(g.dir, "cold-read-fintest.md")); // g4 缺冷读台账 → global FAIL（CLI 冒烟同款）
+    const first = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(first.exitCode, 4, failLines(first));
+    const reportPath = path.join(g.dir, "REPORT.md");
+    const after1 = fs.readFileSync(reportPath, "utf-8");
+    assert.ok(after1.includes("## FAIL 清单与打回指令") && te5Markers(after1).length === 0);
+    fs.appendFileSync(reportPath, `${TE5_TAIL}`, "utf-8");
+    const second = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(second.exitCode, 4, failLines(second));
+    const now = fs.readFileSync(reportPath, "utf-8");
+    const marker = te5Markers(now);
+    assert.equal(marker.length, 1, "标记行：" + now.slice(-300));
+    assert.match(marker[0], te5MarkerRe("FAIL"));
+    assert.equal(now, `${te5Count(after1, 1, 2)}\n${marker[0]}\n${TE5_TAIL}`);
+    assert.equal(second.carriedHumanLines, TE5_TAIL_LINES);
+    assert.equal(second.carriedHumanMode, "heading");
+    assert.equal(first.carriedHumanLines, 0, "第一遍没有旧件：0");
+    assert.equal(first.carriedHumanMode, "none", "第一遍没有旧件：none");
+  } finally {
+    rmGreen(g);
   }
 });
