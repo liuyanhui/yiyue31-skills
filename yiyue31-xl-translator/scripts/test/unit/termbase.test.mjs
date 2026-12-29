@@ -32,6 +32,8 @@
 //     candidateView 改取常量后 body 逐字节不变（TE1-T5 是钉子）、九条常量的 .source 只在 termbase.mjs 里各一份（TE1-T6）
 //   - TC-E-04（S34）TE3-T1…T7：labelAnnotationMatches（标签段上的括注、行号、与现行取法逐条相同）、labelOnlyKeys、同 chunk 按位置去掉
 //     标签段上的括注；粗体整句 / 行中加粗 / 表格单元格 / 不带粗体的标签行照判（TE3-T5 是钉子）
+//   - TC-E-07（S37）TE6-1 / TE6-2：candidateView 剥 URL（localhost:8080 / IP 地址的 URL——裸域名那一步剥不掉）与剥 HTML 标签
+//     （标签属性里的词）的直接钉子（改前绿；TE1-T5 是间接钉子）
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -2824,4 +2826,23 @@ test("TE3-T7 【改前红】与现行取法逐条相同、行号与原文对得�
   for (const [name, text] of Object.entries(TE3)) {
     assert.deepEqual(termbase.labelAnnotationMatches(text).map((a) => a.s), termbase.fenceAwareAnnotationMatches(termbase.stripHeadingAnchors(text)), name);
   }
+});
+
+// ---------- TC-E-07（S37）：用例补三处——候选视图的两步剥离 ----------
+//
+// 为什么：plan-TC-E.md §2.7 复做变异时发现，把 candidateView 里"剥 URL""剥 HTML 标签"这两步删掉，当时的用例全绿——没被钉住。
+// TC-E-02 之后 TE1-T5 钉住了 candidateView 的 body 逐字节不变（间接钉住）；这里按卡面点名的两个例子直接钉：URL 里的词、
+// HTML 标签属性里的词都不进正文视图。两条都是改前绿的钉子（钉的是现行判定，不改程序）。
+
+test("TE6-1 【改前绿·钉子】candidateView 剥 URL：https://localhost:8080/AdminPanel、http://192.168.1.1/AdminPanel 里的 AdminPanel 不进正文视图", () => {
+  // 这两条 URL 的主机名不带"点 + 字母顶域"（localhost:8080、192.168.1.1）——裸域名那一步剥不掉它们，只有"剥 URL"这一步管用
+  const { body } = candidateView("Open https://localhost:8080/AdminPanel or http://192.168.1.1/AdminPanel today.\n");
+  assert.ok(!body.includes("AdminPanel"), "URL 里的 AdminPanel 不进正文视图：" + JSON.stringify(body));
+  assert.ok(body.includes("Open") && body.includes("today"), "URL 之外的词留着（剥的是整条 URL，不是整行）：" + JSON.stringify(body));
+});
+
+test("TE6-2 【改前绿·钉子】candidateView 剥 HTML 标签：<img alt=\"OpenRouter\"> 里的 OpenRouter 不进正文视图", () => {
+  const { body } = candidateView('See <img alt="OpenRouter" src="o.png"> for details.\n');
+  assert.ok(!body.includes("OpenRouter"), "标签属性里的 OpenRouter 不进正文视图：" + JSON.stringify(body));
+  assert.ok(body.includes("See") && body.includes("details"), "标签之外的词留着：" + JSON.stringify(body));
 });

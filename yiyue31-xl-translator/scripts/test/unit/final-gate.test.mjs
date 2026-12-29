@@ -26,6 +26,7 @@
 //   - 终检沿用 REPORT.md 的人工尾段（TE5，S36；TC-E-06）：重入时旧件里边界标题之后、第一个二级标题起到末尾照样留着，最前面一行标记
 //     （PASS / FAIL 都加，再入后仍只有一行）；没找到边界而旧件有机器段没有的二级标题时照样沿用并出 ⚠；旧件只有机器段 /
 //     没有旧件时输出不变；渲染与取尾段共用边界标题常量
+//   - 终检门槛的下沿（TE6-3，S37；TC-E-07）：频次 2 的未落位候选不报、整检 PASS（改前绿的钉子；TA5-1 的"频次 3 必须报"是对照）
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -2589,4 +2590,37 @@ test("TE5-12 【钉子（评估后补）】三级标题不是人工段的边界�
   const noBoundary = ["# REPORT — fintest 交付体检报告", "", "## 覆盖明细（完备性矩阵，分母 = 原文钉死）", "", "### 机器段里的子节", ""].join("\n");
   const old = `${noBoundary}### 旧件里的子节\n\n- 不是人工段的起点\n${tail}`;
   assert.deepEqual({ ...humanTailOf(old, noBoundary) }, { tail, from: TE5_FROM, mode: "unknown-heading" });
+});
+
+// ---------- TC-E-07（S37）：终检门槛的下沿 ----------
+//
+// 为什么：plan-TC-E.md §2.7 复做变异时发现，把终检的 minFreq: 3 改成 2，当时的用例全绿——门槛的下沿没被钉住（TA5-1 只钉了"频次 3 必须报"）。
+// 这条是改前绿的钉子（钉的是现行判定，不改程序）：同一句式里 Wombat 出现 2 次的候选够不上门槛、不报；对照出现 3 次的照报。
+
+test("TE6-3 【改前绿·钉子】终检门槛的下沿：频次 2 的未落位候选不报（整检 PASS、exit 0）；对照——出现 3 次的报（TA5-1 的形态）", () => {
+  // 夹具自证：Wombat 确实被抽成候选、频次是 2（不是根本没抽到）——用 termbase 的 candidates 动词生成候选件来看，看完删掉
+  const WOMBAT2_EN = "The Wombat team ran the Wombat suite, and everything passed all checks.";
+  const two = greenDirWith([DEFAULT_CHUNKS[0], DEFAULT_CHUNKS[1], { ...DEFAULT_CHUNKS[2], orig: `${C3_ORIG}${WOMBAT2_EN}\n`, trans: `${C3_TRANS}袋熊团队跑了袋熊测试集，全部通过。\n` }]);
+  try {
+    const c = spawnSync(process.execPath, [TERMBASE, two.dir, "--verb", "candidates"], { encoding: "utf-8" });
+    assert.equal(c.status, 0, c.stdout + c.stderr);
+    const candPath = path.join(two.dir, CAND_FILE);
+    const cand = fs.readFileSync(candPath, "utf-8");
+    assert.ok(cand.includes("| Wombat | 2 | 03 | medial |"), "夹具自证——候选件里 Wombat 的频次是 2：" + cand);
+    fs.rmSync(candPath, { force: true });
+    const r = runGate(two.dir, { probeTruth: two.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+  } finally {
+    rmGreen(two);
+  }
+  // 对照：同一句式里出现 3 次 → 报（与 TA5-1 相同的一条）
+  const three = greenDirWith(specWombat());
+  try {
+    const r = runGate(three.dir, { probeTruth: three.truthFile });
+    assert.deepEqual(r.fails, [WOMBAT_FAIL], failLines(r));
+    assert.equal(r.exitCode, 4);
+  } finally {
+    rmGreen(three);
+  }
 });
