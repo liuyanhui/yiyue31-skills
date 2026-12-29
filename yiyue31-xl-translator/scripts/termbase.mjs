@@ -93,7 +93,10 @@ function glossaryRows(text) {
   const out = [];
   for (let i = headerEnd + 1; i < lines.length; i++) {
     const m = lines[i].match(GLOSSARY_ROW_RE);
-    if (!m || m[1].startsWith("-")) continue;
+    // 数据区内再出现的分隔行（多表并列）：首列去掉所有空白后命中 SEPARATOR_RE 才跳（S38.1；TC-E-08）——与表头判定、第二张表的表头判定
+    // 同一条正则。为什么不再用"首列以 - 起头就跳"：带对齐冒号的分隔行（| :---: | ---: |）漏过去成了幻影条目，而首列以 - 起头的真条目
+    // 被顺带跳掉（那不是规则，只是碰巧）；去掉所有空白是为了 | - - - | 这种写法也认得分隔行。
+    if (!m || SEPARATOR_RE.test(m[1].replace(/\s+/g, ""))) continue;
     // 第二张表的表头：本行首列整格是表头词，且下一行是分隔行（首列去空白后命中 SEPARATOR_RE）
     const below = i + 1 < lines.length ? firstCell(lines[i + 1]) : null;
     if (below !== null && SEPARATOR_RE.test(below) && HEADER_CELL_RE.test(m[1])) continue;

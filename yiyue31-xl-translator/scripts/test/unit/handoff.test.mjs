@@ -3,7 +3,8 @@
 // 覆盖：
 //   - parseGlossary：表行解析 / 表头分隔行跳过 / [KEEP] 跳过（keep-list 管辖） / "/" 双写法拆别名
 //   - enVariants：单复数归一（+s / +es / y→ies）
-//   - projectionFor：词边界匹配（agent 不误中 agentic）/ 大小写不敏感 / 复数命中 / 未出现不收 / 围栏代码块豁免
+//   - projectionFor：词边界匹配（agent 不误中 agentic）/ 大小写不敏感 / 复数命中 / 未出现不收 / 围栏代码块豁免（``` 与 ~~~ 两种——~~~ 是
+//     TC-E-08 / S38.3 加的，TE7-4 / TE7-8 / TE7-10）
 //   - renderProjection：别名 `|` 渲染并经 parseProjection 回环（`::` 连接会被解析方并入 zh——2026-09-04 实证）
 //   - tailSegment：末段回取 300-500 字窗口
 //   - renderContext：首 chunk 缺省 / 邻未过审缺省 / fresh 附 sha 锚
@@ -479,4 +480,31 @@ test("TB4-6 runHandoff 真落盘：有义项的条目下一行恰是 `# 语境�
   } finally {
     fs.rmSync(b.dir, { recursive: true, force: true });
   }
+});
+
+// ---------- TC-E-08（S38.3）：projectionFor 认 ~~~ 围栏 ----------
+//
+// 为什么：projectionFor 剥围栏时原来自带一条只认 ``` 的正则，不认 ~~~——而 candidateView 与 verify-mech 的 stripMechanical 两种都认。
+// 只存在于 ~~~ 围栏里的术语因此被当成"本 chunk 须兑现"项（上面注释要防的那种假阳性打回；HANDOFF backlog #21）。
+// 现在改取 S32 共用件的两条围栏常量，不留第二份。
+
+test("TE7-4 【改前红】projectionFor：~~~ 围栏里的词不进投影（与 ``` 同样整体豁免；带语言标记的围栏同样）", () => {
+  const gl = parseGlossary("| English Term | Translation | Context |\n|---|---|---|\n| spec | 规格 | c |\n");
+  assert.deepEqual(projectionFor(gl, "Prose intro.\n\n~~~\ngenerating an OpenAPI spec.\n~~~\n\nMore prose."), [], "~~~ 围栏内命中不收");
+  assert.deepEqual(projectionFor(gl, "Prose intro.\n\n~~~python\nspec = OpenAPI()\n~~~\n"), [], "带语言标记的 ~~~ 围栏内命中不收");
+});
+
+test("TE7-8 【改前绿·钉子】projectionFor：~~~ 围栏外散文里的词照常收（豁免的只是围栏内的那处）；没闭合的 ~~~ 不剥后面的散文", () => {
+  const gl = parseGlossary("| English Term | Translation | Context |\n|---|---|---|\n| spec | 规格 | c |\n");
+  assert.deepEqual(projectionFor(gl, "The spec is approved.\n\n~~~\nspec in code\n~~~\n").map((h) => h.en), ["spec"]);
+  assert.deepEqual(projectionFor(gl, "Intro.\n\n~~~\nno closing fence, spec mentioned\n").map((h) => h.en), ["spec"]);
+});
+
+test("TE7-10 【改前红】handoff.mjs 取 S32 共用件的两条围栏常量、不留第二份：源码里从 ./termbase.mjs 导入 FENCE_BACKTICK_RE 与 FENCE_TILDE_RE，不再有自带的围栏正则", () => {
+  const src = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "handoff.mjs"), "utf-8");
+  assert.ok(/import \{[^}]*\bFENCE_BACKTICK_RE\b[^}]*\bFENCE_TILDE_RE\b[^}]*\} from "\.\/termbase\.mjs";/.test(src), "从 ./termbase.mjs 导入两条围栏常量");
+  // 注释行不算（注释里可以提到围栏）；代码里以三个反引号 / 三个波浪号起头、后面紧跟字符类的正则字面量就是"第二份"
+  const code = src.replace(/^\s*\/\/.*$/gm, "");
+  assert.ok(!code.includes("```["), "不再有自带的 ``` 围栏正则（S32 共用件之外不留第二份）");
+  assert.ok(!code.includes("~~~["), "也没有自带的 ~~~ 围栏正则");
 });

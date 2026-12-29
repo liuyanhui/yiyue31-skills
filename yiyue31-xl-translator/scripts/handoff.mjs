@@ -30,7 +30,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { scanWorkdir } from "./status.mjs";
 import { symlinkCliGuard } from "./cli-guard.mjs";
-import { parseGlossary, parseGlossaryContexts, enVariants, findGlossaryFile } from "./termbase.mjs";
+import { parseGlossary, parseGlossaryContexts, enVariants, findGlossaryFile, FENCE_BACKTICK_RE, FENCE_TILDE_RE } from "./termbase.mjs";
 
 const sha12 = (s) => crypto.createHash("sha1").update(s, "utf-8").digest("hex").slice(0, 12);
 const nn2 = (n) => String(n).padStart(2, "0");
@@ -44,10 +44,12 @@ export { parseGlossary, enVariants };
 // 条目在该 chunk 原文出现（词边界匹配任一变体，大小写不敏感——"agent" 不误中 "agentic"）→ 收入投影
 // 围栏代码块整体豁免（2026-09-04 M3 实证）：块内英文按 keep-list 原样保留不翻译，只在围栏内出现的
 // 术语不构成"本 chunk 须兑现"项——否则 R8-c 要求一个仅存在于代码块的术语在中文散文出现（假阳性打回）
+// 两种围栏（``` 与 ~~~）都认，正则取 S32 共用件的两条常量、不留第二份（S38.3；TC-E-08）——以前这里自带一条只认 ``` 的，
+// 用 ~~~ 围住的代码块里的词会进投影匹配（HANDOFF backlog #21）。
 // B2 最长匹配优先（2026-09-14 M3 回写）：短词条的全部出现都被同块匹配的长词条覆盖时，
 // 短词条被长者吸收（不进投影）——防 "policy→政策" 在 "network policy（网络策略）" 处假阳性
 export function projectionFor(glossary, chunkText) {
-  const lower = String(chunkText ?? "").replace(/```[\s\S]*?```/g, " ").toLowerCase();
+  const lower = String(chunkText ?? "").replace(FENCE_BACKTICK_RE, " ").replace(FENCE_TILDE_RE, " ").toLowerCase();
   const matches = glossary
     .filter((g) => enVariants(g.en).some((v) => new RegExp(`(^|[^a-z0-9])${escapeRe(v)}([^a-z0-9]|$)`, "i").test(lower)))
     .map((g) => ({ en: g.en, zh: g.zh, aliases: g.aliases }));

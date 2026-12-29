@@ -168,11 +168,16 @@ export function parsePmReview(text) {
 // SKIPPED 起头才算（可带「状态：」前缀；后面不能紧跟汉字——「跳过率 0%」不算）；「无 SKIPPED」「未跳过」不以它起头，不算。
 const PM_SKIPPED_CELL_RE = /^(?:状态[:：]?)?(?:跳过|SKIPPED)(?![一-鿿])/i;
 const PM_SKIPPED_START_RE = /^(?:跳过|skip)(?![一-鿿])/i;
+// 结论串 / 单元格起头的「结论：」「结论:」先去掉再判（S38.2；TC-E-08）：选样结论写成「结论：跳过，时间不足」时，上面两条"以起头判"的
+// 正则被前缀挡住——改前漏报。允许「状态：」在前（「状态：结论：跳过」）；「结论：状态：跳过」去掉前缀之后由正则自带的可选「状态：」兜住。
+// 判定用去掉前缀的串，message 里引的仍是原文。
+const PM_CONCLUSION_LABEL_RE = /^(?:状态[:：]\s*)?结论[:：]\s*/;
 function pmLineMarkedSkipped(line) {
   const cells = line.includes("|")
     ? line.split("|")
     : line.replace(/^\s*[-*+]\s+/, "").replace(/^\*\*/, "").split(/[:：]/);
-  return cells.some((c) => PM_SKIPPED_CELL_RE.test(c.replace(/\*\*/g, "").replace(/`/g, "").trim()));
+  // 单元格里起头的「结论：」先去掉再判（S38.2；TC-E-08）——表格单元不按冒号切，前缀会把 跳过 / SKIPPED 挡在后面
+  return cells.some((c) => PM_SKIPPED_CELL_RE.test(c.replace(/\*\*/g, "").replace(/`/g, "").trim().replace(PM_CONCLUSION_LABEL_RE, "")));
 }
 
 // brief 关闭标题双语锚（缺省开——2026-08-31 裁决：全有或全无）
@@ -716,9 +721,11 @@ export function runGate(dir, opts = {}) {
     const req = requiredSamples(total, inv.events);
     for (const nn of req) {
       const concl = pm.samples[nn];
+      // 判定用去掉起头「结论：」之后的串（S38.2；TC-E-08——带前缀的写法以前漏报）；message 里引的仍是原文
+      const conclBody = concl == null ? "" : concl.trim().replace(PM_CONCLUSION_LABEL_RE, "");
       if (concl == null) push("global", "g4", `pm-review 选样缺 chunk ${nn2(nn)}（脚本必备选样集：每 5 抽 1 + 升级/接缝必抽）`);
       // 以「跳过 / skip」起头才算（S29）：「抽查 3 节，没有跳过。」是实质结论，不是跳过
-      else if (PM_SKIPPED_START_RE.test(concl.trim()) || concl.length < 10) push("global", "g4", `pm-review 选样 chunk ${nn2(nn)} 无实质结论：${concl}`);
+      else if (PM_SKIPPED_START_RE.test(conclBody) || conclBody.length < 10) push("global", "g4", `pm-review 选样 chunk ${nn2(nn)} 无实质结论：${concl}`);
     }
     for (const d of PM_QUALITY_DIMS) {
       const lines = pm.lines.filter((l) => d.re.test(l));

@@ -24,6 +24,10 @@
 //   锚行、正文同段，不去就永远落到标题段），再跳过以分隔线起头的段。剥离正则自此只留 termbase.mjs 一份（proseOnly 只取 ``` 围栏与行内代码
 //   两条、不加 ~~~——底料锚的字符数逐字节不变）；stats 与人话行不变。
 //
+// ① 的出处行号披露（S38.4，TC-E-08）：合并稿不在、回落交付物且去了元信息头时，出处行号按去头之后的文本计（与底料锚同一份文本；
+//   行号的算法不动）。读者会拿行号去交付物文件里翻、会差 N 行，所以两层里任一层有命中时，在 ① 的最前面写明「比交付物文件小 N 行」，
+//   另出 stats.lineOffset（去了头是 N，其余是 null；键恒在）。扫合并稿、交付物没有头、两层都空——不出这一行。
+//
 // 清单哲学（fork 源不变）：机械只拼料不判语义——决策 subagent 只读清单下结论，不读整篇译文。
 //
 // CLI: node consistency.mjs <workdir> [--output <path>] [--json]
@@ -329,7 +333,7 @@ export function styleSamples(chunkTexts) {
 
 // ---------- 汇总 ----------
 
-export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard, originalText = null }) {
+export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard, originalText = null, lineOffset = null }) {
   const prose = proseOnly(mergedText); // 底料锚用：去代码后的底料量
   // ① 分两层（S32 / TC-E-01）：scanTermHits 在掩码上逐处归类——判定视图不是 proseOnly（它不剥括注，首现括注「中文（English）」
   // 会被算成裸英文残留）。主表 = 正文裸英文（带出处）；专名层另列、不计入残留数。withTermContext 只给主表的项补 sourceCount / zhCount。
@@ -357,6 +361,10 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
   L.push(`- 底料锚：merged sha ${sha12(mergedText)}｜merged ${prose.length} 字符｜chunk ${chunkTexts.length} 个｜双语锚对 ${pairs.length} 个`, "");
 
   L.push("## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）", "");
+  // 出处行号的口径披露（S38.4；TC-E-08，裁定 #44）：底料是去了元信息头的交付物时，出处行号按去头之后的文本计——与底料锚同一份文本的
+  // 行号（行号的算法不动；改口径锚就对不上）。读者会拿行号去交付物文件里翻，所以两层里任一层有命中，就在 ① 的最前面写明差多少行。
+  // lineOffset = 去掉的行数 N（runConsistency 回落交付物且去了头时给）；扫合并稿、交付物没有头 → null，不出这一行。
+  if (lineOffset != null && (termFlags.length || termFlagsProper.length)) L.push(`- 出处行号按去掉元信息头之后的文本计——比交付物文件小 ${lineOffset} 行。`, "");
   if (termFlags.length) {
     // 披露降级：决策 subagent 只读这一页，不写明的话 — 会被读成 0 次
     if (originalText == null) L.push("- 原文对照不可得（读不到 chunks/ 的 chunk 文件）——后两列记 —，不是 0。", "");
@@ -411,7 +419,8 @@ export function buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasSty
 
   // stats.termFlags 只含主表（每项 { term, declared, rawCount, aliases, sourceCount, zhCount, sites }——CLI 人话行的「术语残留 N」数的是它）；
   // termFlagsProper = 专名层（scanTermHits 的 proper，每项恰 term / declared / count / sites 四个键），不计入残留数
-  return { checklist: L.join("\n") + "\n", stats: { termFlags, termFlagsProper, outliers, headingFlags, spacingCount: spacing.count, seams: seams.length } };
+  // lineOffset：键恒在——去了头是 N，其余是 null（S38.4）；--json 原样带出
+  return { checklist: L.join("\n") + "\n", stats: { termFlags, termFlagsProper, outliers, headingFlags, spacingCount: spacing.count, seams: seams.length, lineOffset } };
 }
 
 // ---------- glossary 解析：fork 源自带的一份（{ english, translation, isKeep }）已退役，统一用 termbase.mjs 的
@@ -442,6 +451,7 @@ export function runConsistency(dir, opts = {}) {
   })();
   if (title == null) return { exitCode: 2, errors: ["缺 original-<title>.md——非 xl 工作目录"] };
 
+  let lineOffset = null; // 去掉的行数 N——只在回落交付物且去了元信息头时有值（S38.4）
   let mergedText = (() => {
     const m = fs.existsSync(path.join(dir, "merged-draft.md"))
       ? fs.readFileSync(path.join(dir, "merged-draft.md"), "utf-8")
@@ -455,7 +465,11 @@ export function runConsistency(dir, opts = {}) {
     // 不是 merged-draft.md 的——status.mjs 只在合并稿在场时比锚，不会拿它误报。
     if (!d.startsWith("> **原文**：")) return d;
     const idx = d.split(/\r?\n/).findIndex((l) => /^---\s*$/.test(l));
-    return idx === -1 ? d : d.split(/\r?\n/).slice(idx + 1).join("\n").replace(/^\n/, "");
+    if (idx === -1) return d;
+    const stripped = d.split(/\r?\n/).slice(idx + 1).join("\n").replace(/^\n/, "");
+    // N 由程序算、不写死：交付物按行拆开的行数 − 去头后按行拆开的行数（头几行、`---`、紧随其后的那个空行都算；S38.4）
+    lineOffset = d.split(/\r?\n/).length - stripped.split(/\r?\n/).length;
+    return stripped;
   })();
   if (mergedText == null) return { exitCode: 2, errors: ["缺 merged-draft.md（Step 8 merge 未跑）"] };
 
@@ -473,7 +487,7 @@ export function runConsistency(dir, opts = {}) {
 
   const hasStyleCard = fs.existsSync(path.join(dir, "style-card.md"));
   const originalText = readOriginalChunks(dir);
-  const { checklist, stats } = buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard, originalText });
+  const { checklist, stats } = buildChecklist({ mergedText, glossaryEntries, chunkTexts, hasStyleCard, originalText, lineOffset });
 
   const outPath = opts.output ?? path.join(dir, `consistency-${title}.md`);
   fs.writeFileSync(outPath, checklist, "utf-8");

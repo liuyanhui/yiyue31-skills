@@ -34,6 +34,8 @@
 //     标签段上的括注；粗体整句 / 行中加粗 / 表格单元格 / 不带粗体的标签行照判（TE3-T5 是钉子）
 //   - TC-E-07（S37）TE6-1 / TE6-2：candidateView 剥 URL（localhost:8080 / IP 地址的 URL——裸域名那一步剥不掉）与剥 HTML 标签
 //     （标签属性里的词）的直接钉子（改前绿；TE1-T5 是间接钉子）
+//   - TC-E-08（S38.1）TE7-1 / TE7-2 / TE7-7：glossary 数据区再出现的分隔行按 SEPARATOR_RE 判（带对齐冒号的不成幻影条目、带空白的不成条目）；
+//     首列以 - 起头的非分隔行开始成条目（既有用例"数据行迁移前后逐条不变"的期望值因此多一行——S38.1 明示的例外）
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -214,7 +216,7 @@ test("parseGlossary：null / undefined / 空串 → []；CRLF 行尾、三列无
   ]);
 });
 
-test("parseGlossary：数据行迁移前后逐条不变（次列只有 `/` 的行除外——S28 第 3 处）——期望值取自迁移前 handoff.mjs 实现（表头用旧实现亦跳过的 English Term，两端可直接对比）", () => {
+test("parseGlossary：数据行迁移前后逐条不变（次列只有 `/` 的行除外——S28 第 3 处）——期望值取自迁移前 handoff.mjs 实现（表头用旧实现亦跳过的 English Term，两端可直接对比。订正 2026-12-29，S38.1 / TC-E-08：夹具里的 -dash-first 行自此开始成条目——以前靠「首列以 - 起头就跳」顺带跳掉，期望值多一行）", () => {
   const g = parseGlossary(
     "# 术语表\n\n| English Term | Translation | Context |\n|---|---|---|\n" +
       "| pipeline | 管线 | 语境 |\n| MCP | [KEEP] | 缩写 |\n| harness | 外壳/客户端 | 语境 |\n" +
@@ -230,6 +232,8 @@ test("parseGlossary：数据行迁移前后逐条不变（次列只有 `/` 的�
     { en: "keep-embedded", zh: "前缀 [KEEP] 后缀", aliases: [] },
     { en: "two-cells", zh: "两列", aliases: [] },
     { en: "after-second-separator", zh: "分隔行后", aliases: [] },
+    // S38.1 / TC-E-08：首列以 - 起头的非分隔行自此成条目（以前靠"以 - 起头就跳"顺带跳掉）
+    { en: "-dash-first", zh: "以短横开头", aliases: [] },
   ]);
 });
 
@@ -2845,4 +2849,36 @@ test("TE6-2 【改前绿·钉子】candidateView 剥 HTML 标签：<img alt=\"Op
   const { body } = candidateView('See <img alt="OpenRouter" src="o.png"> for details.\n');
   assert.ok(!body.includes("OpenRouter"), "标签属性里的 OpenRouter 不进正文视图：" + JSON.stringify(body));
   assert.ok(body.includes("See") && body.includes("details"), "标签之外的词留着：" + JSON.stringify(body));
+});
+
+// ---------- TC-E-08（S38.1）：glossary 数据区再出现的分隔行按 SEPARATOR_RE 判 ----------
+//
+// 为什么：数据区跳行的判法以前是"首列以 - 起头就跳"，不是表头判定用的 SEPARATOR_RE。带对齐冒号的分隔行（| :---: | ---: |）漏过去，
+// 被收成幻影条目 { en: ":---:", zh: "---:" }（HANDOFF backlog #19，TC-D-03 实现期发现）；首列以 - 起头的真条目则被顺带跳掉（不是规则）。
+// 现在两处同一条判法：首列去掉所有空白后命中 SEPARATOR_RE 才跳。两处变化各钉一条（改前红）；"去掉所有空白"另钉一条（改前绿）。
+
+test("TE7-1 【改前红】glossary 数据区里带对齐冒号的分隔行不成条目：| :---: | ---: |、| :--- | ---: |、| : --- : | 不是幻影条目", () => {
+  const g = parseGlossary(
+    "| English Term | Translation |\n|---|---|\n| pipeline | 管线 |\n| :---: | ---: |\n| agent | 智能体 |\n| :--- | ---: |\n| harness | 外壳 |\n| : --- : | 不是条目 |\n"
+  );
+  assert.deepEqual(g, [
+    { en: "pipeline", zh: "管线", aliases: [] },
+    { en: "agent", zh: "智能体", aliases: [] },
+    { en: "harness", zh: "外壳", aliases: [] },
+  ]);
+});
+
+test("TE7-2 【改前红】glossary 首列以 - 起头的非分隔行开始成条目：| -dash-first | 以短横开头 |、| --force | 强制 | 是条目", () => {
+  const g = parseGlossary("| English Term | Translation |\n|---|---|\n| pipeline | 管线 |\n| -dash-first | 以短横开头 |\n| --force | 强制 |\n");
+  assert.deepEqual(g, [
+    { en: "pipeline", zh: "管线", aliases: [] },
+    { en: "-dash-first", zh: "以短横开头", aliases: [] },
+    { en: "--force", zh: "强制", aliases: [] },
+  ]);
+});
+
+test("TE7-7 【改前绿·钉子】glossary 数据区里带空白的分隔行不成条目：| - - - |、| -- - -- | 按去掉所有空白之后判（改前靠\"以 - 起头就跳\"也跳）", () => {
+  assert.deepEqual(parseGlossary("| English | 中文 |\n|---|---|\n| - - - | 不是条目 |\n| -- - -- | 也不是 |\n| pipeline | 管线 |\n"), [
+    { en: "pipeline", zh: "管线", aliases: [] },
+  ]);
 });

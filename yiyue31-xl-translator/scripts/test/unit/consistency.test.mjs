@@ -14,6 +14,8 @@
 //   - TC-E-02（S32 第 6–10 条）TE1-B1…B8：③ 只列译文多出来的跳级（extraHeadingSkips 多次集相减 + 清单文本的四种原文状态）、
 //     ⑥⑦ 换取样视图 sampleView（SVG / HTML 注释 / 元信息行 / YAML 头不进取样、行内代码留着、⑦ 去段首标题 / 锚行、分隔线段跳过、
 //     回落到第一个段）、proseOnly 只换正则的来源（TE1-B8 是钉子）
+//   - TC-E-08（S38.4）TE7-5 / TE7-6：回落交付物且去了元信息头时，① 的最前面写明「出处行号按去掉元信息头之后的文本计——比交付物文件小 N 行」、
+//     stats.lineOffset 是 N（两层里任一层有命中才出）；扫合并稿 / 交付物没有头 / 去了头但两层都空——不出这一行（键恒在）
 //
 // 运行：node --test scripts/test/unit/consistency.test.mjs
 
@@ -789,4 +791,107 @@ test("TE1-B8 （钉子，改前绿）proseOnly 只换正则的来源、输出不
   const mergedText = "# 管线\n*Pipeline*\n\n```js\npipeline();\n```\n\n管线搬运 `pipeline` 数据。\n";
   const { checklist } = cons.buildChecklist({ mergedText, glossaryEntries: [], chunkTexts: [], hasStyleCard: false, originalText: null });
   assert.equal(checklist.split("\n")[2], "- 底料锚：merged sha f4a95e2f20a5｜merged 29 字符｜chunk 0 个｜双语锚对 1 个");
+});
+
+// ---------- TC-E-08（S38.4）：出处行号的口径披露——回落交付物且去了元信息头时 ----------
+//
+// 为什么：5 个已交付运行的目录里都没有合并稿，交付后重扫清单读到的是交付物（去元信息头）。TC-E-01 之后 ① 带出处行号，行号按底料（去头之后的
+// 文本）计，读者拿它去交付物文件里翻会差 9 行；而清单的行号与底料锚是同一份文本的行号，改口径锚就对不上——所以行号的算法不动，只在清单上
+// 写明（HANDOFF 裁定 #44）。runConsistency 把去掉的行数 N 交给 buildChecklist；两层里任一层有命中时，① 的最前面出一行，另出 stats.lineOffset。
+// 夹具沿用上面的 workdir()：交付物 6 行（两行元信息、空行、---、空行、正文），去掉 5 行、剩 1 行。
+
+const TE7_HEAD = "> **原文**：T\n> **作者**：A\n\n---\n\n";
+const TE7_NOTE = "- 出处行号按去掉元信息头之后的文本计——比交付物文件小 5 行。";
+const TE7_H1 = "## ① 术语表面形式不一致（glossary 已定译，正文仍残留裸英文）";
+// 回落交付物（带元信息头）扫一遍：换术语表、换正文
+const te7Scan = (glossary, body) => {
+  const { dir } = workdir();
+  fs.rmSync(path.join(dir, "merged-draft.md"));
+  fs.writeFileSync(path.join(dir, "glossary-cct.md"), glossary, "utf-8");
+  fs.writeFileSync(path.join(dir, "translated-cct-zh.md"), `${TE7_HEAD}${body}`, "utf-8");
+  return { dir, r: runConsistency(dir) };
+};
+// ① 标题之后的第一行（空行不算）
+const te7FirstAfterHeading = (checklist) => {
+  const lines = checklist.split("\n");
+  const h = lines.indexOf(TE7_H1);
+  assert.ok(h >= 0, "① 的标题在：" + checklist);
+  return lines.slice(h + 1).find((l) => l !== "");
+};
+const TE7_G_PIPELINE = "| English Term | Translation | C |\n|---|---|---|\n| pipeline | 管线 | c |\n";
+const TE7_G_AGENT = "| English Term | Translation | C |\n|---|---|---|\n| Agent | 智能体 | c |\n";
+
+test("TE7-5 【改前红】回落交付物且去了元信息头：① 标题之后的第一行是「- 出处行号按去掉元信息头之后的文本计——比交付物文件小 5 行。」、stats.lineOffset 是 5；出处的行号仍按去头之后的文本计（S38.4）", () => {
+  // (a) 主表有命中
+  {
+    const { dir, r } = te7Scan(TE7_G_PIPELINE, "正文 pipeline 一处。\n");
+    try {
+      assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+      assert.deepEqual([r.stats.termFlags.length, r.stats.termFlagsProper.length], [1, 0], "夹具自证——主表 1 条、专名层空：" + r.checklist);
+      assert.equal(te7FirstAfterHeading(r.checklist), TE7_NOTE, r.checklist);
+      assert.equal(r.checklist.split("\n").filter((l) => l.startsWith("- 出处行号按")).length, 1, "这一行只出一行");
+      assert.strictEqual(r.stats.lineOffset, 5);
+      assert.deepEqual(r.stats.termFlags[0].sites, [{ line: 1, text: "正文 pipeline 一处。" }], "出处的行号仍按去头之后的文本计（第 1 行）");
+      // 「原文对照不可得」那一行（这个夹具没有 chunks/）在披露行之后
+      assert.ok(r.checklist.indexOf("- 原文对照不可得") > r.checklist.indexOf(TE7_NOTE), "写在「原文对照不可得」之前：" + r.checklist);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // (b) 主表空、只有专名层有命中——同样出这一行
+  {
+    const { dir, r } = te7Scan(TE7_G_AGENT, "由 Claude Agent 负责。\n");
+    try {
+      assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+      assert.deepEqual([r.stats.termFlags.length, r.stats.termFlagsProper.length], [0, 1], "夹具自证——主表空、专名层 1 条：" + r.checklist);
+      assert.equal(te7FirstAfterHeading(r.checklist), TE7_NOTE, r.checklist);
+      assert.strictEqual(r.stats.lineOffset, 5);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("TE7-6 【改前红】不出这一行的三种情形：扫合并稿、交付物没有头 → 没有这一行且 stats.lineOffset 是 null；去了头但 ① 两层都空 → 没有这一行且 stats.lineOffset 是 5（S38.4）", () => {
+  // (a) 扫合并稿
+  {
+    const { dir } = workdir();
+    try {
+      const r = runConsistency(dir);
+      assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+      assert.ok(r.stats.termFlags.length === 1, "夹具自证——① 主表有命中：" + JSON.stringify(r.stats.termFlags.map((f) => f.term)));
+      assert.ok(!r.checklist.includes("- 出处行号按"), "扫合并稿时不出这一行：" + r.checklist);
+      assert.ok("lineOffset" in r.stats, "键恒在");
+      assert.strictEqual(r.stats.lineOffset, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // (b) 交付物没有头（不以「> **原文**：」起头）
+  {
+    const { dir } = workdir();
+    try {
+      fs.rmSync(path.join(dir, "merged-draft.md"));
+      fs.writeFileSync(path.join(dir, "translated-cct-zh.md"), "# 引言\n\n正文 pipeline 一处。\n", "utf-8");
+      const r = runConsistency(dir);
+      assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+      assert.ok(r.stats.termFlags.length === 1, "夹具自证——① 主表有命中：" + JSON.stringify(r.stats.termFlags.map((f) => f.term)));
+      assert.ok(!r.checklist.includes("- 出处行号按"), "交付物没有头时不出这一行：" + r.checklist);
+      assert.strictEqual(r.stats.lineOffset, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // (c) 去了头、但 ① 两层都空
+  {
+    const { dir, r } = te7Scan(TE7_G_PIPELINE, "正文一处，没有残留。\n");
+    try {
+      assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+      assert.deepEqual([r.stats.termFlags.length, r.stats.termFlagsProper.length], [0, 0], "夹具自证——两层都空：" + r.checklist);
+      assert.ok(!r.checklist.includes("- 出处行号按"), "两层都空时不出这一行：" + r.checklist);
+      assert.strictEqual(r.stats.lineOffset, 5);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });

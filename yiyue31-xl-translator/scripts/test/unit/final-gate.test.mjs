@@ -27,6 +27,8 @@
 //     （PASS / FAIL 都加，再入后仍只有一行）；没找到边界而旧件有机器段没有的二级标题时照样沿用并出 ⚠；旧件只有机器段 /
 //     没有旧件时输出不变；渲染与取尾段共用边界标题常量
 //   - 终检门槛的下沿（TE6-3，S37；TC-E-07）：频次 2 的未落位候选不报、整检 PASS（改前绿的钉子；TA5-1 的"频次 3 必须报"是对照）
+//   - G4 先去掉起头的「结论：」再判（TE7-3 / TE7-9，S38.2；TC-E-08）：选样结论「结论：跳过…」判无实质结论、单元「结论：SKIPPED…」判标 SKIPPED（改前红）；
+//     带「结论：」前缀的实质结论照旧不报（改前绿的钉子）
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -2622,5 +2624,48 @@ test("TE6-3 【改前绿·钉子】终检门槛的下沿：频次 2 的未落位
     assert.equal(r.exitCode, 4);
   } finally {
     rmGreen(three);
+  }
+});
+
+// ---------- TC-E-08（S38.2）：G4 判之前先去掉起头的「结论：」 ----------
+//
+// 为什么：S29 把"无实质结论"与"标 SKIPPED"改成以起头判之后，带前缀的写法不再报——pm-review 的选样结论行写成「- chunk 03: 结论：跳过，时间不足」时
+// 结论不以 跳过 / skip 起头、长度也 ≥ 10（HANDOFF backlog #20，TC-D-05 评估发现）。现在判之前先去掉结论串 / 单元格起头的「结论：」「结论:」
+// （允许「状态：」在前）；判定用去掉前缀的串，message 里引的仍是原文。夹具沿用 TD4 的（greenDir + td4Pm）。
+
+test("TE7-3 【改前红】G4 先去掉起头的「结论：」再判：选样结论「结论：跳过，时间不足」判无实质结论；单元「结论：SKIPPED（时间不足）」「状态：结论：跳过」判标 SKIPPED", () => {
+  const one = (label, edits, message) => {
+    const g = greenDir();
+    try {
+      for (const [from, to] of edits) td4Pm(g.dir, from, to);
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails, [{ scope: "global", check: "g4", message }], `${label}：${failLines(r)}`);
+      assert.equal(r.exitCode, 4, label);
+    } finally {
+      rmGreen(g);
+    }
+  };
+  // 选样结论：以「跳过 / skip」起头（去掉前缀之后）；message 里引原文
+  one("选样结论 结论：跳过，时间不足", [[TD4_C3_LINE, "- chunk 03: 结论：跳过，时间不足"]], "pm-review 选样 chunk 03 无实质结论：结论：跳过，时间不足");
+  one("选样结论 结论: skip，时间不足", [[TD4_C3_LINE, "- chunk 03: 结论: skip，时间不足"]], "pm-review 选样 chunk 03 无实质结论：结论: skip，时间不足");
+  // 选样结论：去掉前缀之后不足 10 字（半角冒号的前缀也去）
+  one("选样结论 结论: 抽查 1 节。", [[TD4_C3_LINE, "- chunk 03: 结论: 抽查 1 节。"]], "pm-review 选样 chunk 03 无实质结论：结论: 抽查 1 节。");
+  // 质量维度的单元（表格单元不按冒号切——前缀会把 SKIPPED / 跳过 挡在后面）
+  one("表格行 结论：SKIPPED（时间不足）", [[TD4_ACC_LINE, "| 准确性 | 结论：SKIPPED（时间不足） |"]], TD4_SKIPPED_MSG("准确性"));
+  one("表格行 状态：结论：跳过", [[TD4_ACC_LINE, "| 准确性 | 状态：结论：跳过 |"]], TD4_SKIPPED_MSG("准确性"));
+  one("表格行 结论：状态：跳过", [[TD4_ACC_LINE, "| 准确性 | 结论：状态：跳过 |"]], TD4_SKIPPED_MSG("准确性"));
+});
+
+test("TE7-9 【改前绿·钉子】带「结论：」前缀的实质结论不报：结论：抽查 3 节，无发现。/ 结论: 术语处理一致，可放行。——不出 g4、整检 PASS", () => {
+  for (const concl of ["- chunk 03: 结论：抽查 3 节，无发现。", "- chunk 03: 结论: 术语处理一致，可放行。"]) {
+    const g = greenDir();
+    try {
+      td4Pm(g.dir, TD4_C3_LINE, concl);
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails, [], concl + "：" + failLines(r));
+      assert.equal(r.exitCode, 0, concl);
+    } finally {
+      rmGreen(g);
+    }
   }
 });
