@@ -71,7 +71,7 @@
 |④|fixer 闭环（主上下文不进报告）|fix-loop.md ≤6KB；fixer 包 sizes ≤40KB；探针走通 FAIL→fixer→verify→复欠|
 |⑤|suspend/pending 同事务+events 原子写|中断夹具后 events.jsonl 逐行可解析；suspend 后 pending.md 必在。细化项：撕裂尾行 WARN+忽略|
 |⑥|draft-import 最小实现（版本戳；旧格式非零拒收）|探针小文档全流程；旧 status.md 导入→非零拒收；version 在场。细化项：`schema:` 入 status 头|
-|⑦|probe 新 run+truth|--run soai-r2；--probe-truth 伪报告命中；status 派发 >90 WARN（§12）|
+|⑦|probe 新 run+truth|--run soai-r2；--probe-truth 伪报告命中；status 派发 >90 WARN（§12）（2026-12-30：≥90 重评线的观测点已于批 E 退役，HANDOFF S35）|
 
 ### S3（5 项 ~1.5 窗）
 | # | 项 | 机械验收 |
@@ -201,12 +201,12 @@ fix-loop/unify/env-playbook/verbs/bilingual/import/cold-reader 扩/analysis（�
 ## 12. tripwire
 
 1. 本提案或 S2-S4 改动影响内容有效性规则（文风卡/注释密度/双语锚/brief）→重算继承 vs 重头并升级用户拍板。当前**未触碰**（四类原样复用，改动全在流程契约层）。
-2. 迁移+重审>重头→同上。当前继承 ≈75-80 vs 重头 ≈115-120（+50%）；**触发线=P1 审校派发 >90 即停重评**（观测点：status 计数 >90 WARN，S2⑦）。
+2. 迁移+重审>重头→同上。当前继承 ≈75-80 vs 重头 ≈115-120（+50%）；**触发线=P1 审校派发 >90 即停重评**（观测点：status 计数 >90 WARN，S2⑦）（2026-12-30：≥90 重评线的观测点已于批 E 退役，HANDOFF S35）。
 
 ## 13. 待批复确认项（数字自含清单）
 
 - 总耗预算 **5 窗**/熔断线 **7.5 窗**（§4，凭证=WORKLOG 记窗）
-- P1 熔断**双计量**：当量 ≥90（重评）/≥120（绝对上限）/窗 >3.5，任一触线即停（原"≤2 窗"作废）
+- P1 熔断**双计量**：当量 ≥90（重评）/≥120（绝对上限）/窗 >3.5，任一触线即停（原"≤2 窗"作废）（2026-12-30：≥90 重评线的观测点已于批 E 退役，HANDOFF S35）
 - 防造假上限 **120 总派发**；粒度=**整 chunk×4 首审+delta 节级补审**（§8）
 - 错峰 runbook **前移 P1 启动前**（§10，调度层）
 - 用户保护：降级交付不豁免读者位三项（术语 grep/双语抽查/residue 摘要）；样张否决权
