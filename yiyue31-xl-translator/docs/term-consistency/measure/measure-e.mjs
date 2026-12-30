@@ -6,7 +6,7 @@
 //   [A] 终稿清单 ①（glossary 已定译、正文仍残留裸英文）的命中落在什么上下文里：逐处归类——元信息行 / 专名·标识符（plan-TC-E.md
 //       S32.2 的判法：与连字符标识符相连的、多个词首字母都大写的、单个大写词且紧邻另一个大写词的）/ 其余；量"把前两类另列之后还剩多少"
 //   [B] 终稿清单 ⑥ 接缝拼料与 ⑦ 文风首段抽样取到的是不是机械块（SVG、HTML 注释、分隔线、元信息块）
-//   [B2] ⑥⑦ 换成 S32.7–9 的取样视图与取法之后，25 条接缝、30 个样本各有多少个变、变成什么（判法的原型在这里，立卡后换成 import）
+//   [B2] ⑥⑦ 换成 S32.7–9 的取样视图与取法之后，25 条接缝、30 个样本各有多少个变、变成什么（2026-12-30 起两头都取真函数——做法见该段）
 //   [C] Step 5 的"（英文）括注数"告警：现行计数（整份译文、不看围栏、机械类括注也算）里机械类括注有多少；扣掉原文自带的括号之后
 //       还超阈值的 chunk 有几个
 //   [D] status 的"审校派发 > 90"观测点：各运行的派发数、按 chunk 数折算
@@ -16,23 +16,25 @@
 //   [F] 留档：行首 ~~~ 围栏、glossary 里带对齐冒号的分隔行、pm-review 里带「结论：」前缀的选样结论行（backlog #19 #20 #21 的现状）
 //
 // 只读纪律：对 refined-stock 只 readFileSync / readdirSync，不写、不在其中跑 CLI；只 import 纯函数（CLI 入口有守卫，import 不跑）。
-// 用法：node measure-e.mjs <refined-stock/xl-translator 目录> [<skill-dir>]
-//   <skill-dir> 缺省 = 本文件所在的技能目录（scripts/ 在它下面）。数字写进 docs/term-consistency/plan-TC-E.md。
+// 用法：node measure-e.mjs <refined-stock/xl-translator 目录> [<新 skill-dir> [<旧 skill-dir>]]
+//   <新 skill-dir> 缺省 = 本文件所在的技能目录（scripts/ 在它下面）；它得是批 E 之后的树——这里 import 的 classifyTermHit（consistency.mjs）、
+//   labelAnnotationMatches（termbase.mjs）与取样新视图（consistency.mjs 的 seamEntries / styleSamples 取自 termbase.mjs 的 sampleView）都是批 E
+//   才有的，v0.7.0 的树跑不了。<旧 skill-dir>（批 E 之前的树）只给 [B2] 当「旧」那一头。数字写进 docs/term-consistency/plan-TC-E.md。
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const [root, skillArg] = process.argv.slice(2);
+const [root, skillArg, oldSkillDir] = process.argv.slice(2);
 const skillDir = skillArg ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 if (!root) {
-  console.error("用法: node measure-e.mjs <refined-stock/xl-translator> [<skill-dir>]");
+  console.error("用法: node measure-e.mjs <refined-stock/xl-translator> [<新 skill-dir> [<旧 skill-dir>]]");
   process.exit(1);
 }
 const imp = (f) => import(pathToFileURL(path.join(skillDir, "scripts", f)).href);
 const { stripMechanical, countEnglishAnnotations } = await imp("verify-mech.mjs");
 const { parseGlossary, findGlossaryFile, candidateView, annoKey, fenceAwareAnnotationMatches, isExemptAnnotation, stripHeadingAnchors, parseSpecialPhrases, labelAnnotationMatches } = await imp("termbase.mjs");
-const { seamEntries, styleSamples } = await imp("consistency.mjs");
+const { seamEntries, styleSamples, classifyTermHit } = await imp("consistency.mjs");
 
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const wholeWordRe = (s) => new RegExp(`(?<![\\w])${escRe(s)}(?![\\w])`, "gi");
@@ -73,12 +75,12 @@ const runs = runDirs.map((dir) => {
 console.log(`运行 ${runs.length} 个：${runs.map((r) => r.title).join("、")}`);
 
 // ---------- [A] 清单 ① 的命中落在什么上下文里 ----------
-// 归类规则 = plan-TC-E.md S32.2（立卡后换成 import consistency.mjs 的 classifyTermHit；在那之前这里是判法的唯一副本，规格改了这里要跟着改）：
-//   元信息行     命中所在行以「> **…**：」起头（交付物的元信息块——标题、来源、作者；规格里这一类由视图剥掉，不进任何一栏）
-//   专名/标识符  满足其一——与连字符标识符直接相连（左右紧邻的字符是 -、连字符另一侧是字母或数字：SWE-agent、Meta-Harness）；
-//                词串有两个以上的词且每个词首字母都大写（Code Review）；词串只有一个词、以大写起头，且左右紧邻的英文词
-//                以大写起头（Claude Agent SDK 里的 Agent、Code Review 服务里的 Review）
-//   其余         小写的、大小写混排的、单独一个大写词（句首的裸术语、品类名、图表标签）——正文裸英文，留给决策者判
+// 归类规则 = plan-TC-E.md S32.2 = consistency.mjs 的 classifyTermHit（TC-E-01 落的）。2026-12-30 整批评估 E 项之后这里 import 真函数，不再留
+// 判法的副本（以前的原型与真函数有两处细节不同——HANDOFF §10 #56 ④；五个运行上数字相同）。为什么元信息行这一类还在这里判：这个脚本量的
+// 视图是规划时 ① 的视图 stripMechanical，元信息行还在里面；真函数的输入是掩码上命中所在行里命中前 / 后的两段，① 的掩码视图（TC-E-01）
+// 已经把元信息行剥掉、调用方走不到这一类：
+//   元信息行     命中所在行以「> **…**：」起头（交付物的元信息块——标题、来源、作者）
+//   专名/标识符  = 真函数的 proper（与连字符标识符相连、多个词都大写起头、单个大写词且紧邻另一个大写词）；其余 = 真函数的 prose（正文裸英文）
 function classifyHit(view, s, e) {
   const token = view.slice(s, e);
   const lineStart = view.lastIndexOf("\n", s - 1) + 1;
@@ -86,20 +88,7 @@ function classifyHit(view, s, e) {
   const before = view.slice(lineStart, s);
   const after = view.slice(e, lineEndIdx === -1 ? view.length : lineEndIdx);
   if (/^\s*>\s*\*\*[^*]+\*\*\s*[：:]/.test(before)) return "元信息行";
-  const l2 = before.slice(-2);
-  const r2 = after.slice(0, 2);
-  if ((l2[1] === "-" && /[A-Za-z0-9]/.test(l2[0])) || (r2[0] === "-" && /[A-Za-z0-9]/.test(r2[1]))) return "专名/标识符";
-  const words = token.split(/\s+/);
-  if (words.length >= 2) return words.every((w) => /^[A-Z]/.test(w)) ? "专名/标识符" : "其余";
-  if (/^[A-Z]/.test(token)) {
-    // 紧邻的英文词：中间只隔空白，或隔一个顿号 / 逗号（"Super Intelligence、Superintelligence"）——句号不算，它隔开的是两句
-    const b = before.trimEnd().replace(/[、，]$/, "");
-    const a = after.trimStart().replace(/^[、，]/, "");
-    const lw = (b.match(/[A-Za-z0-9+#.-]+$/) ?? [])[0] ?? "";
-    const rw = (a.match(/^[A-Za-z0-9+#.-]+/) ?? [])[0] ?? "";
-    if (/^[A-Z]/.test(lw) || /^[A-Z]/.test(rw)) return "专名/标识符";
-  }
-  return "其余";
+  return classifyTermHit({ token, before, after }) === "proper" ? "专名/标识符" : "其余";
 }
 
 console.log("\n[A] 终稿清单 ① 的裸英文残留——逐处归类");
@@ -151,33 +140,12 @@ for (const r of runs) {
 console.log(`合计：接缝 ${bSeams} 条里机械块 ${bSeamJunk} 条；首段抽样 ${bStyle} 个里机械块 ${bStyleJunk} 个`);
 
 // ---------- [B2] ⑥⑦ 换成 S32.7–9 的取样视图与取法之后，有多少条变 ----------
-// 判法照 plan-TC-E.md S32.7–9 的文字（立卡后换成 import termbase 的 sampleView 与 consistency.mjs 的取法；在那之前这里是判法的唯一副本）：
-//   取样视图   原文去掉机械块——围栏两种（整块，比 proseOnly 多认 ~~~）、<svg>…</svg>、HTML 注释、元信息行（整行）、文件开头的
-//              YAML 头（第一条 --- 之后那一行得是「键: 值」——以分隔线开头的 chunk 不算）；行内代码、URL、裸域名、HTML 标签不剥
-//              （剥掉会剩「属于  或提示词」「[ ]( ) 公开了…」这种残句）。与现行比：⑥ 原来用 proseOnly（剥 ``` 围栏与行内代码），
-//              ⑦ 原来用原文、什么都不剥
-//   ⑥ 的取法  不变：视图 trim 后的末 / 首 80 字符
-//   ⑦ 的取法  保留现有跳过表；每段先去掉开头的标题行 / 锚行——只去开头连续的几行，段落中间的不动（soai 的形态：标题、锚行、
-//              正文在同一段里，不去掉就永远落到标题段）；另外跳过以 --- / *** 起头的段
-function sampleView(text) {
-  let s = text;
-  s = s.replace(/```[^\n`]*\n?[\s\S]*?```/g, "").replace(/~~~[^\n~]*\n?[\s\S]*?~~~/g, "");
-  s = s.replace(/<svg\b[\s\S]*?<\/svg>/g, " ");
-  s = s.replace(/<!--[\s\S]*?-->/g, " ");
-  s = s.replace(/^[ \t]*>[ \t]*\*\*[^*]+\*\*[ \t]*[：:][^\n]*/gm, "");
-  const fm = s.match(/^---[ \t]*\n[\s\S]*?\n---[ \t]*(\n|$)/);
-  // 开头的 --- 得是 YAML 头：第一条 --- 之后那一行是「键: 值」；以分隔线开头的 chunk 不剥（QA 位复判 n1）
-  if (fm && /^[ \t]*[A-Za-z_][\w.-]*[ \t]*:(\s|$)/.test(s.slice(s.indexOf("\n") + 1))) s = s.slice(fm[0].length);
-  return s;
-}
-const SKIP_RE = /^(#{1,6}\s|\*[^*]+\*$|```|~~~|\|)/;
-const LEAD_RE = /^(#{1,6}\s|\*[^*\n]+\*$)/; // 段首的标题行 / 锚行
-function newSample(text) {
-  const paras = sampleView(text)
-    .split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
-    .map((p) => { const ls = p.split("\n"); while (ls.length && LEAD_RE.test(ls[0].trim())) ls.shift(); return ls.join("\n").trim(); }).filter(Boolean);
-  return (paras.find((p) => !SKIP_RE.test(p) && !/^(---|\*{3,})/.test(p)) ?? paras[0] ?? "").slice(0, 100);
-}
+// 2026-12-30（整批评估 E 项）起两头都取真函数，判法的原型不在这里了：
+//   「新」  <新 skill-dir> 的 seamEntries / styleSamples——TC-E-02 之后它们已经在取样视图（termbase.mjs 的 sampleView）上取：原文去掉两种围栏、
+//           SVG、HTML 注释、元信息行、文件开头的 YAML 头，行内代码 / 括注 / URL 留着；⑦ 每段先去掉开头的标题行与锚行、跳过以分隔线起头的段
+//           （S32.7–9）
+//   「旧」  <旧 skill-dir>（批 E 之前的树，如 v0.7.0）里的同名函数——⑥ 用 proseOnly（只剥 ``` 围栏与行内代码）、⑦ 用原文什么都不剥
+//   没给旧树就跳过这一段——两头都是新视图时没有可比的。规划时量到的数（接缝 25 条里 6 条变、首段样本 30 个里 16 个变）记在 plan-TC-E.md §2.2。
 // 两串第一处不同的上下文（各取前 14、后 22 个字符）——变了的条目靠它看出差在哪
 function firstDiff(a, b) {
   let i = 0;
@@ -185,26 +153,32 @@ function firstDiff(a, b) {
   const ctx = (s) => JSON.stringify(s.slice(Math.max(0, i - 14), i + 22));
   return `第 ${i} 字起：旧 ${ctx(a)} → 新 ${ctx(b)}`;
 }
-console.log("\n[B2] ⑥⑦ 换取样视图与取法之后（S32.7–9）——与现行相比有多少条变");
-{
+console.log("\n[B2] ⑥⑦ 换取样视图与取法之后（S32.7–9）——新旧两棵树相比有多少条变");
+if (!oldSkillDir) {
+  console.log("  没给旧树（用法：node measure-e.mjs <refined-stock/xl-translator 目录> <新 skill-dir> <旧 skill-dir>）——跳过");
+} else {
+  const impOld = (f) => import(pathToFileURL(path.join(oldSkillDir, "scripts", f)).href);
+  const { seamEntries: oldSeamEntries, styleSamples: oldStyleSamples } = await impOld("consistency.mjs");
   let sN = 0; let sD = 0; let yN = 0; let yD = 0;
   for (const r of runs) {
-    const oldS = seamEntries(r.chunkTexts);
+    const oldS = oldSeamEntries(r.chunkTexts);
+    const newS = seamEntries(r.chunkTexts);
     for (let i = 0; i < r.chunkTexts.length - 1; i++) {
       sN++;
       const a = oldS[i];
-      const tail = sampleView(r.chunkTexts[i].text).trim().slice(-80);
-      const head = sampleView(r.chunkTexts[i + 1].text).trim().slice(0, 80);
+      const tail = newS[i].tail;
+      const head = newS[i].head;
       if (a.tail !== tail || a.head !== head) {
         sD++;
         console.log(`    接缝变 ${r.title} ${i + 1}↔${i + 2}：旧尾「${clip(flat(a.tail).slice(-40), 44)}」→ 新尾「${clip(flat(tail).slice(-40), 44)}」${a.head !== head ? `；旧首「${clip(flat(a.head).slice(0, 40), 44)}」→ 新首「${clip(flat(head).slice(0, 40), 44)}」` : ""}`);
         if (a.tail === flat(tail) || a.head === flat(head)) console.log(`      （只差空白或注释：尾 ${a.tail === tail ? "相同" : firstDiff(a.tail, tail)}；首 ${a.head === head ? "相同" : firstDiff(a.head, head)}）`);
       }
     }
-    const oldY = styleSamples(r.chunkTexts);
+    const oldY = oldStyleSamples(r.chunkTexts);
+    const newY = styleSamples(r.chunkTexts);
     r.chunkTexts.forEach((c, i) => {
       yN++;
-      const n = newSample(c.text);
+      const n = newY[i].opening;
       if (n !== oldY[i].opening) {
         yD++;
         console.log(`    样本变 ${r.title} ${c.file}：旧「${clip(flat(oldY[i].opening).slice(0, 56), 60)}」→ 新「${clip(flat(n).slice(0, 56), 60)}」`);
