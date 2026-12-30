@@ -35,7 +35,7 @@
 //   - TC-E-07（S37）TE6-1 / TE6-2：candidateView 剥 URL（localhost:8080 / IP 地址的 URL——裸域名那一步剥不掉）与剥 HTML 标签
 //     （标签属性里的词）的直接钉子（改前绿；TE1-T5 是间接钉子）
 //   - TC-E-08（S38.1）TE7-1 / TE7-2 / TE7-7：glossary 数据区再出现的分隔行按 SEPARATOR_RE 判（带对齐冒号的不成幻影条目、带空白的不成条目）；
-//     首列以 - 起头的非分隔行开始成条目（既有用例"数据行迁移前后逐条不变"的期望值因此多一行——S38.1 明示的例外）
+//     首列以 - 起头的非分隔行开始成条目（既有用例"数据行迁移前后逐条不变"的期望值因此多一行——S38.1 明示的例外）；TE7-13（评估后补的钉子：SEPARATOR_RE 只认短横与冒号）
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -2881,4 +2881,21 @@ test("TE7-7 【改前绿·钉子】glossary 数据区里带空白的分隔行不
   assert.deepEqual(parseGlossary("| English | 中文 |\n|---|---|\n| - - - | 不是条目 |\n| -- - -- | 也不是 |\n| pipeline | 管线 |\n"), [
     { en: "pipeline", zh: "管线", aliases: [] },
   ]);
+});
+
+// 评估之后补的钉子（2026-12-30；评估 subagent 的变异 X16——把 SEPARATOR_RE 放宽成 [-:=]——全绿，HANDOFF §10 #75）：改前就是绿的，钉的是现行定义。
+// 卡面约束"SEPARATOR_RE 本身不变"这张卡做到了，但它的定义此前没有用例钉；只认短横与冒号——等号、下划线一类的"分隔行"不是 Markdown 的分隔行，照成条目。
+test("TE7-13 【评估后补·钉子】SEPARATOR_RE 只认短横与冒号：| :-: |、| ::: |、| -:- | 是分隔行、不成条目；| === |、| = | 不是分隔行、照成条目", () => {
+  assert.deepEqual(
+    parseGlossary(
+      "| English Term | Translation |\n|---|---|\n| pipeline | 管线 |\n| :-: | --- |\n| agent | 智能体 |\n| ::: | :: |\n| harness | 外壳 |\n| -:- | 不是条目 |\n| === | 等号 |\n| = | 一个等号 |\n"
+    ),
+    [
+      { en: "pipeline", zh: "管线", aliases: [] },
+      { en: "agent", zh: "智能体", aliases: [] },
+      { en: "harness", zh: "外壳", aliases: [] },
+      { en: "===", zh: "等号", aliases: [] },
+      { en: "=", zh: "一个等号", aliases: [] },
+    ]
+  );
 });

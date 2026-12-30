@@ -169,8 +169,8 @@ export function parsePmReview(text) {
 const PM_SKIPPED_CELL_RE = /^(?:状态[:：]?)?(?:跳过|SKIPPED)(?![一-鿿])/i;
 const PM_SKIPPED_START_RE = /^(?:跳过|skip)(?![一-鿿])/i;
 // 结论串 / 单元格起头的「结论：」「结论:」先去掉再判（S38.2；TC-E-08）：选样结论写成「结论：跳过，时间不足」时，上面两条"以起头判"的
-// 正则被前缀挡住——改前漏报。允许「状态：」在前（「状态：结论：跳过」）；「结论：状态：跳过」去掉前缀之后由正则自带的可选「状态：」兜住。
-// 判定用去掉前缀的串，message 里引的仍是原文。
+// 正则被前缀挡住——改前漏报。允许「状态：」在前（「状态：结论：跳过」）。「结论：状态：跳过」只在单元那一支兜得住——PM_SKIPPED_CELL_RE 自带可选的
+// 「状态：」；选样结论那一支的 PM_SKIPPED_START_RE 没有，这种写法不报（S38.2 只说"允许在前"，没让扩）。判定用去前缀的串，message 里引原文。
 const PM_CONCLUSION_LABEL_RE = /^(?:状态[:：]\s*)?结论[:：]\s*/;
 function pmLineMarkedSkipped(line) {
   const cells = line.includes("|")

@@ -15,7 +15,7 @@
 //     ⑥⑦ 换取样视图 sampleView（SVG / HTML 注释 / 元信息行 / YAML 头不进取样、行内代码留着、⑦ 去段首标题 / 锚行、分隔线段跳过、
 //     回落到第一个段）、proseOnly 只换正则的来源（TE1-B8 是钉子）
 //   - TC-E-08（S38.4）TE7-5 / TE7-6：回落交付物且去了元信息头时，① 的最前面写明「出处行号按去掉元信息头之后的文本计——比交付物文件小 N 行」、
-//     stats.lineOffset 是 N（两层里任一层有命中才出）；扫合并稿 / 交付物没有头 / 去了头但两层都空——不出这一行（键恒在）
+//     stats.lineOffset 是 N（两层里任一层有命中才出）；扫合并稿 / 交付物没有头 / 去了头但两层都空——不出这一行（键恒在）；TE7-11 / TE7-12（评估后补的钉子：披露行后面的空行、CRLF 交付物上 N 照样算对）
 //
 // 运行：node --test scripts/test/unit/consistency.test.mjs
 
@@ -893,5 +893,42 @@ test("TE7-6 【改前红】不出这一行的三种情形：扫合并稿、交�
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+// 评估之后补的两条钉子（2026-12-30；评估 subagent 的变异 X13a / X15 全绿，HANDOFF §10 #75）：改前就是绿的，钉的是现行实现——
+// 披露行后的空行让落盘件恰好多两行（新旧对拍的 (b) 靠它）；算 N 时按行拆开要认 \r\n（已交付的交付物都是 LF，但别处的可能是 CRLF）。
+test("TE7-11 【评估后补·钉子】披露行后面跟一个空行：① 标题、披露行、空行，然后才是 ① 的其余各行（落盘件因此比改前恰多两行）", () => {
+  const { dir, r } = te7Scan(TE7_G_PIPELINE, "正文 pipeline 一处。\n");
+  try {
+    assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+    assert.equal(r.stats.termFlags.length, 1, "夹具自证——主表 1 条：" + r.checklist);
+    const lines = r.checklist.split("\n");
+    const h = lines.indexOf(TE7_H1);
+    assert.ok(h >= 0, "① 的标题在：" + r.checklist);
+    // 标题之后本来就有那个空行（L.push(标题, "")），所以披露行在 h + 2
+    assert.equal(lines[h + 2], TE7_NOTE, r.checklist);
+    assert.equal(lines[h + 3], "", "披露行后面是空行：" + r.checklist);
+    assert.notEqual(lines[h + 4], "", "空行只有一行：" + r.checklist);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TE7-12 【评估后补·钉子】交付物是 CRLF 换行时 N 照样算对：元信息头 5 行都是 CRLF → 披露行写「小 5 行」、stats.lineOffset 是 5、出处的行号仍是 1", () => {
+  // 与 TE7-5 (a) 同一份内容，只是换行全换成 \r\n
+  const { dir } = workdir();
+  try {
+    fs.rmSync(path.join(dir, "merged-draft.md"));
+    fs.writeFileSync(path.join(dir, "glossary-cct.md"), TE7_G_PIPELINE, "utf-8");
+    fs.writeFileSync(path.join(dir, "translated-cct-zh.md"), `${TE7_HEAD}正文 pipeline 一处。\n`.replace(/\n/g, "\r\n"), "utf-8");
+    const r = runConsistency(dir);
+    assert.equal(r.exitCode, 0, JSON.stringify(r.errors));
+    assert.deepEqual([r.stats.termFlags.length, r.stats.termFlagsProper.length], [1, 0], "夹具自证——主表 1 条：" + r.checklist);
+    assert.equal(te7FirstAfterHeading(r.checklist), TE7_NOTE, r.checklist);
+    assert.strictEqual(r.stats.lineOffset, 5);
+    assert.equal(r.stats.termFlags[0].sites[0].line, 1, "出处的行号仍按去头之后的文本计");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
