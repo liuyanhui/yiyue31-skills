@@ -56,6 +56,10 @@ function firstCell(line) {
 
 // 分隔行：首列去空白后只含 `-` 与 `:`（`|---|`、`| :---: |`）
 const SEPARATOR_RE = /^[-:]+$/;
+// 首列是不是分隔行——glossaryRows 的三处（第一条分隔行、数据区跳行、第二张表的表头判定）同一条（S43；TC-F-04）：去掉所有空白后命中
+// SEPARATOR_RE。为什么去所有空白：分隔行常带对齐用的内部空格（短横之间夹空格），只去首尾空白的话它在两处表头判定里都不是分隔行，
+// 表头行会成幻影条目（S38.1 只换了数据区那一处）。去空白只去空白——别的字符（=、字母）不会因去空白变成分隔行。
+const isSep = (cell) => SEPARATOR_RE.test(cell.replace(/\s+/g, ""));
 // 无分隔行时，第一表格行的首列**整格**是表头词才算表头：由 english / term / 英文 / 术语 构成（大小写不敏感，
 // 可组合——English term、英文术语；词间允许空白）。
 // 为什么整格判定（执行计划 §1.4 #9，用户 2026-12-11 同意）：未锚定的 /english|term|英文|术语/i 会把 Terminal、
@@ -86,20 +90,20 @@ function glossaryRows(text) {
     return cell === null ? [] : [{ i, cell }];
   });
   let headerEnd = -1; // ≤ 此下标的行不入条目（表头之上的非表格行本就不成条目，一并跳过无差别）
-  const sep = rows.find((r) => SEPARATOR_RE.test(r.cell));
+  const sep = rows.find((r) => isSep(r.cell));
   if (sep) headerEnd = sep.i;
   else if (rows.length && HEADER_CELL_RE.test(rows[0].cell)) headerEnd = rows[0].i;
 
   const out = [];
   for (let i = headerEnd + 1; i < lines.length; i++) {
     const m = lines[i].match(GLOSSARY_ROW_RE);
-    // 数据区内再出现的分隔行（多表并列）：首列去掉所有空白后命中 SEPARATOR_RE 才跳（S38.1；TC-E-08）——与表头判定、第二张表的表头判定同一条正则，
-    // 但那两处判的是只去首尾空白的整格、不去内部空白（带空白的分隔行作第二张表的分隔行时，那张表的表头行会成幻影条目——改前就有，S38 不动它）。
+    // 数据区内再出现的分隔行（多表并列）：首列是不是分隔行，三处同一条 isSep（S38.1 换了数据区这一处，S43 把两处表头判定也统一）——
+    // 带内部空白的分隔行（短横之间夹空格）在哪一处都认，不再有"数据区跳、表头判定不认"的分叉。
     // 为什么不再用"首列以 - 起头就跳"：带对齐冒号的分隔行（| :---: | ---: |）漏过去成了幻影条目，而首列以 - 起头的真条目被顺带跳掉（那不是规则，只是碰巧）；去掉所有空白是为了 | - - - | 这种写法也认得分隔行。
-    if (!m || SEPARATOR_RE.test(m[1].replace(/\s+/g, ""))) continue;
-    // 第二张表的表头：本行首列整格是表头词，且下一行是分隔行（首列去首尾空白后命中 SEPARATOR_RE）
+    if (!m || isSep(m[1])) continue;
+    // 第二张表的表头：本行首列整格是表头词，且下一行是分隔行（同一条 isSep）
     const below = i + 1 < lines.length ? firstCell(lines[i + 1]) : null;
-    if (below !== null && SEPARATOR_RE.test(below) && HEADER_CELL_RE.test(m[1])) continue;
+    if (below !== null && isSep(below) && HEADER_CELL_RE.test(m[1])) continue;
     out.push({ en: m[1].trim(), zhRaw: m[2].trim(), ctx: m[3] === undefined ? undefined : m[3].trim() });
   }
   return out;

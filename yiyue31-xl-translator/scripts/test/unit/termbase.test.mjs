@@ -36,6 +36,7 @@
 //     （标签属性里的词）的直接钉子（改前绿；TE1-T5 是间接钉子）
 //   - TC-E-08（S38.1）TE7-1 / TE7-2 / TE7-7：glossary 数据区再出现的分隔行按 SEPARATOR_RE 判（带对齐冒号的不成幻影条目、带空白的不成条目）；
 //     首列以 - 起头的非分隔行开始成条目（既有用例"数据行迁移前后逐条不变"的期望值因此多一行——S38.1 明示的例外）；TE7-13（评估后补的钉子：SEPARATOR_RE 只认短横与冒号）
+//     TC-F（2026-12-31）：TF5-1（改前绿的钉子：HTML_TAG_RE 也剥大写 / 混合大小写的标签，S44）、TF4-1 / TF4-2（改前红：带内部空白的分隔行在两处表头判定里也认，S43）与 TF4-3（去空白只去空白）
 //
 // 运行：node --test scripts/test/unit/termbase.test.mjs
 
@@ -2898,4 +2899,38 @@ test("TE7-13 【评估后补·钉子】SEPARATOR_RE 只认短横与冒号：| :-
       { en: "=", zh: "一个等号", aliases: [] },
     ]
   );
+});
+
+// ---------- TC-F-04（HANDOFF S43）：glossary 判分隔行的三处同一条 ----------
+//
+// 为什么：S38.1 只把数据区跳行换成"首列去掉所有空白后命中 SEPARATOR_RE"，表头判定（第一条分隔行）与第二张表的表头判定仍只去
+// 首尾空白——带内部空白的分隔行（短横之间夹空格）落在那两处时，表头行会成幻影条目。现在三处同一条（isSep）。
+// 两条改前红（两处表头判定），一条改前绿的钉子（去空白只去空白：别的字符不因去空白而变成分隔行）。
+
+test("TF4-1 【改前红】首条分隔行带内部空白时也认：| - - - | - - - | 之上的 Term (English) 那一行不成幻影条目", () => {
+  const g = parseGlossary("| Term (English) | 中文译名 |\n| - - - | - - - |\n| pipeline | 管线 |\n");
+  assert.deepEqual(g, [{ en: "pipeline", zh: "管线", aliases: [] }]);
+});
+
+test("TF4-2 【改前红】第二张表的表头、它下面的分隔行带内部空白时也认：English | 中文 那一行不成幻影条目", () => {
+  const g = parseGlossary("| English Term | Translation |\n|---|---|\n| pipeline | 管线 |\n| English | 中文 |\n| : - : | --- |\n| agent | 智能体 |\n");
+  assert.deepEqual(g, [
+    { en: "pipeline", zh: "管线", aliases: [] },
+    { en: "agent", zh: "智能体", aliases: [] },
+  ]);
+});
+
+test("TF4-3 【改前绿·钉子】去空白只去空白：首列去空白后是 ===、-x- 的行不是分隔行——两处表头判定都不因它吞掉表头行，它们自己也照成条目", () => {
+  const g = parseGlossary(
+    "| Term (English) | 中文译名 |\n| = = = | = = = |\n| pipeline | 管线 |\n| English | 中文 |\n| = = = | --- |\n| agent | 智能体 |\n| - x - | 不是分隔行 |\n"
+  );
+  assert.deepEqual(g, [
+    { en: "Term (English)", zh: "中文译名", aliases: [] },
+    { en: "= = =", zh: "= = =", aliases: [] },
+    { en: "pipeline", zh: "管线", aliases: [] },
+    { en: "English", zh: "中文", aliases: [] },
+    { en: "= = =", zh: "---", aliases: [] },
+    { en: "agent", zh: "智能体", aliases: [] },
+    { en: "- x -", zh: "不是分隔行", aliases: [] },
+  ]);
 });
