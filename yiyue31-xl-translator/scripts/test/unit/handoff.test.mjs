@@ -5,6 +5,7 @@
 //   - enVariants：单复数归一（+s / +es / y→ies）
 //   - projectionFor：词边界匹配（agent 不误中 agentic）/ 大小写不敏感 / 复数命中 / 未出现不收 / 围栏代码块豁免（``` 与 ~~~ 两种——~~~ 是
 //     TC-E-08 / S38.3 加的，TE7-4 / TE7-8 / TE7-10）
+//     TC-F-05（S44，2026-12-31）：TE7-10 改写——导入的断言认任一次序与两种引号（命名空间导入也算），"不留第二份"认代码里的正则字面量
 //   - renderProjection：别名 `|` 渲染并经 parseProjection 回环（`::` 连接会被解析方并入 zh——2026-09-04 实证）
 //   - tailSegment：末段回取 300-500 字窗口
 //   - renderContext：首 chunk 缺省 / 邻未过审缺省 / fresh 附 sha 锚
@@ -500,11 +501,23 @@ test("TE7-8 【改前绿·钉子】projectionFor：~~~ 围栏外散文里的词�
   assert.deepEqual(projectionFor(gl, "Intro.\n\n~~~\nno closing fence, spec mentioned\n").map((h) => h.en), ["spec"]);
 });
 
-test("TE7-10 【改前红】handoff.mjs 取 S32 共用件的两条围栏常量、不留第二份：源码里从 ./termbase.mjs 导入 FENCE_BACKTICK_RE 与 FENCE_TILDE_RE，不再有自带的围栏正则", () => {
+test("TE7-10 【钉子】handoff.mjs 取 S32 共用件的两条围栏常量、不留第二份：从 ./termbase.mjs 导入 FENCE_BACKTICK_RE 与 FENCE_TILDE_RE（具名导入的次序与引号不限，命名空间导入也算），代码里的正则字面量都不含围栏", () => {
   const src = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "handoff.mjs"), "utf-8");
-  assert.ok(/import \{[^}]*\bFENCE_BACKTICK_RE\b[^}]*\bFENCE_TILDE_RE\b[^}]*\} from "\.\/termbase\.mjs";/.test(src), "从 ./termbase.mjs 导入两条围栏常量");
-  // 注释行不算（注释里可以提到围栏）；代码里以三个反引号 / 三个波浪号起头、后面紧跟字符类的正则字面量就是"第二份"
+  // 注释行不算（注释里可以提到围栏）
   const code = src.replace(/^\s*\/\/.*$/gm, "");
-  assert.ok(!code.includes("```["), "不再有自带的 ``` 围栏正则（S32 共用件之外不留第二份）");
-  assert.ok(!code.includes("~~~["), "也没有自带的 ~~~ 围栏正则");
+  // 导入：具名（两条都在同一个 import { … } from "./termbase.mjs" 里）或命名空间——认事实不认字面（TC-F-05 放宽：原断言钉死了次序、双引号与分号）
+  const named = /import\s*\{([^}]*)\}\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/.exec(code);
+  const ns = /import\s*\*\s*as\s+(\w+)\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/.exec(code);
+  assert.ok(named || ns, "从 ./termbase.mjs 导入（具名或命名空间）");
+  if (named) {
+    const names = named[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean);
+    assert.ok(names.includes("FENCE_BACKTICK_RE") && names.includes("FENCE_TILDE_RE"), "两条围栏常量都导入（次序不限）：" + named[1]);
+  } else {
+    assert.ok(new RegExp(`\\b${ns[1]}\\.(?:FENCE_BACKTICK_RE|FENCE_TILDE_RE)\\b`).test(code), "命名空间导入在代码里用了围栏常量");
+  }
+  // "第二份"= 代码里的正则字面量含三个反引号或三个波浪号（粗取：一个 / 到同一行下一个未转义的 /，跳过转义与字符类，不跨引号——
+  // handoff.mjs :123 的字符串字面量 "```" 是渲染围栏用的，不是正则）——不再只认"围栏后面紧跟 ["的字面形式：点号写法（/^```(.+?)```$/s）原先抓不住
+  const literals = code.match(/\/(?:\\.|\[(?:\\.|[^\]])*\]|[^\/\\\n"'`[])+\/[gimsuy]*/g) ?? [];
+  const second = literals.filter((l) => l.includes("```") || l.includes("~~~"));
+  assert.deepEqual(second, [], "代码里的正则字面量不含围栏（S32 共用件之外不留第二份）");
 });

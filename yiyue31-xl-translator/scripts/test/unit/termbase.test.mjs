@@ -2934,3 +2934,14 @@ test("TF4-3 【改前绿·钉子】去空白只去空白：首列去空白后是
     { en: "- x -", zh: "不是分隔行", aliases: [] },
   ]);
 });
+
+// ---------- TC-F-05（HANDOFF S44）：钉子——HTML_TAG_RE 也剥大写 / 混合大小写的标签 ----------
+//
+// 为什么：这条行为一直没有用例钉住——把 HTML_TAG_RE 的字符类改成只认小写，整套全绿（TC-E-07 评估时的变异 X2）。不改程序。
+
+test("TF5-1 【改前绿·钉子】candidateView 也剥大写 / 混合大小写的 HTML 标签：<IMG ALT=\"X\">、<Br> 里的属性文字与标签名不进正文视图", () => {
+  const { body } = candidateView('See <IMG ALT="Guardword"> and a <Br> break here.\n');
+  assert.ok(!body.includes("Guardword"), "大写标签属性里的 Guardword 不进正文视图：" + JSON.stringify(body));
+  assert.ok(!body.includes("<IMG") && !body.includes("<Br>"), "标签本身剥掉：" + JSON.stringify(body));
+  assert.ok(body.includes("See") && body.includes("break here"), "标签之外的词留着：" + JSON.stringify(body));
+});
