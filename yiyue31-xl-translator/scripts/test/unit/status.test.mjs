@@ -16,6 +16,7 @@
 //     与粗体整句照判的钉子（TE3-S3 / S4）
 //   - TC-E-05（S35）重评线退役、已交付不出对账 WARN（TE4-）：91 次派发不出声、counters 不再有 dispatchTotal；交付物在场时
 //     mtime 晚于末事件也不出对账 WARN；未交付照出与其余计数器的钉子（TE4-3 / 4）
+//     TC-F-02（S41，2026-12-31）：交付物与双语版在场直接判路径，标题含正则元字符时照常判（TF2-1 / TF2-2，改前红）
 //
 // 夹具程序化生成：segment.run 真跑出 chunks+manifest（min/max 调小造多 chunk 小文档），
 // 再手工补 translated/adjudication/reviews/verify-results/events 模拟各阶段。
@@ -3644,4 +3645,43 @@ test("TE4-4 【改前绿·钉子】其余计数器不变：91 次派发照数进
   assert.deepEqual(c.escalations, { 2: 2 }, "升级：累计不重置");
   assert.deepEqual(c.reviewRounds, { 1: 2 }, "修复环轮");
   assert.equal(c.freezeRounds, 1, "冻结窗补审轮");
+});
+
+// ---------- TC-F-02（HANDOFF S41）：status 判"交付物在场"时不再经正则 ----------
+//
+// 为什么：inv.globals.delivered / bilingual 两处原先把标题直接拼进 new RegExp——标题含成对的括号 / 方括号时被当成分组、字符类，
+// 文件名对不上，永远判"未交付"；含不成对的括号时 new RegExp 直接抛 SyntaxError、status 崩。五个已交付运行的标题都不含元字符，
+// 所以现在不出事。现在两处直接判路径在不在（没有正则，就没有要转义的东西）。两条都是改前红。
+
+// 造一个标题带正则元字符的已分段工作目录，交付物与双语版都在场
+function workdirWithTitle(title) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "st-tf2-"));
+  const orig = path.join(dir, `original-${title}.md`);
+  fs.writeFileSync(orig, doc(6), "utf-8");
+  assert.equal(segRun(orig, dir, { minKB: 0.5, maxKB: 1, quiet: true }).exitCode, 0, "夹具分段失败");
+  fs.writeFileSync(path.join(dir, `translated-${title}-zh.md`), "> **原文**：T\n\n---\n\n正文。\n", "utf-8");
+  fs.writeFileSync(path.join(dir, `translated-${title}-bilingual.md`), "> **原文**：T\n\n---\n\n正文。\n", "utf-8");
+  return dir;
+}
+
+test("TF2-1 【改前红】标题含成对的正则元字符时交付物照常判在场：Report (2026) [final] 的交付物与双语版都在 → delivered / bilingual 为 true", () => {
+  const dir = workdirWithTitle("Report (2026) [final]");
+  try {
+    const g = scanWorkdir(dir).globals;
+    assert.equal(g.delivered, true, "交付物在场（改前括号被当成正则分组、方括号被当成字符类，是 false）");
+    assert.equal(g.bilingual, true, "双语版在场");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TF2-2 【改前红】标题含不成对的括号时 status 不崩：Draft (v2 → scanWorkdir 正常返回，交付物照常判在场", () => {
+  const dir = workdirWithTitle("Draft (v2");
+  try {
+    const g = scanWorkdir(dir).globals;
+    assert.equal(g.delivered, true, "交付物在场（改前 new RegExp 抛 SyntaxError）");
+    assert.equal(g.bilingual, true, "双语版在场");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

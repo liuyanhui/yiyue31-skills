@@ -458,8 +458,9 @@ export function scanWorkdir(dir) {
     coldRead: fs.readdirSync(dir).some((f) => /^cold-read-/.test(f)),
     pmReview: fs.readdirSync(dir).some((f) => /^pm-review-/.test(f)),
     report: fs.existsSync(path.join(dir, "REPORT.md")),
-    delivered: fs.readdirSync(dir).some((f) => new RegExp(`^translated-${inv.title}-zh\\.md$`).test(f)),
-    bilingual: fs.readdirSync(dir).some((f) => new RegExp(`^translated-${inv.title}-bilingual\\.md$`).test(f)),
+    // 交付物与双语版在场 = 文件在不在（S41；TC-F-02）：直接判路径，不经正则——标题含正则元字符时拼进正则会判错（成对的括号被当成分组）或抛错（不成对的括号）
+    delivered: fs.existsSync(path.join(dir, `translated-${inv.title}-zh.md`)),
+    bilingual: fs.existsSync(path.join(dir, `translated-${inv.title}-bilingual.md`)),
   };
   // 双语派生视图三态数据源（C3）：头部嵌源交付物 sha（derive-bilingual 写入，正则与之间同源耦合）
   inv.bilingualSrcSha = inv.globals.bilingual
