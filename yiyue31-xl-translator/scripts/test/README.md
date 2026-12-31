@@ -277,9 +277,11 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | RA4 | A4 suspendUnresolved 消解集含 resume（两处同源常量 `SUSPEND_RESOLVERS`：reconcileSuspend cleared 扫描 + deriveState suspUncleared 扫描）：[suspend,resume]→已消解；[suspend,resume,suspend]→再次未消解（防修过头）；pending-clear/unseal/restart 不回归 | "继续翻译"（verb continue 对无 pending 挂起史落 resume 事件）后仍按未消解挂起卡菜单 | unit/status.test.mjs "A4 suspendUnresolved 消解集含 resume…" |
 | RE3 | E3+Q3 目录 fsync 容错与句柄：writeAtomic 目录 fsync 抛错（平台不支持形态，monkey-patch 定向抛）→ appendEvents 仍成功（Q3 catch 分支）且目录 fd 必 closeSync（E3：原 fsync 抛出时 closeSync 被 catch 吞 → fd 泄漏一次/调用；逐调用关闭无累积） | best-effort 容错演变成句柄泄漏 | unit/status.test.mjs "E3+Q3 目录 fsync 抛错（平台不支持形态）…" |
 | SE4 | E4 风格卡投影 BOM：renderStyleProjection split 前剥前导 U+FEFF——BOM 开头卡首节不丢（原被"标题前正文"静默丢弃）；只剥前导（节内容行内 BOM 原样保留）；无 BOM 卡输出字节不变（BOM 版=无 BOM 版逐字节） | BOM 卡首节规则静默丢失（无 WARN 无披露） | unit/handoff.test.mjs "SP3（E4, S3b）：BOM 开头卡首节不丢…" |
-| TE1 | E1+Q2 守卫 env 测试钉死封闭：status / import-draft / sizes 三测试文件顶部**无条件赋值** `GUARD_RAM_MB="99999"`（原 `??=` 条件赋值会被外层残留低值放行）+ 剥 GUARD_CTX_PCT + 自证行（钉不牢即文件级失败，不静默假红/假绿）；sizes 原完全未钉 | 外层 shell 守卫 env 残留致 in-process 用例整体假红（水位<20 不物化）/假 exit 4 | 三文件顶部钉死块 + 自证行（夹具级判据，无具名用例；GR2 的 in-process 信号段与 A2 集成行即消费方） |
+| TEQ1 | E1+Q2 守卫 env 测试钉死封闭：status / import-draft / sizes 三测试文件顶部**无条件赋值** `GUARD_RAM_MB="99999"`（原 `??=` 条件赋值会被外层残留低值放行）+ 剥 GUARD_CTX_PCT + 自证行（钉不牢即文件级失败，不静默假红/假绿）；sizes 原完全未钉 | 外层 shell 守卫 env 残留致 in-process 用例整体假红（水位<20 不物化）/假 exit 4 | 三文件顶部钉死块 + 自证行（夹具级判据，无具名用例；GR2 的 in-process 信号段与 A2 集成行即消费方） |
 | TQ1 | Q1 FR5 "action 空"字面断言：冻结窗复欠队列在场时 `r.queue.action === null`（原仅注释） | 复欠优先级契约无字面钉（回归时 action 悄悄带回全局动作） | unit/status.test.mjs "S2③ 冻结窗复欠队列…"（S3b 补断言） |
 | TQ4 | Q4 FX4 真实探针 NN 夹具：`--verb fix --nn 901`（探针虚拟 NN 段）→ exit 1（原以 nn=99 替身隐式覆盖"探针进不了 fixer"） | 探针虚拟段与真实段将来若解耦（manifest 收录 901+）静默混入修复流 | unit/status.test.mjs "S2④ fixer 包物化：报告全文+译文+定位块进包；--dims 选维；fix 事件计轮；入参校验"（S3b 补断言） |
+
+2027-01-01 订正（TC-F-01，HANDOFF S40 第 5 条）：本表原 TE1（E1+Q2 守卫 env）改编号 TEQ1——与 `## TC-E 判据` 的 TE1 撞号；批 E 的 TE1–TE7 在判据表与用例名里通用，不动，本表这条的用例名里没有编号。
 
 ## TC-A 判据（术语一致性批 A：候选与落位、终检重推导、括注重复、正文保留、清单两列、导入边界）
 
@@ -364,6 +366,20 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | TE7 | 带对齐冒号的分隔行不成条目；`-` 起头的非分隔首列开始成条目；「结论：跳过」判无实质结论；`~~~` 围栏里的词不进投影；回落交付物且去了头时 ① 写明出处行号比交付物文件小 N 行、`stats.lineOffset` 是 N，其余情形没有这一行 | 三处零发生的边界；分隔行判法的第二处变化没人知道；交付后重扫时读者拿清单的行号去交付物里翻、差 9 行（2026-12-26 追加，裁定 #44） | **钉死用例（TC-E-08，2026-12-29 完成）**：`termbase.test.mjs` TE7-1（带对齐冒号的分隔行不成条目）、TE7-2（首列以 - 起头的非分隔行成条目），TE7-7（带空白的分隔行不成条目）是改前绿的钉子；`final-gate.test.mjs` TE7-3（「结论：跳过…」判无实质结论；单元「结论：SKIPPED…」「状态：结论：跳过」「结论：状态：跳过」判标 SKIPPED），TE7-9（带前缀的实质结论不报）是钉子；`handoff.test.mjs` TE7-4（`~~~` 围栏里的词不进投影）与 TE7-10（源码级：取共用的两条围栏常量、不留第二份），TE7-8（`~~~` 围栏外照常收；没闭合的 `~~~` 不剥）是钉子；`consistency.test.mjs` TE7-5（回落且去了头：披露行、`lineOffset` 是 N、出处行号仍按去头之后的文本计）、TE7-6（三种不出行的情形）。订正 2026-12-29：卡面"六条新断言"实为十条——六条之外加三条钉子与一条改前红的源码级钉子；**评估之后补的钉子（2026-12-30，`cc39bc1`）**：`consistency.test.mjs` TE7-11（披露行后面的空行）、TE7-12（CRLF 交付物上 N 照样是 5），`termbase.test.mjs` TE7-13（`SEPARATOR_RE` 只认短横与冒号）——改前绿 |
 
 用例实际所在（2026-12-30）：TE1-A1 至 TE1-A9、TE1-B1 至 TE1-B8 在 unit/consistency.test.mjs，TE1-V1 至 TE1-V6 在 unit/verify-mech.test.mjs，TE1-T1 至 TE1-T6 在 unit/termbase.test.mjs（TC-E-01、TC-E-02）；TE2-1 至 TE2-7 在 unit/verify-mech.test.mjs（TC-E-03）；TE3-T1 至 TE3-T7 在 unit/termbase.test.mjs、TE3-S1 至 TE3-S4 在 unit/status.test.mjs、TE3-F1 至 TE3-F4 在 unit/final-gate.test.mjs（TC-E-04）；TE4-1 至 TE4-4 在 unit/status.test.mjs（TC-E-05）；TE5-1 至 TE5-12 在 unit/final-gate.test.mjs（TC-E-06；TE5-12 是评估之后补的钉子）；TE6-1 / TE6-2 在 unit/termbase.test.mjs、TE6-3 在 unit/final-gate.test.mjs（TC-E-07，只动测试）；TE7-1 / TE7-2 / TE7-7 / TE7-13 在 unit/termbase.test.mjs、TE7-3 / TE7-9 在 unit/final-gate.test.mjs、TE7-4 / TE7-8 / TE7-10 在 unit/handoff.test.mjs、TE7-5 / TE7-6 / TE7-11 / TE7-12 在 unit/consistency.test.mjs（TC-E-08；TE7-11 / TE7-12 / TE7-13 是评估之后补的钉子）。没有新增测试文件，没有新增 CLI。批 E 的完整套件基线：583 / 583（15 个文件）。
+## TC-F 判据（术语一致性改进批 F：评估遗留的小修与文档补句——文档补句五处、status 的标题不再拼进正则、终检沿用人工段认 CRLF、glossary 判分隔行的三处统一、用例一补一放宽）
+
+实现分布：`scripts/status.mjs`（`inv.globals.delivered` / `bilingual` 直接判路径、不把标题拼进正则——TF2）；`scripts/final-gate.mjs`（`humanTailOf` 比行之前去掉行尾的 `\r`——TF3）；`scripts/termbase.mjs`（`isSep`，`glossaryRows` 的三处都取它——TF4）；TF5 只动测试——`scripts/test/unit/termbase.test.mjs` 加 TF5-1、`scripts/test/unit/handoff.test.mjs` 的 TE7-10 改写；TF1 是文档卡，没有用例——`references/adjudicate-prompt.md`、`references/delivery-template.md`、`references/terminology.md` 与本文件 S3b 表的 TEQ1，由人工核对与字节门（`sizes.test.mjs` 档 2）把关。改判据 = 改实现 + 本表 + 对应用例，三处同步（HANDOFF §5 的 TF 表是源：TF1–TF5 的「判据」「防什么」「钉死用例」三格由脚本从它逐字搬来；规格 HANDOFF S40–S44，卡面 §4.8）。这一批由主会话实现、没有逐卡评估，由整批评估一次复核（HANDOFF §11 第 30 条）。批 F 的完整套件基线：591 / 591（15 个文件）。
+
+| # | 判据 | 防什么 | 钉死用例 |
+|---|---|---|---|
+| TF1 | 文档与程序一致：adjudicate-prompt 的"全文唯一"写明界面标签例外（标签留着、台账照常记保留）；B1 的围栏是两种；delivery-template 写明重入只沿用从第一个二级标题起的内容、前面多一行标记；terminology 的 §3 指向标签例外、§5 按 ① 分两层写；test/README 的 S3b 表不再有 TE1 | 提示照字面做会改坏界面标签；模板说重入会整体覆盖（与程序相反）；读者从 terminology.md 看不到标签例外与 ① 的分层 | 文档卡，无用例；字节门 `sizes` 4 / 4 |
+| TF2 | status 判"交付物在场"与"双语版在场"直接判路径、不把标题拼进正则：标题带成对的括号 / 方括号照常判在场，带不成对的括号不抛错 | 标题带括号时永远判未交付，或 status 崩 | `TF2-` 起 |
+| TF3 | 终检沿用人工段：比行之前去掉行尾的 `\r`——CRLF 旧件照常找到边界、只沿用人工段（逐字节，含 CRLF）；LF 旧件行为不变 | CRLF 旧件把整个旧机器段当人工段沿用 | `TF3-` 起 |
+| TF4 | glossary 判分隔行的三处同一条：首列去掉所有空白后只含短横与冒号；去空白只去空白 | 带内部空白的分隔行让表头行成幻影条目 | `TF4-` 起 |
+| TF5 | 钉子：`HTML_TAG_RE` 剥大写 / 混合大小写的 HTML 标签；TE7-10 认事实不认字面（导入的次序与引号不限、命名空间导入也算；第二份围栏正则按正则字面量认） | 有人把标签类改成只认小写却没人红；无害改写误红、点号写法的第二份漏网 | `TF5-` 起、TE7-10 |
+
+用例实际所在（2027-01-01）：TF2-1、TF2-2 在 unit/status.test.mjs（TC-F-02）；TF3-1、TF3-2 在 unit/final-gate.test.mjs（TC-F-03）；TF4-1 至 TF4-3 在 unit/termbase.test.mjs（TC-F-04）；TF5-1 在 unit/termbase.test.mjs、TE7-10（改写，不是新增）在 unit/handoff.test.mjs（TC-F-05）；TF1 无用例（文档卡：人工核对 + sizes 档 2）。没有新增测试文件，没有新增 CLI。条数 583 → 591（status +2、final-gate +2、termbase +4、handoff 不变）。
+
 
 ## 维护规约
 
