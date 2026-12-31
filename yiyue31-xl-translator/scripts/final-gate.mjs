@@ -387,13 +387,16 @@ export function humanTailOf(oldText, machineText) {
   const none = { tail: "", from: "", mode: "none" };
   if (oldText == null) return none;
   const oldLines = String(oldText).split("\n");
-  const isH2 = (line) => line.startsWith("## ");
-  const machineH2 = new Set(String(machineText ?? "").split("\n").filter(isH2));
+  // 比行之前先去掉行尾的 \r（S42；TC-F-03）：CRLF 的旧 REPORT.md 里每一行都多一个 \r——不去掉的话边界标题找不到、旧机器段的行
+  // 又都不在机器段集合里，整个旧机器段连同人工段会被当成人工段沿用。只拿来比：沿用的人工段仍取原行（旧件里的 \r\n 留着）。
+  const bare = (line) => line.replace(/\r$/, "");
+  const isH2 = (line) => bare(line).startsWith("## ");
+  const machineH2 = new Set(String(machineText ?? "").split("\n").filter(isH2).map(bare));
   // 起点：有边界标题 → 它之后的第一个二级标题；没有 → 旧件里第一个机器段没有的二级标题
-  const boundary = oldLines.indexOf(AUDIT_HEADING);
-  const start = oldLines.findIndex((line, i) => i > boundary && isH2(line) && (boundary !== -1 || !machineH2.has(line)));
+  const boundary = oldLines.findIndex((line) => bare(line) === AUDIT_HEADING);
+  const start = oldLines.findIndex((line, i) => i > boundary && isH2(line) && (boundary !== -1 || !machineH2.has(bare(line))));
   if (start === -1) return none;
-  return { tail: oldLines.slice(start).join("\n"), from: oldLines[start].slice(3), mode: boundary === -1 ? "unknown-heading" : "heading" };
+  return { tail: oldLines.slice(start).join("\n"), from: bare(oldLines[start]).slice(3), mode: boundary === -1 ? "unknown-heading" : "heading" };
 }
 
 // 沿用的人工段最前面的那一行（带换行）——重入后由人复核、复核后删掉

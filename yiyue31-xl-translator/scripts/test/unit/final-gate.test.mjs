@@ -29,6 +29,7 @@
 //   - 终检门槛的下沿（TE6-3，S37；TC-E-07）：频次 2 的未落位候选不报、整检 PASS（改前绿的钉子；TA5-1 的"频次 3 必须报"是对照）
 //   - G4 先去掉起头的「结论：」再判（TE7-3 / TE7-9，S38.2；TC-E-08）：选样结论「结论：跳过…」判无实质结论、单元「结论：SKIPPED…」判标 SKIPPED（改前红）；
 //     带「结论：」前缀的实质结论照旧不报（改前绿的钉子）
+//     TC-F-03（S42，2026-12-31）：旧 REPORT.md 是 CRLF 时照常只沿用人工段（TF3-1 / TF3-2，改前红）
 //
 // 夹具：程序化"全绿工作目录"（手写 manifest/chunks/译文/台账/报告——不依赖 segment 算法，完全确定）。
 //
@@ -2667,5 +2668,58 @@ test("TE7-9 【改前绿·钉子】带「结论：」前缀的实质结论不报
     } finally {
       rmGreen(g);
     }
+  }
+});
+
+// ---------- TC-F-03（HANDOFF S42）：终检沿用人工段认 CRLF ----------
+//
+// 为什么：humanTailOf 原先按整行比二级标题（边界标题、机器段的二级标题集合），不认行尾的 \r——CRLF 的旧 REPORT.md 找不到边界标题、
+// 走兜底；旧机器段的行带着 \r、都不在机器段集合里，尾段从旧件第一个二级标题起：整个旧机器段连同人工段被当成人工段沿用。
+// 现在比行之前先去掉行尾的 \r；沿用的人工段仍逐字节取原行（旧件里的 \r\n 留着）。final-gate 自己写出的文件是 LF，
+// 五个已交付运行也都是 LF，所以 LF 的行为不变（TE5 一节就是钉子）。两条都是改前红。
+
+test("TF3-1 【改前红】旧 REPORT.md 是 CRLF 换行：humanTailOf 照常找到边界标题，只把人工段从「四维各一句」那一行起拿走（逐字节，含 \\r\\n）；from 不带 \\r", () => {
+  const machine = [
+    "# REPORT — fintest 交付体检报告",
+    "",
+    "## 覆盖明细（完备性矩阵，分母 = 原文钉死）",
+    "",
+    "| 章 | chunk |",
+    "|---|---|",
+    "",
+    "## audit 使用说明",
+    "",
+    "- 用户可随时运行 audit。",
+    "",
+  ].join("\n");
+  // 旧件整份 CRLF：机器段 + 一条 --- + 人工段（照 TE5-1 的 com 实形）
+  const old = `${machine}---\n\n${TE5_TAIL}`.replace(/\n/g, "\r\n");
+  const r = { ...humanTailOf(old, machine) };
+  assert.equal(r.mode, "heading", "边界标题照常找到（改前：行尾多一个 \\r，找不到、走了兜底）");
+  assert.equal(r.from, TE5_FROM, "from 取去了 \\r 的标题名");
+  assert.equal(r.tail, TE5_TAIL.replace(/\n/g, "\r\n"), "人工段逐字节沿用——旧件里的 \\r\\n 留着；旧机器段与那条 --- 不进来");
+});
+
+test("TF3-2 【改前红】端到端：夹具里的旧 REPORT.md 是 CRLF → 重跑终检后新件 = 本次机器段 + 空行 + 标记行 + 人工段（人工段与旧件逐字节相同、含 \\r\\n）；旧机器段不被沿用", () => {
+  const g = greenDir();
+  try {
+    const first = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(first.exitCode, 0, failLines(first));
+    const reportPath = path.join(g.dir, "REPORT.md");
+    const after1 = fs.readFileSync(reportPath, "utf-8");
+    fs.writeFileSync(reportPath, `${after1}---\n\n${TE5_TAIL}`.replace(/\n/g, "\r\n"), "utf-8");
+    const machine2 = te5MachineOfSecondPass();
+    const second = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.equal(second.exitCode, 0, failLines(second));
+    const now = fs.readFileSync(reportPath, "utf-8");
+    const marker = te5Markers(now);
+    assert.equal(marker.length, 1, "标记行：" + now.slice(-300));
+    assert.match(marker[0], te5MarkerRe("PASS"));
+    assert.equal(now, `${machine2}\n${marker[0]}\n${TE5_TAIL.replace(/\n/g, "\r\n")}`, "机器段是 LF、人工段照旧件逐字节（CRLF）");
+    assert.equal(second.carriedHumanLines, TE5_TAIL_LINES, "行数：标记行不计");
+    assert.equal(second.carriedHumanMode, "heading", "不是兜底");
+    assert.equal(second.carriedHumanFrom, TE5_FROM, "ℹ 行里的标题名不带 \\r");
+  } finally {
+    rmGreen(g);
   }
 });
