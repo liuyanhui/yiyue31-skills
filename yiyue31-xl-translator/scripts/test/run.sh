@@ -6,6 +6,8 @@
 # 因此"一次一个文件"即全程串行。退出码：全部通过 0，任一失败 1。
 #
 # 用法：bash scripts/test/run.sh（在 yiyue31-xl-translator/ 下）
+# 布局：整套要在 monorepo 根的布局下跑——yiyue31-xl-translator/ 的上一级得有兄弟技能 yiyue31-translator/
+# （verify-mech.test.mjs 在模块顶层引它，单拷一个目录时那个文件整个加载失败——不是用例本身的问题）。
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATUS=0

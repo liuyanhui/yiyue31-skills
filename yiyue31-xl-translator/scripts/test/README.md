@@ -42,6 +42,8 @@ node --test scripts/test/regression/segment.regression.test.mjs
 
 **串行纪律**：不用 `node --test <目录>`（多文件并行起进程，1.87GB 内存机器 OOM 风险）；单文件内部 node:test 默认串行，一次一个文件即全程串行。
 
+**布局要求**：整套要在 monorepo 根的布局下跑——`yiyue31-xl-translator/` 的上一级得有兄弟技能 `yiyue31-translator/`（`verify-mech.test.mjs` 在模块顶层引它，单拷一个目录时那个文件整个加载失败，不是用例本身的问题）。
+
 ## 两层分工
 
 | | unit/ | regression/ |

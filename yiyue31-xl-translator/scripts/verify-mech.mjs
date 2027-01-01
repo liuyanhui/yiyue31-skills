@@ -540,8 +540,10 @@ export function verify(originalText, translatedText, opts = {}) {
       fails.push({ check: "inline-code", message: `行内代码被改动（相似度 ${i.similarity}）：原文「${preview(i.original)}」→ 译文「${preview(i.closest)}」`, detail: i });
     }
   }
-  for (const b of blockDiff.extra) warns.push(`译文独有代码块（疑似误改，请人工确认）：${preview(b)}`);
-  for (const i of inlineDiff.extra) warns.push(`译文独有行内代码（疑似误改，请人工确认）：${preview(i)}`);
+  // 译文独有 ≠ 误改（TC-G-04 / S48）：原文的围栏被拉平、译者照规则补回时，译文就会多出原文没有的块——这是预期情形；
+  // 也可能是原文的块出了别的事。两种都只 WARN、留给人工确认，文案不预设是哪一种。
+  for (const b of blockDiff.extra) warns.push(`译文独有代码块（原文没有对应的块——译者补的围栏，或原文被拉平时丢了；请人工确认）：${preview(b)}`);
+  for (const i of inlineDiff.extra) warns.push(`译文独有行内代码（原文没有对应的那一处——译者补的反引号，或原文被拉平时丢了；请人工确认）：${preview(i)}`);
 
   // 2. SVG
   const oSvg = extractSvg(originalText);

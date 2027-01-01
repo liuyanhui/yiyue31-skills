@@ -6,6 +6,7 @@
 //   - projectionFor：词边界匹配（agent 不误中 agentic）/ 大小写不敏感 / 复数命中 / 未出现不收 / 围栏代码块豁免（``` 与 ~~~ 两种——~~~ 是
 //     TC-E-08 / S38.3 加的，TE7-4 / TE7-8 / TE7-10）
 //     TC-F-05（S44，2026-12-31）：TE7-10 改写——导入的断言认任一次序与两种引号（命名空间导入也算），"不留第二份"认代码里的正则字面量（2027-01-01 整批评估后订正：字面量里的反引号不排除）
+//     TC-G-04（S48，2027-01-02）：TE7-10 的导入判法抽成纯函数、逐条常量判（具名与命名空间混用、分两条 import 都算），判法拿七个样例钉住
 //   - renderProjection：别名 `|` 渲染并经 parseProjection 回环（`::` 连接会被解析方并入 zh——2026-09-04 实证）
 //   - tailSegment：末段回取 300-500 字窗口
 //   - renderContext：首 chunk 缺省 / 邻未过审缺省 / fresh 附 sha 锚
@@ -501,7 +502,7 @@ test("TE7-8 【改前绿·钉子】projectionFor：~~~ 围栏外散文里的词�
   assert.deepEqual(projectionFor(gl, "Intro.\n\n~~~\nno closing fence, spec mentioned\n").map((h) => h.en), ["spec"]);
 });
 
-test("TE7-10 【钉子】handoff.mjs 取 S32 共用件的两条围栏常量、不留第二份：从 ./termbase.mjs 导入 FENCE_BACKTICK_RE 与 FENCE_TILDE_RE（具名导入的次序与引号不限，命名空间导入也算），代码里的正则字面量都不含围栏", () => {
+test("TE7-10 【钉子】handoff.mjs 取 S32 共用件的两条围栏常量、不留第二份：从 ./termbase.mjs 导入 FENCE_BACKTICK_RE 与 FENCE_TILDE_RE（具名导入的次序与引号不限，命名空间导入也算，混用也算），代码里的正则字面量都不含围栏", () => {
   const src = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "handoff.mjs"), "utf-8");
   // 注释行不算（注释里可以提到围栏）
   const stripComments = (text) => text.replace(/^\s*\/\/.*$/gm, "");
@@ -527,16 +528,30 @@ test("TE7-10 【钉子】handoff.mjs 取 S32 共用件的两条围栏常量、�
     "扫描器：两种围栏的正则字面量都取得到；字符串字面量里的、{3} 拼法的、注释里的不算",
   );
   assert.equal(scanLiterals("const W = /\\s+/g; const Q = /[.*+?^${}()|[\\]\\\\]/g;").length, 2, "扫描器：转义起头的与字符类起头的普通字面量也取得到");
-  // 导入：具名（两条都在同一个 import { … } from "./termbase.mjs" 里）或命名空间——认事实不认字面（TC-F-05 放宽：原断言钉死了次序、双引号与分号）
+  // 导入判法（TC-G-04 / S48）：抽成纯函数、逐条常量判——在任一条具名导入里（matchAll 收全：两条分写在两个 import 里也算），
+  // 或以 <命名空间别名>.FENCE_* 的形式在代码里用到；返回还缺哪几条。原判法只看第一条具名导入、有具名导入就不再看命名空间：
+  // 一条具名、另一条走命名空间的混用写法与分两条 import 的写法会误红；只导入一条、有命名空间却没用上会漏判。
+  // 为什么逐条、两种写法都认：这条钉子钉的是"取的是 S32 共用件"这个事实，不是写法。
+  const missingFenceImports = (text, consts = ["FENCE_BACKTICK_RE", "FENCE_TILDE_RE"]) => {
+    const namedLists = [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/g)].map((m) =>
+      m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean));
+    const nsAliases = [...text.matchAll(/import\s*\*\s*as\s+(\w+)\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/g)].map((m) => m[1]);
+    return consts.filter((c) => !namedLists.some((names) => names.includes(c)) && !nsAliases.some((a) => new RegExp(`\\b${a}\\.${c}\\b`).test(text)));
+  };
+  // 判法自检（拿样例钉住——纯函数写错时，对 handoff.mjs 的那一条断言就是空过或误红）
+  const BOTH = ["FENCE_BACKTICK_RE", "FENCE_TILDE_RE"];
+  const SAMPLES = [
+    ["只具名", 'import { FENCE_TILDE_RE, FENCE_BACKTICK_RE } from "./termbase.mjs";', []],
+    ["只命名空间并使用", 'import * as tb from "./termbase.mjs"; tb.FENCE_BACKTICK_RE.test(s); tb.FENCE_TILDE_RE.test(s);', []],
+    ["混用", 'import { FENCE_BACKTICK_RE } from \'./termbase.mjs\'; import * as tb from "./termbase.mjs"; tb.FENCE_TILDE_RE.test(s);', []],
+    ["两个具名 import 分写", 'import { FENCE_BACKTICK_RE } from "./termbase.mjs";\nimport { FENCE_TILDE_RE } from "./termbase.mjs";', []],
+    ["有命名空间但没用上", 'import * as tb from "./termbase.mjs";', BOTH],
+    ["没有 import", 'import x from "./other.mjs";', BOTH],
+    ["只导入一条", 'import { FENCE_BACKTICK_RE } from "./termbase.mjs";', ["FENCE_TILDE_RE"]],
+  ];
+  for (const [name, text, want] of SAMPLES) assert.deepEqual(missingFenceImports(stripComments(text)), want, `判法样例「${name}」`);
   const code = stripComments(src);
-  const named = /import\s*\{([^}]*)\}\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/.exec(code);
-  const ns = /import\s*\*\s*as\s+(\w+)\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/.exec(code);
-  assert.ok(named || ns, "从 ./termbase.mjs 导入（具名或命名空间）");
-  if (named) {
-    const names = named[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean);
-    assert.ok(names.includes("FENCE_BACKTICK_RE") && names.includes("FENCE_TILDE_RE"), "两条围栏常量都导入（次序不限）：" + named[1]);
-  } else {
-    assert.ok(new RegExp(`\\b${ns[1]}\\.(?:FENCE_BACKTICK_RE|FENCE_TILDE_RE)\\b`).test(code), "命名空间导入在代码里用了围栏常量");
-  }
+  assert.ok(/from\s*(["'])\.\/termbase\.mjs\1/.test(code), "从 ./termbase.mjs 导入（具名或命名空间）");
+  assert.deepEqual(missingFenceImports(code), [], "两条围栏常量都导入或经命名空间用到（次序、引号、分号、写法不限；混用也算）");
   assert.deepEqual(fenceLiterals(src), [], "代码里的正则字面量不含围栏（S32 共用件之外不留第二份）");
 });
