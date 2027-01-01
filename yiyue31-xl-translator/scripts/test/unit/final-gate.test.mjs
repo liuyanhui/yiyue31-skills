@@ -6,7 +6,7 @@
 //   - G3 括注对账：ledger 保留缺兑现 / 译文未裁定直接括注 / 空集对非空台账
 //   - R23 精选表兑现：形态不符 → FAIL；无 special-phrases 文件 → 跳过不报错
 //   - 标题双语锚：次行锚逐字 / 级别序列 / 标题数；brief 关闭 → 披露跳过仍 PASS
-//   - G4：冷读覆盖矩阵缺 chunk / pm-review 选样缺 / 维度 SKIPPED；R15 merged-sha 锚不豁免
+//   - G4：冷读覆盖缺 chunk / pm-review 选样缺 / 维度 SKIPPED；R15 pm-review 逐 chunk 锚不豁免（S46，TC-G-02：TG2-1 至 TG2-7；测试备具 pm-review-anchor.mjs：TG2-8 / TG2-9）
 //   - 探针命中判定：缺 truth / 缺报告 / 未命中；每维度 ≥1
 //   - 新鲜度豁免 glob：产物 mtime 晚于 merged 只 WARN 不 FAIL
 //   - 原子改名：PASS → translated-<title>-zh.md 出现、merged-draft 消失、REPORT 带 sha 锚与 G1 回显
@@ -46,7 +46,8 @@ import { spawnSync } from "node:child_process";
 import { runMerge } from "../../merge.mjs";
 import { runDerive } from "../../derive-bilingual.mjs";
 import { generate } from "../../probe.mjs";
-import { sectionSlices, appendEvents } from "../../status.mjs";
+import { sectionSlices, appendEvents, scanWorkdir } from "../../status.mjs";
+import { anchorOldPmReview } from "../pm-review-anchor.mjs";
 import { runHandoff } from "../../handoff.mjs";
 import { verify } from "../../verify-mech.mjs";
 import { loadRegistry, parseGlossary, parseReturnLedger } from "../../termbase.mjs";
@@ -91,9 +92,12 @@ test("parseColdRead / parsePmReview / anchorOff / requiredSamples", () => {
   const cov = parseColdRead("# 冷读台账\n- chunk 01: sha abc123def456（发现 2）\n- chunk 02：sha 000000000000\n");
   assert.equal(cov[1], "abc123def456");
   assert.equal(cov[2], "000000000000");
-  const pm = parsePmReview("# PM 通读\n\nmerged-sha: abc123def456\n\n- chunk 03: 选样结论：术语一致，可放行。\n");
+  // S46：选样行带锚（samples 里只有结论、锚已剥掉）；同一 chunk 多行 → anchors 是数组、缺锚与格式错都记 null；头部还留着 merged-sha 时照取（R15 不比它）
+  const pm = parsePmReview("# PM 通读\n\nmerged-sha: abc123def456\n\n- chunk 03: 补读：接缝自然，无阻断发现。\n- chunk 03@xyz: 锚格式错的写法，不算数。\n- chunk 03@ABC123DEF456: 选样结论：术语一致，可放行。\n");
   assert.equal(pm.mergedSha, "abc123def456");
-  assert.ok(pm.samples[3].includes("术语"));
+  assert.ok(pm.samples[3].includes("术语"), "samples = 最后一条选样行的结论");
+  assert.deepEqual(pm.anchors[3], [null, null, "abc123def456"], "逐行的锚（小写归一；缺锚与格式错都记 null）");
+  assert.equal(parsePmReview("- chunk 01@a1b2c3d4e5f6: 结论甲，可放行。\n").samples[1], "结论甲，可放行。", "samples 里只有结论，不含锚");
   assert.equal(anchorOff("标题双语锚: off"), true);
   assert.equal(anchorOff("标题双语锚： 关闭"), true);
   assert.equal(anchorOff(null), false);
@@ -274,17 +278,15 @@ function greenDirWith(chunkSpecs) {
     "utf-8"
   );
 
-  // pm-review（R15 锚 + 必备选样 + 五维合规）
+  // pm-review（S46：选样行逐 chunk 带锚——锚 = 该 chunk 译文的 sha12，头部不再有 merged-sha；必备选样 + 五维合规）
   fs.writeFileSync(
     path.join(dir, "pm-review-fintest.md"),
     [
       "# PM 通读（fintest）",
       "",
-      `merged-sha: ${mergedSha}`,
-      "",
       "## 选样清单",
       // 必备选样集（final-gate requiredSamples 同款规则：每 5 抽 1，无则兜底末 chunk）——默认 3 chunk 即 chunk 03
-      ...[...requiredSamples(nns.length, [])].map((n) => `- chunk ${nn2(n)}: 选样结论：术语处理一致、数字无误、接缝自然，可放行。`),
+      ...[...requiredSamples(nns.length, [])].map((n) => `- chunk ${nn2(n)}@${sha12(trans[n])}: 选样结论：术语处理一致、数字无误、接缝自然，可放行。`),
       "",
       "## 步骤合规表",
       "- 准确性（accuracy）：✅ 全覆盖，无阻断发现",
@@ -600,10 +602,15 @@ test("S2① 验收：改 chunk01 节 s2 内容 → gate 豁免未变节 s1、仅
     assert.equal(runMerge(dir).exitCode, 0, "恢复 merged-draft 应成功");
     // 改节 s2（"## 阿尔法细节" 节内追加中文句——不动标题/锚/数字/代码/结构判据）
     const tp = path.join(dir, "translated-chunks", "translated-chunk-01.md");
+    // pm-review 里给 chunk 01 也写一行（锚 = 改动前 chunk 01 的译文 sha）：S46 起锚是逐 chunk 的，只刷变更 chunk 的那一行
+    const pmPath = path.join(dir, "pm-review-fintest.md");
+    const oldSha = sha12(fs.readFileSync(tp, "utf-8"));
+    const oldLine = `- chunk 01@${oldSha}: 选样结论：chunk 01 术语处理一致、数字无误，可放行。`;
+    fs.writeFileSync(pmPath, fs.readFileSync(pmPath, "utf-8").replace("## 选样清单\n", `## 选样清单\n${oldLine}\n`), "utf-8");
     const neu = fs.readFileSync(tp, "utf-8").replace("系统支持 `inline_code` 调用，数量为 1024。", "系统支持 `inline_code` 调用，数量为 1024。本节经修复补充说明一句。");
     assert.notEqual(neu, fs.readFileSync(tp, "utf-8"), "夹具应实际改动节 s2");
     fs.writeFileSync(tp, neu, "utf-8");
-    // 下游同源刷新：verify 流水按新 sha、merge 重导出、冷读逐 chunk 锚、pm merged-sha 锚
+    // 下游同源刷新：verify 流水按新 sha、merge 重导出、冷读逐 chunk 锚、pm-review 里 chunk 01 那一行的锚（其余行不动）
     const vr = JSON.parse(fs.readFileSync(path.join(dir, "verify-results.json"), "utf-8"));
     vr.results.find((x) => x.nn === 1).translationSha = sha12(neu);
     fs.writeFileSync(path.join(dir, "verify-results.json"), JSON.stringify(vr), "utf-8");
@@ -611,8 +618,7 @@ test("S2① 验收：改 chunk01 节 s2 内容 → gate 豁免未变节 s1、仅
     assert.equal(mr.exitCode, 0, "重 merge 应成功：" + JSON.stringify(mr.errors));
     const coldPath = path.join(dir, "cold-read-fintest.md");
     fs.writeFileSync(coldPath, fs.readFileSync(coldPath, "utf-8").replace(/- chunk 01: sha [0-9a-f]{12}/, `- chunk 01: sha ${sha12(neu)}`), "utf-8");
-    const pmPath = path.join(dir, "pm-review-fintest.md");
-    fs.writeFileSync(pmPath, fs.readFileSync(pmPath, "utf-8").replace(/merged-sha: [0-9a-f]{12}/, `merged-sha: ${mr.mergedSha}`), "utf-8");
+    fs.writeFileSync(pmPath, fs.readFileSync(pmPath, "utf-8").replace(oldLine, oldLine.replace(`@${oldSha}`, `@${sha12(neu)}`)), "utf-8");
     // 首审报告的节表仍是旧值 → 仅 s2 失配；s1 未变 → 豁免（不得出现 s1 FAIL）
     const r = runGate(dir, { probeTruth: truthFile });
     assert.equal(r.exitCode, 3, JSON.stringify(r.fails.map((f) => [f.scope, f.check, f.message]), null, 2));
@@ -1162,7 +1168,7 @@ test("G4：冷读覆盖缺 chunk → global；pm-review 选样缺 → global；�
   const b = greenDir();
   try {
     const pp = path.join(b.dir, "pm-review-fintest.md");
-    fs.writeFileSync(pp, fs.readFileSync(pp, "utf-8").replace(/- chunk 03: .*。\n/, ""), "utf-8");
+    fs.writeFileSync(pp, fs.readFileSync(pp, "utf-8").replace(/- chunk 03@[0-9a-f]{12}: .*。\n/, ""), "utf-8");
     const r = runGate(b.dir, { probeTruth: b.truthFile });
     assert.ok(r.fails.some((f) => f.check === "g4" && f.message.includes("选样缺")));
   } finally {
@@ -1181,17 +1187,230 @@ test("G4：冷读覆盖缺 chunk → global；pm-review 选样缺 → global；�
   }
 });
 
-test("R15：pm-review 头部 merged-sha 过期 → global FAIL（不豁免）", () => {
-  const { dir, truthFile } = greenDir();
+// ---------- TC-G-02（S46）：R15 逐 chunk 锚 ----------
+// 为什么：pm-review 头部原只有一行 merged-sha，合并稿一动就整份作废（R15「旧稿结论不得携入终检」）——sdlc 一个词级修复、
+// soai 六个单元的 delta 补审，都让整份 pm-review 重写；没变的 chunk 的结论本来就有效。现在每条选样行带该 chunk 译文的 sha12，终检逐行比。
+const PM_PATH_OF = (dir) => path.join(dir, "pm-review-fintest.md");
+const C1_SHA = sha12(C1_TRANS); // 非必抽（3 chunk 时必备选样集 = {3}）
+const C2_SHA = sha12(C2_TRANS);
+const C3_SHA = sha12(C3_TRANS); // 必抽
+const FIX_C3 = `- chunk 03@${C3_SHA}: 选样结论：术语处理一致、数字无误、接缝自然，可放行。`; // 夹具里 chunk 03 的那一行
+const STALE_MSG = (nn, x, y) => `chunk ${nn2(nn)} 的 pm-review 结论是旧稿的（行上 ${x} ≠ 当前 ${y}）——补读这个 chunk 与它的接缝后更新这一行（references/pm-review.md）`;
+// 在夹具的 pm-review 选样清单下追加若干行
+const addPmLines = (dir, lines) => {
+  const p = PM_PATH_OF(dir);
+  const t = fs.readFileSync(p, "utf-8");
+  assert.ok(t.includes("## 选样清单\n"), "夹具自证：pm-review 有选样清单");
+  fs.writeFileSync(p, t.replace("## 选样清单\n", `## 选样清单\n${lines.join("\n")}\n`), "utf-8");
+};
+
+test("TG2-1 【改前红】旧写法在新终检下红「缺锚」：头部 merged-sha 是对的、选样行不带锚（或锚格式错）→ 恰一条 R15、global、exit 4", () => {
+  for (const [label, line] of [
+    ["没锚", "- chunk 03: 选样结论：术语处理一致、数字无误、接缝自然，可放行。"],
+    ["锚格式错", "- chunk 03@abc123: 选样结论：术语处理一致、数字无误、接缝自然，可放行。"],
+    ["锚不是十六进制", "- chunk 03@zzzzzzzzzzzz: 选样结论：术语处理一致、数字无误、接缝自然，可放行。"],
+  ]) {
+    const g = greenDir();
+    try {
+      const mergedSha = sha12(fs.readFileSync(path.join(g.dir, "merged-draft.md"), "utf-8"));
+      fs.writeFileSync(PM_PATH_OF(g.dir), fs.readFileSync(PM_PATH_OF(g.dir), "utf-8").replace(FIX_C3, line).replace("## 选样清单", `merged-sha: ${mergedSha}\n\n## 选样清单`), "utf-8");
+      const r = runGate(g.dir, { probeTruth: g.truthFile });
+      assert.deepEqual(r.fails.map((f) => [f.scope, f.check]), [["global", "r15"]], `${label}：恰一条 R15、全局\n${failLines(r)}`);
+      assert.ok(r.fails[0].message.startsWith("pm-review 选样行缺锚或锚格式错（R15）：chunk 03——"), `${label}：点名缺锚\n${r.fails[0].message}`);
+      assert.equal(r.exitCode, 4, label);
+      assert.equal(r.radius, "global", label);
+    } finally {
+      rmGreen(g);
+    }
+  }
+});
+
+test("TG2-2 锚过期只红那一个 chunk（scoped、exit 3）并点名「行上 X ≠ 当前 Y」；没变的 chunk 01 / 02 的行不带任何告警", () => {
+  const g = greenDir();
   try {
-    const pp = path.join(dir, "pm-review-fintest.md");
-    fs.writeFileSync(pp, fs.readFileSync(pp, "utf-8").replace(/merged-sha: [0-9a-f]{12}/, "merged-sha: 000000000000"), "utf-8");
-    const r = runGate(dir, { probeTruth: truthFile });
-    assert.ok(r.fails.some((f) => f.check === "r15"));
+    addPmLines(g.dir, [`- chunk 01@${C1_SHA}: 选样结论：chunk 01 术语处理一致、数字无误，可放行。`, `- chunk 02@${C2_SHA}: 选样结论：chunk 02 接缝自然、无阻断发现，可放行。`]);
+    fs.writeFileSync(PM_PATH_OF(g.dir), fs.readFileSync(PM_PATH_OF(g.dir), "utf-8").replace(`- chunk 03@${C3_SHA}:`, "- chunk 03@ffffffffffff:"), "utf-8");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: 3, check: "r15", message: STALE_MSG(3, "ffffffffffff", C3_SHA) }], failLines(r));
+    assert.equal(r.exitCode, 3);
+    assert.equal(r.radius, "scoped");
+    assert.deepEqual(r.scopedChunks, [3], "半径只含 chunk 03");
+    assert.ok(r.summary.includes("scoped chunk 03 回退 Step 6/7 + 接缝复查 + pm-review 增量补读"), "半径文案：增量补读\n" + r.summary);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TG2-3 同一个 chunk 三行里一行过期（第一行）→ 恰红那一条并点名；另两行锚对、不报", () => {
+  const g = greenDir();
+  try {
+    fs.writeFileSync(
+      PM_PATH_OF(g.dir),
+      fs.readFileSync(PM_PATH_OF(g.dir), "utf-8").replace(FIX_C3, [`- chunk 03@000000000000: s1——开篇术语稳定、数字无误，可放行。`, `- chunk 03@${C3_SHA}: s2——数字与单位逐项核对无误，可放行。`, `- chunk 03@${C3_SHA}: s3——结尾接缝自然、无阻断发现，可放行。`].join("\n")),
+      "utf-8",
+    );
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: 3, check: "r15", message: STALE_MSG(3, "000000000000", C3_SHA) }], failLines(r));
+    assert.equal(r.exitCode, 3);
+    assert.deepEqual(r.scopedChunks, [3]);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TG2-4 非必抽行的锚过期 → 照红：scoped 只含 chunk 01（必抽的 chunk 03 那一行是对的）", () => {
+  const g = greenDir();
+  try {
+    addPmLines(g.dir, [`- chunk 01@111111111111: 选样结论：chunk 01 术语处理一致、数字无误，可放行。`]);
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: 1, check: "r15", message: STALE_MSG(1, "111111111111", C1_SHA) }], failLines(r));
+    assert.equal(r.exitCode, 3);
+    assert.deepEqual(r.scopedChunks, [1]);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TG2-5 选样行指向不存在的 chunk → global FAIL（exit 4）", () => {
+  const g = greenDir();
+  try {
+    addPmLines(g.dir, [`- chunk 09@${C3_SHA}: 选样结论：这一行指向不存在的 chunk，可放行。`]);
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: "global", check: "r15", message: "pm-review 选样行指向不存在的 chunk 09（R15）" }], failLines(r));
+    assert.equal(r.exitCode, 4);
+    assert.equal(r.radius, "global");
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TG2-6 头部的 merged-sha 行不再参与判定：留着一行过期的头部、选样行的锚都对 → PASS（改前是 global FAIL）", () => {
+  const g = greenDir();
+  try {
+    fs.writeFileSync(PM_PATH_OF(g.dir), fs.readFileSync(PM_PATH_OF(g.dir), "utf-8").replace("## 选样清单", "merged-sha: 000000000000\n\n## 选样清单"), "utf-8");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [], failLines(r));
+    assert.equal(r.exitCode, 0);
+  } finally {
+    rmGreen(g);
+  }
+});
+
+test("TG2-7 漏抽照旧：必抽的 chunk 03 一条选样行都没有 → 恰一条 g4「选样缺 chunk 03」、没有 r15、exit 4", () => {
+  const g = greenDir();
+  try {
+    const t = fs.readFileSync(PM_PATH_OF(g.dir), "utf-8");
+    assert.ok(t.includes(FIX_C3 + "\n"), "夹具自证：夹具里 chunk 03 有这一行");
+    fs.writeFileSync(PM_PATH_OF(g.dir), t.replace(FIX_C3 + "\n", ""), "utf-8");
+    const r = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(r.fails, [{ scope: "global", check: "g4", message: "pm-review 选样缺 chunk 03（脚本必备选样集：每 5 抽 1 + 升级/接缝必抽）" }], failLines(r));
     assert.equal(r.exitCode, 4);
   } finally {
-    fs.rmSync(truthFile, { force: true });
-    fs.rmSync(dir, { recursive: true, force: true });
+    rmGreen(g);
+  }
+});
+
+// ---------- TC-G-02：测试备具 pm-review-anchor.mjs（D42-A——给旧写法的 pm-review 补锚，只对 /tmp 拷贝跑） ----------
+const ANCHOR_TOOL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "pm-review-anchor.mjs");
+const anchorCli = (dir, args = []) => spawnSync(process.execPath, [ANCHOR_TOOL, dir, ...args], { encoding: "utf-8" });
+// 把夹具的 pm-review 换成旧写法（头部 merged-sha + 不带锚的选样行，其中 chunk 01 两行），返回原文
+const toOldPm = (dir) => {
+  const mergedSha = sha12(fs.readFileSync(path.join(dir, "merged-draft.md"), "utf-8"));
+  const old = fs
+    .readFileSync(PM_PATH_OF(dir), "utf-8")
+    .replace("## 选样清单\n", `merged-sha: ${mergedSha}\n\n## 选样清单\n- chunk 01: 开篇术语处理一致，可放行。\n- chunk 01: 接缝自然、无阻断发现，可放行。\n`)
+    .replace(`- chunk 03@${C3_SHA}: `, "- chunk 03: ");
+  assert.ok(!old.includes("@") && old.includes(`merged-sha: ${mergedSha}\n`), "夹具自证：换成了旧写法（行上没有锚、头部有 merged-sha）");
+  fs.writeFileSync(PM_PATH_OF(dir), old, "utf-8");
+  return old;
+};
+
+test("TG2-8 测试备具（D42-A）：旧写法的 pm-review 两个前提都成立 → 给选样行补锚、去掉头部那一行，终检由「缺锚」转 PASS；任一前提不成立 → 不写文件、非零退出", () => {
+  const g = greenDir();
+  try {
+    const old = toOldPm(g.dir);
+    assert.equal(runGate(g.dir, { probeTruth: g.truthFile }).exitCode, 4, "前置：旧写法在新终检下红「缺锚」");
+    // 纯函数
+    const merged = fs.readFileSync(path.join(g.dir, "merged-draft.md"), "utf-8");
+    const r = anchorOldPmReview(old, scanWorkdir(g.dir), merged);
+    assert.equal(r.ok, true, r.why);
+    assert.equal(r.headerRemoved, true, "头部那一行去掉");
+    assert.deepEqual(r.anchored, [1, 1, 3], "三条没有锚的选样行各补一次（行序）");
+    assert.ok(r.text.includes(`- chunk 01@${C1_SHA}: 开篇术语处理一致，可放行。\n- chunk 01@${C1_SHA}: 接缝自然、无阻断发现，可放行。\n${FIX_C3}\n`), "锚 = 该 chunk 当前译文的 sha12，只动选样行的锚\n" + r.text);
+    assert.ok(!r.text.includes("merged-sha") && !r.text.includes("\n\n\n"), "头部去掉，没有留下连续空行");
+    // CLI：干跑不写；--apply 才写；写出来的 = 纯函数的结果；终检 PASS
+    const before = fs.readFileSync(PM_PATH_OF(g.dir), "utf-8");
+    const dry = anchorCli(g.dir);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.ok(dry.stdout.includes("干跑") && dry.stdout.includes("给 3 条选样行补锚"), dry.stdout);
+    assert.equal(fs.readFileSync(PM_PATH_OF(g.dir), "utf-8"), before, "干跑不写文件");
+    const applied = anchorCli(g.dir, ["--apply"]);
+    assert.equal(applied.status, 0, applied.stderr);
+    assert.equal(fs.readFileSync(PM_PATH_OF(g.dir), "utf-8"), r.text, "写出的 = 纯函数的结果");
+    const gate = runGate(g.dir, { probeTruth: g.truthFile });
+    assert.deepEqual(gate.fails, [], failLines(gate));
+    assert.equal(gate.exitCode, 0, "补锚之后终检 PASS");
+  } finally {
+    rmGreen(g);
+  }
+  for (const [label, mutate] of [
+    ["合并稿的文本 ≠ 译文按序拼接", (dir) => fs.appendFileSync(path.join(dir, "merged-draft.md"), "多出来的一行。\n", "utf-8")],
+    ["头部 merged-sha 过期", (dir) => fs.writeFileSync(PM_PATH_OF(dir), fs.readFileSync(PM_PATH_OF(dir), "utf-8").replace(/merged-sha: [0-9a-f]{12}/, "merged-sha: 000000000000"), "utf-8")],
+    ["头部没有 merged-sha", (dir) => fs.writeFileSync(PM_PATH_OF(dir), fs.readFileSync(PM_PATH_OF(dir), "utf-8").replace(/merged-sha: [0-9a-f]{12}\n\n/, ""), "utf-8")],
+  ]) {
+    const g = greenDir();
+    try {
+      toOldPm(g.dir);
+      mutate(g.dir);
+      const before = fs.readFileSync(PM_PATH_OF(g.dir), "utf-8");
+      const r = anchorCli(g.dir, ["--apply"]);
+      assert.equal(r.status, 1, `${label}：非零退出\n${r.stdout}${r.stderr}`);
+      assert.ok(r.stderr.startsWith("前提不成立："), `${label}：说明是哪个前提\n${r.stderr}`);
+      assert.equal(fs.readFileSync(PM_PATH_OF(g.dir), "utf-8"), before, `${label}：不写文件`);
+    } finally {
+      rmGreen(g);
+    }
+  }
+});
+
+test("TG2-9 测试备具（D42-A）：行上已有合法锚的跳过（不改它写的 sha）；选样行指向不存在的 chunk 不写；只对 /tmp 下的拷贝跑——别的路径直接拒绝；补过之后再跑不重复补", () => {
+  const g = greenDir();
+  try {
+    toOldPm(g.dir);
+    // chunk 01 的第二行已经带着一个（过期的）锚——备具不动它：换锚不补读不是备具该替人做的事
+    fs.writeFileSync(PM_PATH_OF(g.dir), fs.readFileSync(PM_PATH_OF(g.dir), "utf-8").replace("- chunk 01: 接缝自然", "- chunk 01@aaaaaaaaaaaa: 接缝自然"), "utf-8");
+    const r = anchorCli(g.dir, ["--apply"]);
+    assert.equal(r.status, 0, r.stderr);
+    const after = fs.readFileSync(PM_PATH_OF(g.dir), "utf-8");
+    assert.ok(after.includes(`- chunk 01@${C1_SHA}: 开篇术语处理一致，可放行。\n- chunk 01@aaaaaaaaaaaa: 接缝自然、无阻断发现，可放行。\n`), "没锚的补了；已有合法锚的那一行原样留着\n" + after);
+    assert.ok(after.includes(FIX_C3) && !after.includes("merged-sha"), "chunk 03 的那一行补了锚；头部去掉");
+    const again = anchorCli(g.dir, ["--apply"]);
+    assert.equal(again.status, 1, "再跑：头部已经没了（不是旧写法）→ 前提不成立，不写");
+    assert.equal(fs.readFileSync(PM_PATH_OF(g.dir), "utf-8"), after, "文件不再变");
+  } finally {
+    rmGreen(g);
+  }
+  // 选样行指向不存在的 chunk：不写
+  const h = greenDir();
+  try {
+    toOldPm(h.dir);
+    fs.appendFileSync(PM_PATH_OF(h.dir), "- chunk 09: 这一行指向不存在的 chunk。\n", "utf-8");
+    const before = fs.readFileSync(PM_PATH_OF(h.dir), "utf-8");
+    const bad = anchorCli(h.dir, ["--apply"]);
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.ok(bad.stderr.includes("不存在的 chunk 09"), bad.stderr);
+    assert.equal(fs.readFileSync(PM_PATH_OF(h.dir), "utf-8"), before, "不写文件");
+  } finally {
+    rmGreen(h);
+  }
+  // 只对 /tmp 下的拷贝跑：不是目录 → 2；真实目录在 /tmp 之外时（仓库就位后的常态）→ 拒绝、2、说明"只对"（预演拷贝在 /tmp 下，这一支在仓库里才走得到）
+  const outside = anchorCli("/definitely/not/under/tmp");
+  assert.equal(outside.status, 2, "不是目录 → 2\n" + outside.stderr);
+  const here = fs.realpathSync(path.dirname(fileURLToPath(import.meta.url)));
+  if (!here.startsWith(fs.realpathSync(os.tmpdir()) + path.sep)) {
+    const refused = anchorCli(here, ["--apply"]);
+    assert.equal(refused.status, 2, "/tmp 之外的真实目录 → 拒绝\n" + refused.stdout + refused.stderr);
+    assert.ok(refused.stderr.includes("只对") && refused.stderr.includes("真实的运行目录不迁"), refused.stderr);
   }
 });
 
@@ -1604,7 +1823,7 @@ test("TB8-5 只有登记类 FAIL → 摘要 / REPORT 结论 / pending.md 菜单�
   }
 });
 
-test("TB8-6 混有其它 FAIL 时照旧（两档文案与判法不动）：回传 FAIL + 缺报告 → scoped 原文（chunk 02, 03 回退 Step 6/7 + 接缝复查 + pm-review 重生成），三处都不出「登记类」；term-coverage + 缺冷读 → 全局作废重走", () => {
+test("TB8-6 混有其它 FAIL 时照旧（两档文案与判法不动）：回传 FAIL + 缺报告 → scoped 原文（chunk 02, 03 回退 Step 6/7 + 接缝复查 + pm-review 增量补读），三处都不出「登记类」；term-coverage + 缺冷读 → 全局作废重走", () => {
   const a = greenDir();
   try {
     writeReturn(a.dir, 2, "Beta workflow :: 贝塔工作流\n");
@@ -1615,10 +1834,10 @@ test("TB8-6 混有其它 FAIL 时照旧（两档文案与判法不动）：回�
     assert.equal(r.exitCode, 3);
     assert.equal(r.radius, "scoped");
     assert.deepEqual(r.scopedChunks, [2, 3]);
-    assert.ok(r.summary.includes("半径：scoped chunk 02, 03 回退 Step 6/7 + 接缝复查 + pm-review 重生成"), r.summary);
+    assert.ok(r.summary.includes("半径：scoped chunk 02, 03 回退 Step 6/7 + 接缝复查 + pm-review 增量补读"), r.summary);
     assert.ok(!r.summary.includes("登记类"), r.summary);
     const rep = reportOf(a.dir);
-    assert.ok(rep.includes("根因限单 chunk 集（02, 03）——scoped 重做：该 chunk 回退 Step 6/7 + 接缝复查 + pm-review 重生成"), rep.split("\n")[2]);
+    assert.ok(rep.includes("根因限单 chunk 集（02, 03）——scoped 重做：该 chunk 回退 Step 6/7 + 接缝复查 + pm-review 增量补读"), rep.split("\n")[2]);
     assert.ok(!rep.includes("登记类："), "不出登记类档的结论");
     const pending = pendingOf(a.dir);
     assert.ok(pending.includes("scoped chunk 02,03 回退 Step 6/7"), pending);
@@ -1880,7 +2099,7 @@ test("TD2-F3 【改前绿·钉子】④ 终检对照：死键补进三列表 →
     const r = runGate(c.dir, { probeTruth: c.truthFile });
     assert.ok(r.fails.some((f) => f.check === "completeness" && f.scope === 3), failLines(r));
     assert.equal(r.exitCode, 3);
-    assert.ok(r.summary.includes("回退 Step 6/7 + 接缝复查 + pm-review 重生成"), r.summary);
+    assert.ok(r.summary.includes("回退 Step 6/7 + 接缝复查 + pm-review 增量补读"), r.summary);
     assert.ok(!r.summary.includes("登记类"), r.summary);
     assert.ok(!reportOf(c.dir).includes("登记类："), "REPORT 不出登记类档的结论");
   } finally {
@@ -1903,7 +2122,9 @@ const TD4_PM_PATH = (dir) => path.join(dir, "pm-review-fintest.md");
 const TD4_PM_TITLE = "## 步骤合规表";
 const TD4_ACC_LINE = "- 准确性（accuracy）：✅ 全覆盖，无阻断发现";
 const TD4_READ_LINE = "- 可读性（readability）：✅ 断句合理";
-const TD4_C3_LINE = "- chunk 03: 选样结论：术语处理一致、数字无误、接缝自然，可放行。";
+const TD4_C3_LINE = `- chunk 03@${sha12(C3_TRANS)}: 选样结论：术语处理一致、数字无误、接缝自然，可放行。`;
+// 改写 chunk 03 那一行时锚照带（S46：行上没有锚终检会另报 R15——那些用例断言的是恰一条 g4）
+const TD4_C3 = (concl) => `- chunk 03@${sha12(C3_TRANS)}: ${concl}`;
 const TD4_SKIPPED_MSG = (cn) => `pm-review 质量维度「${cn}」标 SKIPPED（质量维度不存在 SKIPPED 合法标记——FR-7）`;
 const td4Pm = (dir, from, to) => {
   const p = TD4_PM_PATH(dir);
@@ -2026,7 +2247,7 @@ test("TD4-F4 【改前绿·钉子】③ G4 正例照报、文案不变：表格�
   // 选样结论以「跳过」起头
   const g = greenDir();
   try {
-    td4Pm(g.dir, TD4_C3_LINE, "- chunk 03: 跳过：时间不足");
+    td4Pm(g.dir, TD4_C3_LINE, TD4_C3("跳过：时间不足"));
     const r = runGate(g.dir, { probeTruth: g.truthFile });
     assert.deepEqual(r.fails, [{ scope: "global", check: "g4", message: "pm-review 选样 chunk 03 无实质结论：跳过：时间不足" }], failLines(r));
   } finally {
@@ -2051,8 +2272,8 @@ test("TD4-F5 【改前红】③ G4 反例不报：表格行 DONE / 无 SKIPPED /
   clean("只有节标题", []);
   for (const cell of ["DONE", "无 SKIPPED", "未跳过", "跳过率 0%"]) clean(`表格行 ${cell}`, [[TD4_ACC_LINE, `| 准确性 | ${cell} |`]]);
   clean("非表格行 - 准确性维度全部完成，没有跳过任何一节", [[TD4_ACC_LINE, "- 准确性维度全部完成，没有跳过任何一节"]]);
-  clean("结论 抽查 3 节，无发现。", [[TD4_C3_LINE, "- chunk 03: 抽查 3 节，无发现。"]]);
-  clean("结论 抽查 3 节，没有跳过。", [[TD4_C3_LINE, "- chunk 03: 抽查 3 节，没有跳过。"]]);
+  clean("结论 抽查 3 节，无发现。", [[TD4_C3_LINE, TD4_C3("抽查 3 节，无发现。")]]);
+  clean("结论 抽查 3 节，没有跳过。", [[TD4_C3_LINE, TD4_C3("抽查 3 节，没有跳过。")]]);
 });
 
 // ---------- TD6：G3 括注对账去掉机械类括注（S31；TC-D-06）——终检第 6 段 ----------
@@ -2647,10 +2868,10 @@ test("TE7-3 【改前红】G4 先去掉起头的「结论：」再判：选样�
     }
   };
   // 选样结论：以「跳过 / skip」起头（去掉前缀之后）；message 里引原文
-  one("选样结论 结论：跳过，时间不足", [[TD4_C3_LINE, "- chunk 03: 结论：跳过，时间不足"]], "pm-review 选样 chunk 03 无实质结论：结论：跳过，时间不足");
-  one("选样结论 结论: skip，时间不足", [[TD4_C3_LINE, "- chunk 03: 结论: skip，时间不足"]], "pm-review 选样 chunk 03 无实质结论：结论: skip，时间不足");
+  one("选样结论 结论：跳过，时间不足", [[TD4_C3_LINE, TD4_C3("结论：跳过，时间不足")]], "pm-review 选样 chunk 03 无实质结论：结论：跳过，时间不足");
+  one("选样结论 结论: skip，时间不足", [[TD4_C3_LINE, TD4_C3("结论: skip，时间不足")]], "pm-review 选样 chunk 03 无实质结论：结论: skip，时间不足");
   // 选样结论：去掉前缀之后不足 10 字（半角冒号的前缀也去）
-  one("选样结论 结论: 抽查 1 节。", [[TD4_C3_LINE, "- chunk 03: 结论: 抽查 1 节。"]], "pm-review 选样 chunk 03 无实质结论：结论: 抽查 1 节。");
+  one("选样结论 结论: 抽查 1 节。", [[TD4_C3_LINE, TD4_C3("结论: 抽查 1 节。")]], "pm-review 选样 chunk 03 无实质结论：结论: 抽查 1 节。");
   // 质量维度的单元（表格单元不按冒号切——前缀会把 SKIPPED / 跳过 挡在后面）
   one("表格行 结论：SKIPPED（时间不足）", [[TD4_ACC_LINE, "| 准确性 | 结论：SKIPPED（时间不足） |"]], TD4_SKIPPED_MSG("准确性"));
   one("表格行 状态：结论：跳过", [[TD4_ACC_LINE, "| 准确性 | 状态：结论：跳过 |"]], TD4_SKIPPED_MSG("准确性"));
@@ -2658,7 +2879,7 @@ test("TE7-3 【改前红】G4 先去掉起头的「结论：」再判：选样�
 });
 
 test("TE7-9 【改前绿·钉子】带「结论：」前缀的实质结论不报：结论：抽查 3 节，无发现。/ 结论: 术语处理一致，可放行。——不出 g4、整检 PASS", () => {
-  for (const concl of ["- chunk 03: 结论：抽查 3 节，无发现。", "- chunk 03: 结论: 术语处理一致，可放行。"]) {
+  for (const concl of [TD4_C3("结论：抽查 3 节，无发现。"), TD4_C3("结论: 术语处理一致，可放行。")]) {
     const g = greenDir();
     try {
       td4Pm(g.dir, TD4_C3_LINE, concl);

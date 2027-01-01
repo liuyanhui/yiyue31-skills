@@ -37,7 +37,7 @@
 //   7. 标题双语锚（global）：分母 = 原文 fence 感知标题扫描（segment.mjs 同款状态机）；
 //      逐标题核对中文标题行 + 次行锚 `*English*` 逐字相等 + 级别序列一致；brief 关闭时随披露跳过
 //   8. G4 结构化核验（global）：冷读台账覆盖矩阵 = 全稿（逐 chunk sha）；pm-review 选样全覆盖
-//      且逐样本有实质结论、五质量维度无 SKIPPED；R15：pm-review 头部 merged-sha 锚不豁免
+//      且逐样本有实质结论、五质量维度无 SKIPPED；R15：pm-review 每条选样行带该 chunk 译文的 sha 锚，逐行比、不豁免（S46）
 //   9. 探针命中（global；缺 truth = FAIL）：每维度每 run ≥1；探针单元缺报告 = 直接 FAIL；
 //      报告须实际命中 expectedHit（比对源侧 truth）
 //  10. 新鲜度（WARN only）：产物 mtime 晚于 merged-draft → WARN；豁免 glob 不计（见 EXEMPT）
@@ -59,7 +59,7 @@
 //   裁定台账行  `- «english» → 保留|删除`（→ 与 -> 均认）
 //   精选表      `<英文原句> :: <既定中文>`（# 注释/空行忽略——R23 M1b 冻结；左值不带括号——带括号 → special-phrases-form，S29）
 //   冷读覆盖行  `- chunk <NN>: sha <12hex>`（发现数人读，机械只对覆盖+sha）
-//   pm-review   头部 `merged-sha: <12hex>`（R15）+ 选样行 `- chunk <NN>: <实质结论>`
+//   pm-review   选样行 `- chunk <NN>@<12hex>: <实质结论>`（锚 = 该 chunk 当前译文的 sha12，R15 逐行比；头部不再有 merged-sha）
 //   brief 开关  `标题双语锚: off|false|关|关闭`（缺省开——全有或全无，非译者裁量）
 //
 // CLI: node final-gate.mjs <workdir> [--probe-truth <file>] [--json]
@@ -149,16 +149,34 @@ export function parseColdRead(text) {
   return cov;
 }
 
+// pm-review 的解析（S46 / TC-G-02）：选样行 `- chunk <NN>@<12hex>: <实质结论>`——锚 = 该 chunk 当前译文的 sha12。
+//   samples[nn]  = 该 chunk 最后一条选样行的结论（锚已剥掉；形状不变——漏抽与"无实质结论"的判定照旧看它）
+//   anchors[nn]  = 该 chunk 每条选样行的锚，按行序（同一 chunk 可以有多行）；缺锚、或不是 12 位十六进制 → 记 null
+//   mergedSha    = 头部若还留着 `merged-sha: <12hex>` 行就取其值。R15 不再比它（merged-draft 是收录 chunk 的按序拼接、
+//                  零改写，逐 chunk 的锚已经覆盖它）；只有测试备具 scripts/test/pm-review-anchor.mjs 给旧写法补锚时拿它验前提。
+// 选样行与头部行的识别（parsePmReview 与测试备具 scripts/test/pm-review-anchor.mjs 共用这一份，不留第二份）：
+//   PM_SAMPLE_LINE_RE      第 1 组 = "- chunk <NN>"，第 2 组 = NN，第 3 组 = "@…"（可缺），第 4 组 = ": 结论…"，第 5 组 = 结论
+//   PM_ANCHOR_RE           锚本体 = @ 加 12 位十六进制（第 1 组 = hex）
+//   PM_MERGED_SHA_LINE_RE  旧写法头部的 `merged-sha: <12hex>` 行（第 1 组 = hex）
+export const PM_ANCHOR_RE = /^@([0-9a-f]{12})$/i;
+export const PM_SAMPLE_LINE_RE = /^(-\s*chunk\s+(\d+))(@[^\s:：]*)?(\s*[:：]\s*(.+))$/;
+export const PM_MERGED_SHA_LINE_RE = /^\s*merged-sha[:：]\s*([0-9a-f]{12})/i;
+
 export function parsePmReview(text) {
   const lines = text.split(/\r?\n/);
-  const head = lines.slice(0, 15).find((l) => /^\s*merged-sha[:：]\s*[0-9a-f]{12}/i.test(l));
-  const mergedSha = head ? head.match(/([0-9a-f]{12})/i)[1].toLowerCase() : null;
+  const head = lines.slice(0, 15).find((l) => PM_MERGED_SHA_LINE_RE.test(l));
+  const mergedSha = head ? head.match(PM_MERGED_SHA_LINE_RE)[1].toLowerCase() : null;
   const samples = {};
+  const anchors = {};
   for (const line of lines) {
-    const m = line.match(/^-\s*chunk\s+(\d+)\s*[:：]\s*(.+)$/);
-    if (m) samples[Number(m[1])] = m[2].trim();
+    const m = line.match(PM_SAMPLE_LINE_RE);
+    if (!m) continue;
+    const nn = Number(m[2]);
+    const a = m[3]?.match(PM_ANCHOR_RE);
+    (anchors[nn] ??= []).push(a ? a[1].toLowerCase() : null);
+    samples[nn] = m[5].trim();
   }
-  return { mergedSha, samples, lines };
+  return { mergedSha, samples, anchors, lines };
 }
 
 // pm-review 的一行是否"标 SKIPPED"（G4 质量维度判定；S29）：以单元起头判，不再按"含字样"判。
@@ -716,10 +734,21 @@ export function runGate(dir, opts = {}) {
     push("global", "g4", "缺 pm-review（pm-review-<title>.md）——Step 9 未完成");
   } else {
     const pm = parsePmReview(pmText);
-    const mergedSha = mergedText != null ? sha12(mergedText) : null;
-    if (pm.mergedSha == null) push("global", "r15", "pm-review 头部缺 merged-sha 锚（R15）");
-    else if (mergedSha != null && pm.mergedSha !== mergedSha) {
-      push("global", "r15", `pm-review 头部 merged-sha ${pm.mergedSha} ≠ 当前 merged-draft ${mergedSha}——旧稿结论不得携入终检（R15 不豁免）`);
+    // R15（S46 / TC-G-02）：逐行判——每条选样行都查，不限必抽 chunk（只查必抽行的话，非必抽行带着过期的旧结论就溜过去了）。
+    // 锚 = 该 chunk 当前译文的 sha12。为什么逐 chunk 而不是头部的 merged-sha：merged-draft 是收录的 chunk 按序拼接、零改写（M1 / M7），
+    // 逐 chunk 的锚已经覆盖它；一处改动不再让整份 pm-review 作废——没变的 chunk 的结论本来就有效。
+    // 没有选样行 → 不在这里报，照旧由下面的漏抽判定报（G4 的口径不变）。
+    for (const [nnKey, list] of Object.entries(pm.anchors)) {
+      const nn = Number(nnKey);
+      for (const a of list) {
+        if (a == null) {
+          push("global", "r15", `pm-review 选样行缺锚或锚格式错（R15）：chunk ${nn2(nn)}——写成 \`- chunk <NN>@<12hex>: <结论>\`，锚 = 该 chunk 当前译文的 sha12（照抄 status.mjs --json 的 chunks[].translationSha）`);
+          continue;
+        }
+        const cur = inv.translated[nn]?.sha;
+        if (cur == null) push("global", "r15", `pm-review 选样行指向不存在的 chunk ${nn2(nn)}（R15）`);
+        else if (a !== cur) push(nn, "r15", `chunk ${nn2(nn)} 的 pm-review 结论是旧稿的（行上 ${a} ≠ 当前 ${cur}）——补读这个 chunk 与它的接缝后更新这一行（references/pm-review.md）`);
+      }
     }
     const req = requiredSamples(total, inv.events);
     for (const nn of req) {
@@ -810,7 +839,7 @@ export function runGate(dir, opts = {}) {
   const registryOnly = fails.length > 0 && fails.every((f) => REGISTRY_CLASS_RADIUS_CHECKS.has(f.check));
   const radiusText = registryOnly
     ? fails.some((f) => f.check === "keep-list-scoped") ? REGISTRY_RADIUS_TEXT + REGISTRY_RADIUS_KEEP_SCOPED_TEXT : REGISTRY_RADIUS_TEXT
-    : hasGlobal ? "全局作废重走" : `scoped chunk ${[...scoped].map(nn2).join(", ")} 回退 Step 6/7 + 接缝复查 + pm-review 重生成`;
+    : hasGlobal ? "全局作废重走" : `scoped chunk ${[...scoped].map(nn2).join(", ")} 回退 Step 6/7 + 接缝复查 + pm-review 增量补读`;
 
   const finalPassed = fails.length === 0;
   const eventsNote = { ev: "final-gate", passed: finalPassed, radius: finalPassed ? null : hasGlobal ? "global" : "scoped", failCount: fails.length };
@@ -877,7 +906,7 @@ function renderReport({ title, inv, total, fails, warns, finalPassed, delivered,
   // 登记类分支用 runGate 算出的 radiusText（含 keep-list-scoped 时带半句，S27）；其余两档的措辞是 REPORT 自己的（与摘要 / 菜单不同），不动
   L.push(finalPassed
     ? `> **结论：可发布。** ${total} chunk 全部判据通过；交付物 ${deliverable}${delivered ? `（sha1 前 12：${fileSha(deliverablePath)}，内容锚——R18-⑥）` : ""}。`
-    : `> **结论：不可发布（FAIL，${fails.length} 项）。** 半径分级（C-7）：${registryOnly ? radiusText : fails.some((f) => f.scope === "global") ? "全局性根因——全局阶段作废重走" : `根因限单 chunk 集（${scopedNn.map((n) => String(n).padStart(2, "0")).join(", ")}）——scoped 重做：该 chunk 回退 Step 6/7 + 接缝复查 + pm-review 重生成`}`);
+    : `> **结论：不可发布（FAIL，${fails.length} 项）。** 半径分级（C-7）：${registryOnly ? radiusText : fails.some((f) => f.scope === "global") ? "全局性根因——全局阶段作废重走" : `根因限单 chunk 集（${scopedNn.map((n) => String(n).padStart(2, "0")).join(", ")}）——scoped 重做：该 chunk 回退 Step 6/7 + 接缝复查 + pm-review 增量补读`}`);
   L.push("");
   L.push(`- 原文 sha1（前 12）：${inv.originalSha}｜chunk 数：${total}（G1：与 Step 0 预算公告对照）`);
   if (delivered) L.push(`- 交付物：${deliverable}（sha1 前 12：${fileSha(deliverablePath)}）——再入不符 = 用户手改，询问保留或重交（R18-⑥）`);
@@ -971,7 +1000,8 @@ const __help = `final-gate.mjs — xl-translator Step 10 终检与交付（交�
   - G3 括注对账双向相等（台账保留 ∪ R23 必兑现；带 scheme 的 URL、文件路径、裸域名两头都不计，判据同括注重复——S31）；
     R23 精选表兑现硬判；精选表左值含括号 → 登记类 FAIL special-phrases-form（改表后重跑）
   - 标题双语锚（fence 感知分母；brief 关闭时披露跳过）；G4 冷读覆盖矩阵 + pm-review 选样；
-    R15 pm-review merged-sha 锚不豁免；探针命中比对（每维度每 run ≥1）；
+    R15 pm-review 逐 chunk 内容锚不豁免（选样行 - chunk <NN>@<12hex>: <结论>，逐行比：缺锚 / 指向不存在的 chunk = global，锚过期 = scoped）；
+    探针命中比对（每维度每 run ≥1）；
     C4 抽核：随机抽 ≥3 份 dispatch 事件核对派发口径 × 报告 sha 表（--seed N 可复现，结果落 events detail）
   - 新鲜度 mtime 仅 WARN（豁免 glob：status.md / verify-results.json / staging/ / pm-review /
     REPORT.md / events.jsonl / pending.md）

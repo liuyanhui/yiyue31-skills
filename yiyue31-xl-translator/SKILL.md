@@ -18,7 +18,7 @@ author: Yiyue31
 ## Directory
 
 - `{skill-dir}` = 本 SKILL.md 所在目录；`{translator-skill-dir}` = `../yiyue31-translator`（Step 0 交接用）。引用文件封闭集（`{skill-dir}/references/<file>`、`{skill-dir}/scripts/<file>`）：
-  - **references/（16）**：translate-prompt.md、adjudicate-prompt.md、evaluate-accuracy.md、evaluate-translationese.md、evaluate-ai-tone.md、evaluate-readability.md、cold-reader.md、style-card.md、delivery-template.md、bilingual.md、unify.md、fix-loop.md、env-playbook.md、verbs.md、analysis.md、terminology.md。（terms.md 自 translator 拷贝种子至工作目录，非本目录资产。）
+  - **references/（17）**：translate-prompt.md、adjudicate-prompt.md、evaluate-accuracy.md、evaluate-translationese.md、evaluate-ai-tone.md、evaluate-readability.md、cold-reader.md、pm-review.md、style-card.md、delivery-template.md、bilingual.md、unify.md、fix-loop.md、env-playbook.md、verbs.md、analysis.md、terminology.md。（terms.md 自 translator 拷贝种子至工作目录，非本目录资产。）
   - **scripts/（13，运行时封闭集）**：segment/、verify-mech.mjs、status.mjs、merge.mjs、derive-bilingual.mjs、consistency.mjs、termbase.mjs、final-gate.mjs、probe.mjs、handoff.mjs、word-counter.mjs、import-draft.mjs、cli-guard.mjs。**调用一律真实路径**——经 .claude/skills 等 symlink 调用会被 cli-guard 拒绝（exit 4，防静默 no-op）。另有 `test/`（开发期测试资产，判据契约登记于其 README）。
 - 工作目录 `xl-translator/<title>/`（refined-stock 仓库根下）；文件命名遵循下方命名三条红线，status/final-gate 按脚本内建 glob 工作。
 - 命名三条红线：①中间产物禁止以 `-zh.md` 结尾；②禁止 `summary-/talk-/merge-/final-/recommendation-` 前缀；③唯一交付物 `translated-<title>-zh.md` 由终检 PASS 原子改名产生（PASS 前全目录不得命中发布模式）；`translated-<title>-bilingual.md` 为 PASS 后只读派生视图（非交付物，永不以 `-zh.md` 结尾）。
@@ -87,14 +87,14 @@ author: Yiyue31
 ### Step 9 全稿通读与验收准备 `[subagent×1-2 + 主]`（终检之前）
 - 终稿**冷读者** subagent ×1-2（prompt = `references/cold-reader.md`）：以读者身份对照**文风基准卡**通读全稿，找文风断裂/错误/跨章不一致；分段接力与多名独立通读细则见该 prompt。台账覆盖行格式冻结：`- chunk <NN>: sha <12hex>`（终检对账）。
 - **发现分流**：错误类→Step 7 修复闭环；文风类→统稿式定点修 + 接缝复查 + 冷读者复核；**发现清零（或复核通过）才放行**；定点修**计入统稿轮 ≤2**（单套），超限转 PENDING-USER。
-- 主 agent PM 通读：**脚本化分层选样 ≥20%**（每 5 抽 1 + 升级/接缝必抽；final-gate 同规则重推导，漏抽即 FAIL）+ 标题快扫；结论写 `pm-review-<title>.md`（头部 `merged-sha: <12hex>` 锚不豁免 + 选样行 `- chunk <NN>: <实质结论>`——格式冻结）+ 步骤合规表（质量维度无 SKIPPED 合法标记）。
+- 主 agent PM 通读：**脚本化分层选样 ≥20%**（每 5 抽 1 + 升级/接缝必抽；final-gate 同规则重推导，漏抽即 FAIL）+ 标题快扫；结论写 `pm-review-<title>.md`（选样行 `- chunk <NN>@<12hex>: <实质结论>`——逐 chunk 锚，细则见 references/pm-review.md）+ 步骤合规表（质量维度无 SKIPPED 合法标记）。
 - 关卡：冷读发现清零（或复核通过）+ pm-review 落盘。
 
 ### Step 10 终检与交付 `[脚本]` ——**流程真正的最后一个动作**
 - `final-gate.mjs` **重执行一切确定性检查**（不信任何落盘日志）——判据 F1-F13 权威登记于 `scripts/test/README.md`。
 - 探针：伪审校单元由 status 队列经 `staging/` 同构注入（与真 chunk 同构，照单派发）。
-- 新鲜度：豁免 glob 精确到文件（**pm-review 的 merged-sha 内容锚不豁免**）；固定顺序 = 冷读发现清零 → pm-review 最后写 → 终检最后跑；mtime 只作 WARN，硬判 = 内容 sha + 重执行结果。
-- FAIL **半径分级**：单 chunk 根因 = scoped 重做（回 Step 6/7 + 接缝复查 + pm-review 重生成，其余成果保留）；全局根因（拼接 sha/完备性/探针未命中）= 全局作废重走；登记类 = 补登记重跑终检（不作废、不重审）；连续 ≥3 次 FAIL 转 PENDING-USER。
+- 新鲜度：豁免 glob 精确到文件（**pm-review 的逐 chunk 内容锚不豁免**）；固定顺序 = 冷读发现清零 → pm-review 最后写 → 终检最后跑；mtime 只作 WARN，硬判 = 内容 sha + 重执行结果。
+- FAIL **半径分级**：单 chunk 根因 = scoped 重做（回 Step 6/7 + 接缝复查 + pm-review 增量补读，其余成果保留）；全局根因（拼接 sha/完备性/探针未命中）= 全局作废重走；登记类 = 补登记重跑终检（不作废、不重审）；连续 ≥3 次 FAIL 转 PENDING-USER。
 - PASS → 脚本**原子改名**为 `translated-<title>-zh.md`（已存在交付物时拒绝覆盖——手修保护）→ REPORT 定稿（**交付物 sha 内容锚入 REPORT**）+ **交付摘要内联聊天输出**（按 `references/delivery-template.md`）。
 
 ## 横切机制

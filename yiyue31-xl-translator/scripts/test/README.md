@@ -8,6 +8,7 @@ xl-translator 脚本层的统一测试目录，与源码分离（源码在 `scri
 scripts/test/
 ├── run.sh                          # 统一入口：逐文件严格串行跑全部测试
 ├── README.md                       # 本文件
+├── pm-review-anchor.mjs            # 测试备具（D42-A）：给旧写法的 pm-review 补锚，只对 /tmp 拷贝跑——不是 CLI，不在运行时封闭集里
 ├── unit/                           # 单元层：程序化合成夹具（确定性，不落盘），钉死算法行为
 │   ├── segment.test.mjs            #   分段算法：fence 感知/拼接 sha/落带/R11-B/产物/CLI
 │   ├── status.test.mjs             #   状态机（M1b+S2③④⑤+S3③④+S3①②⑤守卫+S3b riders）：推导/双段契约/统一物化/stale/动词/计数器/预算/CLI/冻结窗硬门/fixer 闭环/双计数器/events 原子写/撕裂容错/suspend 同事务/mtime 对账/冷启动卡/人话同源/RAM·水位·symlink 守卫/合并追加·目录 fsync·session-end 生产者/A2 守卫 env 解析/E2 free locale/A3 守卫注行/A4 resume 消解/E3+Q3 fsync 容错无泄漏
@@ -150,7 +151,7 @@ SKILL.md Step 10 只保留指针与运行时纪律（半径分级/PENDING-USER/�
 | F7 | R23 精选表兑现（右值（左值）紧邻括注形态；无文件 = 无输入不报错） | 金句不兑现 | "R23" 用例 |
 | F8 | 标题双语锚硬判（fence 感知分母；中文行 + 次行锚逐字 + 级别序列；brief 关闭随披露跳过） | 锚漂移/删锚 | "标题锚" 两用例 |
 | F9 | G4 冷读覆盖矩阵（逐 chunk sha）+ pm-review 选样集重推导（每 5 抽 1 + 升级/接缝必抽；五维无 SKIPPED） | 挑软柿子/冷读缩水 | "G4" 用例 |
-| F10 | R15 pm-review 头部 merged-sha 锚不豁免 | 旧稿结论携入 | "R15" 用例 |
+| F10 | R15 pm-review 逐 chunk 内容锚不豁免（S46 / TC-G-02，2027-01-02）：每条选样行 `- chunk <NN>@<12hex>: <结论>` 带该 chunk 译文的 sha12，终检逐行比——缺锚 / 锚格式错 / 指向不存在的 chunk = global，锚过期 = scoped 该 chunk 并点名「行上 X ≠ 当前 Y」；头部的 merged-sha 不再参与判定；漏抽照旧按 G4 报 | 旧稿结论携入；一处改动让整份 pm-review 作废、非必抽行带着旧结论溜过 | "TG2-1" 至 "TG2-7"；测试备具 `pm-review-anchor.mjs`（D42-A，给旧写法的拷贝补锚）："TG2-8 / TG2-9" |
 | F11 | 探针命中（truth 比对源侧；每维度每 run ≥1；缺报告/未命中 = FAIL） | 审校有效性无证据 | "探针" 用例 |
 | F12 | 报告头三行机器解析（`sha:/model:/time:`(+`sec:` 表)——status.mjs `parseReportHead` 同源） | 头部契约漂移 | status 用例（S2② 头三行解析） |
 | F13 | C4 抽核（S2②）：dispatch 事件 `detail` 携带的 c4 口径 × 当前报告 sha 表一致（或被更晚同单元派发/invalidate 取代）；随机抽 ≥3、`--seed N` 同 seed 同抽样；结果落 events detail | 口径漂移/偷换单元/报告未 certify 所派发内容 | final-gate 用例（S2② C4 抽核） |
@@ -379,7 +380,7 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 | TF2 | status 判"交付物在场"与"双语版在场"直接判路径、不把标题拼进正则：标题带成对的括号 / 方括号照常判在场，带不成对的括号不抛错 | 标题带括号时永远判未交付，或 status 崩 | `TF2-` 起 |
 | TF3 | 终检沿用人工段：比行之前去掉行尾的 `\r`——CRLF 旧件照常找到边界、只沿用人工段（逐字节，含 CRLF）；LF 旧件行为不变 | CRLF 旧件把整个旧机器段当人工段沿用 | `TF3-` 起 |
 | TF4 | glossary 判分隔行的三处同一条：首列去掉所有空白后只含短横与冒号；去空白只去空白 | 带内部空白的分隔行让表头行成幻影条目 | `TF4-` 起 |
-| TF5 | 钉子：`HTML_TAG_RE` 剥大写 / 混合大小写的 HTML 标签；TE7-10 认事实不认字面（导入的次序与引号不限、命名空间导入也算；第二份围栏正则按正则字面量认） | 有人把标签类改成只认小写却没人红；无害改写误红、点号写法的第二份漏网 | `TF5-` 起、TE7-10 |
+| TF5 | 钉子：`HTML_TAG_RE` 剥大写 / 混合大小写的 HTML 标签；TE7-10 认事实不认字面（导入的次序与引号不限、命名空间导入也算，混用与分两条 import 也算（TC-G-04 / S48）；第二份围栏正则按正则字面量认） | 有人把标签类改成只认小写却没人红；无害改写误红、点号写法的第二份漏网 | `TF5-` 起、TE7-10 |
 
 用例实际所在（2027-01-01）：TF2-1、TF2-2 在 unit/status.test.mjs（TC-F-02）；TF3-1、TF3-2 在 unit/final-gate.test.mjs（TC-F-03）；TF4-1 至 TF4-3 在 unit/termbase.test.mjs（TC-F-04）；TF5-1 在 unit/termbase.test.mjs、TE7-10（改写，不是新增）在 unit/handoff.test.mjs（TC-F-05；同日整批评估之后订正过一次——它认正则字面量的扫描器原先排除反引号，``` 围栏正则的第二份抓不住，是一处假绿：现在不排除，并拿样例自检扫描器取得到两种围栏的字面量，条数不变）；TF1 无用例（文档卡：人工核对 + sizes 档 2）。没有新增测试文件，没有新增 CLI。条数 583 → 591（status +2、final-gate +2、termbase +4、handoff 不变）。
 

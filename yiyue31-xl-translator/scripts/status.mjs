@@ -632,7 +632,7 @@ export function deriveState(inv) {
   //    是标签时另一方成了唯一保留方；三方以上时归属方会从标签方后移到第一个正文方（标签方那处不是术语括注）——首现归属的
   //    规则不变。findDuplicateKeeps 本身与 inv.annotationKeeps 不动；译文缺失 → 空集。
   // 这里只提示 + 把违规方的阶段派生回 adjudicate（回 Step 4 删标记），硬判在终检第 6.5 段。
-  // 为什么前移：只靠终检，重复要拖到冻结窗之后才暴露，修一次要走 fixer → delta 重审 → 冷读刷新 → pm-review 重生成。
+  // 为什么前移：只靠终检，重复要拖到冻结窗之后才暴露，修一次要走 fixer → delta 重审 → 冷读刷新 → pm-review 增量补读。
   const exempt = inv.specialPhraseEns ?? new Set();
   const { cross } = findDuplicateKeeps(
     [...(inv.annotationKeeps ?? new Map())].map(([nn, keep]) => {
