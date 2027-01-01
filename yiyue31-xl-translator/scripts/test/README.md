@@ -385,6 +385,19 @@ E5 审计集口径：agent 步调产物（reviews/adjudications/translated-chunk
 用例实际所在（2027-01-01）：TF2-1、TF2-2 在 unit/status.test.mjs（TC-F-02）；TF3-1、TF3-2 在 unit/final-gate.test.mjs（TC-F-03）；TF4-1 至 TF4-3 在 unit/termbase.test.mjs（TC-F-04）；TF5-1 在 unit/termbase.test.mjs、TE7-10（改写，不是新增）在 unit/handoff.test.mjs（TC-F-05；同日整批评估之后订正过一次——它认正则字面量的扫描器原先排除反引号，``` 围栏正则的第二份抓不住，是一处假绿：现在不排除，并拿样例自检扫描器取得到两种围栏的字面量，条数不变）；TF1 无用例（文档卡：人工核对 + sizes 档 2）。没有新增测试文件，没有新增 CLI。条数 583 → 591（status +2、final-gate +2、termbase +4、handoff 不变）。
 
 
+## TC-G 判据（术语一致性改进批 G：真实运行报上来的两处 + 收尾的小项——冻结窗里原样重派不记轮、pm-review 逐 chunk 锚与增量补读、内存守卫的早退出口补两项、三处小项）
+
+实现分布：`scripts/status.mjs`（`lastFreezeBatch` / `newFreezeUnits` 两个纯函数、`dispatchEventsBatch` 的第 4 参 `countRound`、硬门改序、`state.freezeRedispatch` 与人话那一句——TG1；`finishTail` 与守卫早退分支——TG3）；`scripts/final-gate.mjs`（`parsePmReview` 多返回的 `anchors`、R15 逐行判——TG2）；`SKILL.md` 三行与封闭集、`references/pm-review.md`（增量补读的规程与局限——TG2）；测试备具 `scripts/test/pm-review-anchor.mjs`（D42-A：给旧写法的 /tmp 拷贝补锚——TG2）；TG4 只动文案、测试与说明——`scripts/verify-mech.mjs` 的两条"译文独有"告警、`scripts/test/unit/handoff.test.mjs` 的 TE7-10（`missingFenceImports`）、`scripts/test/run.sh` 头部与本文件"怎么跑"的布局要求。
+
+| # | 判据 | 防什么 | 钉死用例 |
+|---|------|--------|----------------------------------|
+| TG1 | 冻结窗里只有"含上一个已记轮的冻结批之外的单元（身份带正文 sha）"的派发才记一轮补审轮；同一轮重派不记、人话写明、2/2 时放行；硬门对有新单元的派发照旧 | 手滑重派或中止后原样重派烧掉 ≤2 的硬门，逼出用户裁决与手工补做 | `TG1-` 起（含 wsp 事件流节选） |
+| TG2 | pm-review 每条选样行带该 chunk 译文的 sha，逐行比；锚过期只红那一个 chunk 并点名；行上没锚、指向不存在的 chunk 是全局 FAIL；头部不再有 merged-sha | 一处改动让整份 pm-review 重写；没变的 chunk 的结论被扔掉；非必抽行带着旧结论溜过 | `TG2-` 起 |
+| TG3 | 内存守卫拒绝派发时，mtime 对账与人话自检在渲染之前做，告警进写出的 status.md，人话与 `--json` 同源；退出码仍 4 | 机器吃紧时的那份 status.md 缺"谁比谁新" | `TG3-` 起 |
+| TG4 | 混用导入写法不误红，"只导入一条 / 有命名空间没用上"仍红；「译文独有代码」的告警对预期情形不再写"疑似误改"；整套要在 monorepo 根的布局下跑 | 少见写法误红；预期的补围栏被写成疑似误改；单拷一个目录白撞一次 | TE7-10（改写，不是新增）+ 文案人工核对 |
+
+用例实际所在（2027-01-02）：TG1-1 至 TG1-6 在 unit/status.test.mjs（TC-G-01；GR3 纯函数那条另加了一句第 4 参的断言）；TG2-1 至 TG2-9 在 unit/final-gate.test.mjs（TC-G-02；TG2-8 / TG2-9 验的是测试备具 `pm-review-anchor.mjs`）；TG3-1、TG3-2 在 unit/status.test.mjs（TC-G-03）；TG4 不新增用例——TE7-10 是改写（TC-G-04，在 unit/handoff.test.mjs）。整套 `bash scripts/test/run.sh` 2027-01-02 在 `20bdd4b` 的内容上实跑：exit 0、607 / 607（15 个文件，严格串行；开工基线 591）。
+
 ## 维护规约
 
 1. 新脚本的测试进对应层：算法行为 → `unit/<模块>.test.mjs`；真实文档回归按被测对象选型——**尺寸角色型**（segment 类）→ `regression/fixtures/<类>/<类>-NN.md` 单文件夹具；**行为场景型**（merge/final-gate 类）→ `regression/fixtures/<模块>/<场景>/case-NN/` 工作目录快照夹具。两者都目录自动发现、固定判据表先登记后编码（首个场景型 = merge，M1-M7，见上节）。
