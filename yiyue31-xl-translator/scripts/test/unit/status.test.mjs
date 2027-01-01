@@ -18,6 +18,7 @@
 //     mtime 晚于末事件也不出对账 WARN；未交付照出与其余计数器的钉子（TE4-3 / 4）
 //     TC-F-02（S41，2026-12-31）：交付物与双语版在场直接判路径，标题含正则元字符时照常判（TF2-1 / TF2-2，改前红）
 //     TC-G-03（S47，2027-01-02）：守卫的早退出口也走收尾尾巴——mtime 对账 WARN 与人话自检在渲染之前（TG3-1 改前红 / TG3-2 反例与不变量）
+//     TC-G-01（S45，2027-01-02）：冻结窗补审轮按"新单元"记——同一轮原样重派不记轮、人话写明、2/2 时放行（TG1-1 至 TG1-6，含 wsp 事件流节选）
 //
 // 夹具程序化生成：segment.run 真跑出 chunks+manifest（min/max 调小造多 chunk 小文档），
 // 再手工补 translated/adjudication/reviews/verify-results/events 模拟各阶段。
@@ -51,6 +52,8 @@ import {
   plainSelfCheck,
   fingerprint,
   dispatchEventsBatch,
+  lastFreezeBatch,
+  newFreezeUnits,
   availableRamMb,
   ctxPctFromEnv,
   parseGuardEnv,
@@ -1412,6 +1415,8 @@ test("GR3 ENG-1 dispatchEventsBatch 纯函数：冻结 = dispatch×N + freeze-ro
   const plain = dispatchEventsBatch(q, dispatch, false);
   assert.equal(plain.length, 2);
   assert.ok(plain.every((e) => e.ev === "dispatch"), "非冻结无 freeze-round");
+  const reDispatch = dispatchEventsBatch(q, dispatch, true, false);
+  assert.ok(reDispatch.length === 2 && reDispatch.every((e) => e.ev === "dispatch"), "冻结窗里同一轮重派（countRound=false，S45）：只有 dispatch，没有 freeze-round 收尾");
 });
 
 test("GR3 ENG-1 集成：冻结窗 dispatch → events 末条 freeze-round、此前恰为本批 dispatch（同批原子落流）", () => {
@@ -1430,6 +1435,162 @@ test("GR3 ENG-1 集成：冻结窗 dispatch → events 末条 freeze-round、此
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------- TC-G-01（S45）：冻结窗补审轮按"新单元"记 ----------
+// 为什么：硬门（≤2 轮）防的是"冻结窗里同一处一轮又一轮地补审"的空转，不是手滑或审校中止后的原样重派——
+// wsp 那次重派 6 秒内烧掉硬门，逼出用户裁决与手工补做。
+
+// wsp 的 events.jsonl 节选（第 188–214 行，1 起）：原样取 t / ev / nn / dim / sec 与 detail 里的 sha（判法不读 detail 的其余字段），
+// freeze-round 取 units。两批 12 个单元逐条相同；第一批首条 .095、其余 .096，第二批首条 .347、其余 .348——同一批跨毫秒，
+// 按时间戳取"同批"每批会漏 1 个。
+const WSP_EXCERPT = [
+  ["2026-11-05T15:39:05.078Z", "merge"],
+  ["2026-11-05T15:41:19.095Z", "dispatch", 1, "accuracy", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 1, "translationese", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 1, "ai-tone", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 1, "readability", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 3, "accuracy", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 3, "translationese", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 3, "ai-tone", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 3, "readability", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 4, "accuracy", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 4, "translationese", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 4, "ai-tone", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:19.096Z", "dispatch", 4, "readability", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:19.096Z", "freeze-round", 12],
+  ["2026-11-05T15:41:25.347Z", "dispatch", 1, "accuracy", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 1, "translationese", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 1, "ai-tone", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 1, "readability", "s1", "8cf2833475eb"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 3, "accuracy", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 3, "translationese", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 3, "ai-tone", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 3, "readability", "s1", "5155f583bbf0"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 4, "accuracy", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 4, "translationese", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 4, "ai-tone", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:25.348Z", "dispatch", 4, "readability", "s5", "2808f1b1fccb"],
+  ["2026-11-05T15:41:25.348Z", "freeze-round", 12],
+];
+const wspEvents = WSP_EXCERPT.map(([t, ev, a, b, c, sha]) =>
+  ev === "dispatch" ? { t, ev, nn: a, dim: b, sec: c, detail: JSON.stringify({ sha }) } : ev === "freeze-round" ? { t, ev, units: a } : { t, ev },
+);
+const idsOf = (evs) => evs.filter((e) => e.ev === "dispatch").map((e) => ({ nn: e.nn, dim: e.dim, sec: e.sec, sha: JSON.parse(e.detail).sha }));
+const WSP_FIRST = idsOf(wspEvents.slice(1, 13)); // 第一批（其前是第 188 行的 merge 事件）
+const WSP_SECOND = idsOf(wspEvents.slice(14, 26)); // 第二批：与第一批逐条相同的重派
+const THROUGH_FIRST = wspEvents.slice(0, 14); // 喂到第一条 freeze-round（含）
+const freezeRoundsOf = (dir) => readEvents(dir).filter((e) => e.ev === "freeze-round").length;
+// 冻结窗里再点名修一次（与 freezeFix 的改法不同，sha 再变）
+function freezeFixAgain(dir, mark) {
+  const tp = path.join(dir, "translated-chunks", "translated-chunk-01.md");
+  fs.writeFileSync(tp, fs.readFileSync(tp, "utf-8").replace("段二：数字 42", `段二：数字 42（点名修复${mark}）`), "utf-8");
+  const vr = JSON.parse(fs.readFileSync(path.join(dir, "verify-results.json"), "utf-8"));
+  vr.results.find((x) => x.nn === 1).translationSha = sha12Of(tp);
+  fs.writeFileSync(path.join(dir, "verify-results.json"), JSON.stringify(vr), "utf-8");
+}
+// 推到"两轮已记、上一批是 mark 那一版"的状态：第 1 轮派 s2 × 4 维 → 同一处再修 → 第 2 轮（sha 变了，算新的一轮）
+function toTwoRounds(dir) {
+  pushToFreeze(dir);
+  freezeFix(dir);
+  assert.equal(run(dir, { verb: "dispatch" }).exitCode, 0, "前置：第 1 轮派发");
+  freezeFixAgain(dir, "·二");
+  assert.equal(run(dir, { verb: "dispatch" }).exitCode, 0, "前置：第 2 轮派发");
+  assert.equal(freezeRoundsOf(dir), 2, "前置：两轮都记了");
+}
+
+test("TG1-1 【改前红】冻结窗里同一批原样重派不记轮：连派两次，freeze-round 恰 1 条（改前 2 条）；重派照样物化与落 dispatch 事件；人话那句在场，--json 的 state.freezeRedispatch 同出", () => {
+  const dir = makeWorkdir(1);
+  try {
+    pushToFreeze(dir);
+    freezeFix(dir);
+    let r = run(dir, { verb: "dispatch" });
+    assert.equal(r.exitCode, 0);
+    assert.equal(r.queue.q.length, 4, "s2 × 4 维补审单元");
+    assert.equal(freezeRoundsOf(dir), 1, "第一批照记一轮");
+    assert.equal(r.state.freezeRedispatch, undefined, "第一批不是重派——没有这个字段（--json 不多出键）");
+    assert.ok(!r.statusText.includes("同一轮重派"), "第一批的人话没有那句");
+    r = run(dir, { verb: "dispatch" });
+    assert.equal(r.exitCode, 0, "重派照常");
+    assert.equal(fs.readdirSync(path.join(dir, "staging")).length, 4, "重派照样物化 4 个单元");
+    assert.equal(freezeRoundsOf(dir), 1, "同一轮重派不记轮：freeze-round 仍恰 1 条（改前 2 条）");
+    assert.equal(readEvents(dir).filter((e) => e.ev === "dispatch").length, 8, "重派的 4 条 dispatch 事件照落");
+    assert.equal(r.state.counters.freezeRounds, 1, "--json：计数器不涨");
+    assert.deepEqual(r.state.freezeRedispatch, { units: 4, round: 1 }, "--json：同一轮重派的事实");
+    assert.ok(r.statusText.includes("本轮 4 个单元都是第 1 轮已派过的——同一轮重派，不占冻结窗补审轮（已 1/2）"), "人话那句在场：\n" + r.statusText.split("\n").filter((l) => l.includes("冻结窗") || l.includes("补审轮")).join("\n"));
+    assert.ok(!r.state.warnings.some((w) => w.includes("人话自检失配")), "人话自检没有失配：" + JSON.stringify(r.state.warnings));
+    assert.ok(!r.state.warnings.some((w) => w.includes("同一轮重派")), "这不是告警——不进 warnings");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TG1-2 判新单元（不记的边界）：顺序变了集合没变、重派子集、记过之后再派整批 → 都不算新单元；第一批之前事件流里已有非冻结窗的派发 → 第一批照记", () => {
+  assert.deepEqual(newFreezeUnits(THROUGH_FIRST, [...WSP_SECOND].reverse()), [], "顺序变了集合没变 → 不记");
+  assert.deepEqual(newFreezeUnits(THROUGH_FIRST, WSP_SECOND.slice(0, 4)), [], "重派子集 → 不记");
+  assert.deepEqual(newFreezeUnits(wspEvents, WSP_FIRST), [], "记过两轮之后再派整批（与上一批相同）→ 不记");
+  const nonFreeze = DIMS.map((dim, i) => ({ t: "2026-11-05T15:00:00.000Z", ev: "dispatch", nn: 1, dim, sec: null, detail: JSON.stringify({ sha: "whole" + i }) }));
+  assert.equal(lastFreezeBatch(nonFreeze), null, "没有 freeze-round → 没有上一批");
+  assert.deepEqual(newFreezeUnits(nonFreeze, WSP_FIRST), WSP_FIRST, "第一批冻结派发之前已有非冻结窗的派发 → 照记（12 个都是新单元）");
+});
+
+test("TG1-3 判新单元（记的边界）：同一处修了（sha 变）再派 → 记；预放的裸 freeze-round、凑不齐的上一批 → 当没有上一批，照记", () => {
+  const fixed = WSP_SECOND.map((u, i) => (i === 0 ? { ...u, sha: "ffffffffffff" } : u));
+  assert.deepEqual(newFreezeUnits(THROUGH_FIRST, fixed), [fixed[0]], "12 个里只有一处修了 → 那一处是新单元，记一轮");
+  const bare = [{ ev: "freeze-round", units: 4 }, { ev: "freeze-round", units: 4 }];
+  assert.equal(lastFreezeBatch(bare), null, "裸 freeze-round 前面没有 dispatch → 没有上一批");
+  assert.deepEqual(newFreezeUnits(bare, WSP_SECOND), WSP_SECOND, "→ 全是新单元，照记");
+  const short = [{ ev: "dispatch", nn: 1, dim: "accuracy", sec: "s1", detail: JSON.stringify({ sha: "aaaaaaaaaaaa" }) }, { ev: "freeze-round", units: 4 }];
+  assert.equal(lastFreezeBatch(short), null, "紧邻的 dispatch 不足 units 条 → 没有上一批");
+  assert.deepEqual(newFreezeUnits(short, WSP_SECOND), WSP_SECOND, "→ 照记");
+  const gapped = [...wspEvents.slice(1, 13), { ev: "resume" }, { ev: "freeze-round", units: 12 }];
+  assert.equal(lastFreezeBatch(gapped), null, "freeze-round 之前紧邻的不全是那 12 条 dispatch → 没有上一批");
+  assert.deepEqual(newFreezeUnits(gapped, WSP_SECOND), WSP_SECOND, "→ 照记");
+});
+
+test("TG1-4 硬门改序：2/2 时原样重派放行（不 exit 3、不再记轮，人话写「已 2/2」）；上一轮里同一处修了再派 → sha 变了，算第 2 轮", () => {
+  const dir = makeWorkdir(1);
+  try {
+    toTwoRounds(dir);
+    const r = run(dir, { verb: "dispatch" });
+    assert.equal(r.exitCode, 0, "2/2 时原样重派放行（改前 exit 3）：" + JSON.stringify(r.errors));
+    assert.equal(fs.readdirSync(path.join(dir, "staging")).length, 4, "照常物化");
+    assert.equal(freezeRoundsOf(dir), 2, "不再记轮");
+    assert.ok(!fs.existsSync(path.join(dir, "pending.md")), "没有 pending.md");
+    assert.deepEqual(r.state.freezeRedispatch, { units: 4, round: 2 }, "--json：第 2 轮的重派");
+    assert.ok(r.statusText.includes("本轮 4 个单元都是第 2 轮已派过的——同一轮重派，不占冻结窗补审轮（已 2/2）"), "人话那句带「已 2/2」");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TG1-5 硬门照旧：2/2 时有新单元（同一处又修了一次）→ exit 3 + pending.md + 不物化 + 不追加事件", () => {
+  const dir = makeWorkdir(1);
+  try {
+    toTwoRounds(dir);
+    freezeFixAgain(dir, "·三");
+    const before = readEvents(dir).length;
+    const r = run(dir, { verb: "dispatch" });
+    assert.equal(r.exitCode, 3, "有新单元且已 2 轮 → 硬门拒绝");
+    assert.ok(fs.readFileSync(path.join(dir, "pending.md"), "utf-8").includes("冻结窗补审轮超限"), "pending.md 上报");
+    assert.equal(readEvents(dir).filter((e) => e.ev === "dispatch").length, 8, "不追加派发事件");
+    assert.equal(freezeRoundsOf(dir), 2, "不记轮");
+    assert.ok(readEvents(dir).length > before && readEvents(dir).some((e) => e.ev === "suspend"), "只落 suspend 事件");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TG1-6 真实数据：wsp 事件流的节选喂纯函数——第一批记；其后的原样重派不记（按位置取上一批，不按时间戳）", () => {
+  assert.deepEqual(newFreezeUnits(wspEvents.slice(0, 1), WSP_FIRST), WSP_FIRST, "只喂到第一批之前，再派第一批 → 12 个都是新单元，记");
+  assert.deepEqual(newFreezeUnits(THROUGH_FIRST, WSP_SECOND), [], "喂到第一条 freeze-round，再派第二批（与第一批逐条相同）→ 不记");
+  const prev = lastFreezeBatch(THROUGH_FIRST);
+  assert.equal(prev?.length, 12, "上一批 = 第一批的 12 条");
+  assert.equal(prev[0].t, "2026-11-05T15:41:19.095Z", "按位置取：跨毫秒的首条也在上一批里");
+  assert.notEqual(prev[0].t, prev.at(-1).t, "夹具自检：这一批确实跨毫秒（按时间戳取会漏掉首条）");
+  const last = lastFreezeBatch(wspEvents);
+  assert.equal(last?.length, 12, "整段喂完 → 上一批是第二批");
+  assert.equal(last[0].t, "2026-11-05T15:41:25.347Z", "第二批同样跨毫秒（首条 .347，其余 .348）");
 });
 
 test("GR4 ENG-2 目录 fsync：appendEvents 后对 events.jsonl 所在目录有 fsync 调用（行为级断言）", () => {

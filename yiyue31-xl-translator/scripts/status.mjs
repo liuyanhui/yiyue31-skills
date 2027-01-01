@@ -138,7 +138,8 @@ export function appendEvents(dir, events) {
 // dispatch 批事件与 freeze-round 轮记原为两次 appendEvents——两追加窗之间崩溃，可使冻结窗
 // ≤2 硬门超格一格（freeze-round 落而 dispatch 未落，或反之）。合并为单批事件数组（冻结窗时
 // 末尾追加一条 freeze-round），run() 一次 appendEvents 原子落流——双追加窗关闭。
-export function dispatchEventsBatch(q, dispatch, inFreeze) {
+// countRound（S45）：冻结窗里这一批不记轮（同一轮重派）时传 false——只落 dispatch 事件，不收尾 freeze-round。
+export function dispatchEventsBatch(q, dispatch, inFreeze, countRound = true) {
   const evs = q.map((u, i) => ({
     ev: "dispatch",
     nn: u.nn,
@@ -146,8 +147,43 @@ export function dispatchEventsBatch(q, dispatch, inFreeze) {
     sec: u.sec ?? null,
     detail: JSON.stringify(dispatch[i].c4),
   }));
-  if (inFreeze) evs.push({ ev: "freeze-round", units: q.length });
+  if (inFreeze && countRound) evs.push({ ev: "freeze-round", units: q.length });
   return evs;
+}
+
+// ---------- S45（TC-G-01）：冻结窗补审轮按"新单元"记 ----------
+// 为什么：硬门（≤2 轮）防的是"冻结窗里同一处一轮又一轮地补审"的空转，不是防手滑或审校中止后的原样重派——
+// wsp 那次重派 6 秒内烧掉硬门，逼出用户裁决与手工补做。同一轮的重派是同一轮。
+
+// 上一个已记轮的冻结批 = 事件流里最后一条 freeze-round 之前、紧邻的那 units 条 dispatch 事件（freeze-round 自带 units）。
+// 按位置取，不看时间戳：appendEvents 给每条事件各取一次毫秒时间，同一批会跨毫秒（wsp 两批都跨了）。
+// 紧邻的 dispatch 不足 units 条（流被改写、用例里预放的裸事件）→ 当作没有上一批（null）。
+export function lastFreezeBatch(events) {
+  let last = -1;
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i]?.ev === "freeze-round") { last = i; break; }
+  }
+  const units = last < 0 ? 0 : Number(events[last].units);
+  if (!Number.isInteger(units) || units <= 0) return null;
+  const batch = events.slice(Math.max(0, last - units), last);
+  return batch.length === units && batch.every((e) => e?.ev === "dispatch") ? batch : null;
+}
+
+// 单元的身份 = (nn, dim, sec, sha)：sha 是单元正文的 sha12（派发事件 detail 里 c4 的 sha）。带上 sha，同一处修了再派就算新的一轮。
+const unitKey = (nn, dim, sec, sha) => JSON.stringify([nn ?? null, dim ?? null, sec ?? null, sha ?? null]);
+const eventUnitKey = (e) => {
+  let sha = null;
+  try { sha = JSON.parse(e.detail)?.sha ?? null; } catch { sha = null; } // detail 读不出 sha → 记 null：与这次要派的单元不相等，照记一轮（宁多勿漏）
+  return unitKey(e.nn, e.dim, e.sec, sha);
+};
+
+// 这次要派的单元（current：[{ nn, dim, sec, sha }]）里，上一个已记轮的冻结批之外的单元——非空才记一轮、才受硬门约束。
+// 没有上一批（第一批、上一批认不出）→ 全算新单元。
+export function newFreezeUnits(events, current) {
+  const prev = lastFreezeBatch(events);
+  if (!prev) return current.slice();
+  const seen = new Set(prev.map(eventUnitKey));
+  return current.filter((u) => !seen.has(unitKey(u.nn, u.dim, u.sec, u.sha)));
 }
 
 // ---------- S3①② 守卫信号（RAM / 上下文水位） ----------
@@ -259,7 +295,8 @@ function reconcileSuspend(dir, events, pendingExists) {
 // - mechanicalRejects: 自最近一次 verify-pass 后的 reject 数（pass 即用途重置点）
 // - reviewRounds:      修复环轮（S2④：fix 事件派生——每 chunk ≤3，超限停该 chunk 登 residue）
 // - freezeRounds:      冻结窗补审轮（S2③：freeze-round 事件派生——项目级 ≤2 硬门；一轮 =
-//                      冻结窗内一次补审派发批；与 reviewRounds 分开计数，P1 并行不挤占）
+//                      冻结窗内含新单元的一次补审派发批（S45：同一轮原样重派不落 freeze-round）；
+//                      与 reviewRounds 分开计数，P1 并行不挤占）
 // - escalations:       累计升级次数（跨轮不重置——G6 条款 3）
 // - sinceSessionEnd:   预算计数窗口
 export function deriveCounters(events) {
@@ -1156,6 +1193,8 @@ export function plainLines(dir, inv, state, queue, opts = {}) {
       L.push(`全部 ${total} chunk 过审，当前全局阶段：${state.global}，已耗时 ${elapsedH}h。下次对我说：继续翻译 ${state.title}。`);
     }
     if (FREEZE_STAGES.includes(state.global)) L.push(`内容冻结窗已开启（统稿完成后）：pm-review 类发现只登记不修（用户点名才修）；补审轮 ${state.counters.freezeRounds}/${FREEZE_ROUND_MAX}（项目级硬门）。`);
+    // S45：同一轮重派不记轮——人话写明（事实在 state.freezeRedispatch，--json 同出；不是告警）
+    if (state.freezeRedispatch) L.push(`本轮 ${state.freezeRedispatch.units} 个单元都是第 ${state.freezeRedispatch.round} 轮已派过的——同一轮重派，不占冻结窗补审轮（已 ${state.freezeRedispatch.round}/${FREEZE_ROUND_MAX}）。`);
   } else if (cur) {
     L.push(`第 ${cur.nn}/${total} chunk（${stageCn(cur.stage)}），已完成 ${done}/${total}，已耗时 ${elapsedH}h，预计剩余 ~${remainUnits} 单元（M3 前基线 ${UNITS_PER_CHUNK} 单元/chunk）。下次对我说：继续翻译 ${state.title}。`);
   }
@@ -1433,7 +1472,12 @@ export function run(dir, opts = {}) {
     // S2③ 冻结窗补审轮硬门（项目级 ≤2）：超限拒绝本轮补审派发——非零退出 + pending.md 上报
     // （统稿完成后内容冻结，补审轮已尽须用户裁决；residue/冻结窗发现只登记的口径见 SKILL.md Step 8）
     const inFreeze = FREEZE_STAGES.includes(state.global);
-    if (inFreeze && state.counters.freezeRounds >= FREEZE_ROUND_MAX) {
+    // S45（TC-G-01）：冻结窗里这次要派的单元中，有"上一个已记轮的冻结批"之外的单元才算新一轮（身份带正文 sha——同一处修了再派
+    // 算新的一轮）；同一轮的原样重派不记轮、也不受硬门约束。sha 在物化之前用 unitText 算——硬门的判定仍在物化之前。
+    const newUnits = inFreeze
+      ? newFreezeUnits(readEvents(dir), queue.q.map((u) => ({ nn: u.nn, dim: u.dim, sec: u.sec ?? null, sha: sha12(unitText(dir, u.nn, u.sec) ?? "") })))
+      : null;
+    if (inFreeze && newUnits.length > 0 && state.counters.freezeRounds >= FREEZE_ROUND_MAX) {
       suspendTxn(dir, `type: pending-user\n原因：冻结窗补审轮超限（已 ${state.counters.freezeRounds} 轮，硬门 ≤${FREEZE_ROUND_MAX}，S2③）——统稿完成后内容冻结，pm-review 类发现只登记不修；用户点名修复的补审轮已尽，须用户裁决（菜单：①继续（换模型/调参）②手修后说"继续翻译"③说"停止翻译"封存）\n`, { detail: `freeze-rounds:${state.counters.freezeRounds}` });
       return { exitCode: 3, errors: [`冻结窗补审轮 ${state.counters.freezeRounds}/${FREEZE_ROUND_MAX} 已达硬门——拒绝补审派发，已写 pending.md 上报（S2③）`] };
     }
@@ -1471,7 +1515,10 @@ export function run(dir, opts = {}) {
       // S2②：dispatch 事件携带 c4 detail（JSON——final-gate 抽核对象；events 禁补记，只在物化时落）。
       // S2③：冻结窗内补审派发批记一轮（freeze-round 事件——计数器事实源，脚本落流禁人工补记）。
       // ENG-1：两批合并 dispatchEventsBatch 单次 appendEvents 原子落流（双追加窗关闭）
-      appendEvents(dir, dispatchEventsBatch(queue.q, queue.dispatch, inFreeze));
+      // S45：同一轮重派（没有新单元）不记轮；人话与 --json 用 state.freezeRedispatch 写明（不是告警，不进 warnings）
+      const countRound = newUnits == null || newUnits.length > 0;
+      appendEvents(dir, dispatchEventsBatch(queue.q, queue.dispatch, inFreeze, countRound));
+      if (inFreeze && !countRound) state.freezeRedispatch = { units: queue.q.length, round: state.counters.freezeRounds };
     }
   }
   // ENG-4：预算收尾也产 session-end（R14 计数器跨会话复位自此才真正工作——此前只渲染退出点
