@@ -5,7 +5,7 @@
 //   - enVariants：单复数归一（+s / +es / y→ies）
 //   - projectionFor：词边界匹配（agent 不误中 agentic）/ 大小写不敏感 / 复数命中 / 未出现不收 / 围栏代码块豁免（``` 与 ~~~ 两种——~~~ 是
 //     TC-E-08 / S38.3 加的，TE7-4 / TE7-8 / TE7-10）
-//     TC-F-05（S44，2026-12-31）：TE7-10 改写——导入的断言认任一次序与两种引号（命名空间导入也算），"不留第二份"认代码里的正则字面量
+//     TC-F-05（S44，2026-12-31）：TE7-10 改写——导入的断言认任一次序与两种引号（命名空间导入也算），"不留第二份"认代码里的正则字面量（2027-01-01 整批评估后订正：字面量里的反引号不排除）
 //   - renderProjection：别名 `|` 渲染并经 parseProjection 回环（`::` 连接会被解析方并入 zh——2026-09-04 实证）
 //   - tailSegment：末段回取 300-500 字窗口
 //   - renderContext：首 chunk 缺省 / 邻未过审缺省 / fresh 附 sha 锚
@@ -504,8 +504,31 @@ test("TE7-8 【改前绿·钉子】projectionFor：~~~ 围栏外散文里的词�
 test("TE7-10 【钉子】handoff.mjs 取 S32 共用件的两条围栏常量、不留第二份：从 ./termbase.mjs 导入 FENCE_BACKTICK_RE 与 FENCE_TILDE_RE（具名导入的次序与引号不限，命名空间导入也算），代码里的正则字面量都不含围栏", () => {
   const src = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "handoff.mjs"), "utf-8");
   // 注释行不算（注释里可以提到围栏）
-  const code = src.replace(/^\s*\/\/.*$/gm, "");
+  const stripComments = (text) => text.replace(/^\s*\/\/.*$/gm, "");
+  // "第二份"= 代码里的正则字面量含三个反引号或三个波浪号，不再只认"围栏后面紧跟 ["的字面形式（点号写法 /^```(.+?)```$/s 原先抓不住）。
+  // 字面量粗取：一个 / 到同一行下一个未转义的 /，跳过转义与字符类，不跨 " 与 '（handoff.mjs :123 的字符串字面量 "```" 是渲染围栏用的，不是正则）。
+  // 反引号不能排除：``` 围栏正则一定含反引号，排了它、这一半的第二份就永远抓不住（批 F 整批评估的发现）。
+  // 类里的 [ 写成 [\]：免得与收尾的 ] 看混——多写一个 ] 就扫不到任何普通字面量，只有靶子全绿时才看得出。
+  const LITERAL_RE = /\/(?:\\.|\[(?:\\.|[^\]])*\]|[^\/\\\n"'[\]])+\/[gimsuy]*/g;
+  const scanLiterals = (text) => stripComments(text).match(LITERAL_RE) ?? [];
+  const fenceLiterals = (text) => scanLiterals(text).filter((l) => l.includes("```") || l.includes("~~~"));
+  // 扫描器自检：取不到该取的字面量时，末尾那条断言就是空过——它空过过两次（第一次类里的 [ 写错，第二次排除了反引号），所以拿样例钉住它
+  assert.deepEqual(
+    fenceLiterals(
+      [
+        "const A = /```[^\\n`]*\\n?[\\s\\S]*?```/g;",
+        "const B = /~~~.*?~~~/gs;",
+        'L.push("", "```", segment, "```");',
+        "const Q = /`{3}[\\s\\S]*?`{3}/g;",
+        "// 注释里提到 /```[\\s\\S]*?```/",
+      ].join("\n"),
+    ),
+    ["/```[^\\n`]*\\n?[\\s\\S]*?```/g", "/~~~.*?~~~/gs"],
+    "扫描器：两种围栏的正则字面量都取得到；字符串字面量里的、{3} 拼法的、注释里的不算",
+  );
+  assert.equal(scanLiterals("const W = /\\s+/g; const Q = /[.*+?^${}()|[\\]\\\\]/g;").length, 2, "扫描器：转义起头的与字符类起头的普通字面量也取得到");
   // 导入：具名（两条都在同一个 import { … } from "./termbase.mjs" 里）或命名空间——认事实不认字面（TC-F-05 放宽：原断言钉死了次序、双引号与分号）
+  const code = stripComments(src);
   const named = /import\s*\{([^}]*)\}\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/.exec(code);
   const ns = /import\s*\*\s*as\s+(\w+)\s*from\s*(["'])\.\/termbase\.mjs\2\s*;?/.exec(code);
   assert.ok(named || ns, "从 ./termbase.mjs 导入（具名或命名空间）");
@@ -515,9 +538,5 @@ test("TE7-10 【钉子】handoff.mjs 取 S32 共用件的两条围栏常量、�
   } else {
     assert.ok(new RegExp(`\\b${ns[1]}\\.(?:FENCE_BACKTICK_RE|FENCE_TILDE_RE)\\b`).test(code), "命名空间导入在代码里用了围栏常量");
   }
-  // "第二份"= 代码里的正则字面量含三个反引号或三个波浪号（粗取：一个 / 到同一行下一个未转义的 /，跳过转义与字符类，不跨引号——
-  // handoff.mjs :123 的字符串字面量 "```" 是渲染围栏用的，不是正则）——不再只认"围栏后面紧跟 ["的字面形式：点号写法（/^```(.+?)```$/s）原先抓不住
-  const literals = code.match(/\/(?:\\.|\[(?:\\.|[^\]])*\]|[^\/\\\n"'`[])+\/[gimsuy]*/g) ?? [];
-  const second = literals.filter((l) => l.includes("```") || l.includes("~~~"));
-  assert.deepEqual(second, [], "代码里的正则字面量不含围栏（S32 共用件之外不留第二份）");
+  assert.deepEqual(fenceLiterals(src), [], "代码里的正则字面量不含围栏（S32 共用件之外不留第二份）");
 });
