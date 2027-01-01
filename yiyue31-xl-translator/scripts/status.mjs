@@ -1381,6 +1381,21 @@ export function verb(dir, v, opts = {}) {
   return { exitCode: 0 };
 }
 
+// ---------- 收尾尾巴（S47 / TC-G-03）----------
+// mtime 对账 → 人话自检 → 渲染。守卫的早退出口与主路径共用这一个助手：守卫恰恰在机器吃紧时
+// 触发，那个出口写出的 status.md 更该带上"哪些文件比它的上游新"；自检失配上 stderr 并进
+// state.warnings（人话与 --json 双通道同源可见），不改退出码。
+function finishTail(dir, inv, state, queue, opts) {
+  // S2⑤ §9：mtime 对账兜底（只 WARN 不阻塞；人话段 + --json state.warnings 双通道）
+  const mtimeWarn = mtimeAudit(dir, inv);
+  if (mtimeWarn) state.warnings.push(mtimeWarn);
+  // S3④ 人话自检：渲染前从 state 重推关键事实对 plainLines 断言（空 = 一致）
+  const plainIssues = plainSelfCheck(plainLines(dir, inv, state, queue, opts), state);
+  for (const x of plainIssues) console.error(`人话自检失配：${x}`);
+  for (const x of plainIssues) state.warnings.push(`人话自检失配：${x}`);
+  return renderStatus(dir, inv, state, queue, opts);
+}
+
 // ---------- 入口：推导 + 物化 + 重写 status.md ----------
 
 export function run(dir, opts = {}) {
@@ -1433,8 +1448,10 @@ export function run(dir, opts = {}) {
       // 人话 ⚠（renderStatus 由 state.warnings 渲染）与 --json（state 同对象）双通道同源
       state.warnings.push(`RAM 可用 ${ram}MB < ${GUARD_RAM_MIN_MB}MB——S3① 守卫拒绝派发（不派新单元收尾退出；释放内存后重跑 dispatch 续派）`);
       fs.mkdirSync(path.join(dir, "handoff"), { recursive: true });
+      // S47：尾巴（mtime 对账 + 人话自检）在渲染之前——放在内存告警之后，两段才进得了写出的人话
+      const text = finishTail(dir, inv, state, queue, opts);
       fs.writeFileSync(path.join(dir, "handoff", "cold-start.md"), renderColdStart(dir, inv, state, queue, opts), "utf-8");
-      fs.writeFileSync(path.join(dir, STATUS), renderStatus(dir, inv, state, queue, opts), "utf-8");
+      fs.writeFileSync(path.join(dir, STATUS), text, "utf-8");
       return { exitCode: 4, errors: [`RAM 可用 ${ram}MB < ${GUARD_RAM_MIN_MB}MB——S3① 守卫拒绝派发（不派新单元收尾退出；释放内存后重跑 dispatch 续派）`], state };
     }
     // S3② 水位退出：剩余上下文百分比（GUARD_CTX_PCT preflight 注入）< GUARD_CTX_MIN_PCT →
@@ -1463,15 +1480,8 @@ export function run(dir, opts = {}) {
   if (wantDispatch && overBudget && !inv.pending) {
     appendEvents(dir, { ev: "session-end", detail: `budget:${opts.budget}` });
   }
-  // S2⑤ §9：mtime 对账兜底（只 WARN 不阻塞；人话段 + --json state.warnings 双通道）
-  const mtimeWarn = mtimeAudit(dir, inv);
-  if (mtimeWarn) state.warnings.push(mtimeWarn);
-  // S3④ 人话自检：渲染前从 state 重推关键事实对 plainLines 断言（空 = 一致）——非空则
-  // console.error 逐条 + 进 state.warnings（人话与 --json 双通道同源可见），不改退出码。
-  const plainIssues = plainSelfCheck(plainLines(dir, inv, state, queue, opts), state);
-  for (const x of plainIssues) console.error(`人话自检失配：${x}`);
-  for (const x of plainIssues) state.warnings.push(`人话自检失配：${x}`);
-  const text = renderStatus(dir, inv, state, queue, opts);
+  // 收尾尾巴（S47：mtime 对账 + 人话自检 + 渲染——与守卫的早退出口共用 finishTail）
+  const text = finishTail(dir, inv, state, queue, opts);
   fs.writeFileSync(path.join(dir, STATUS), text, "utf-8");
   // S3③ 冷启动卡再生：dispatch 收尾（无论本轮是否实际物化）与 status.md 同时写 handoff/cold-start.md
   // ——物化视图同源派生，可删可重建；守卫（RAM/水位）出口的再生点随下一段守卫接入。

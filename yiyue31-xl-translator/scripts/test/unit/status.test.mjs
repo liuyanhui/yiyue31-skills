@@ -17,6 +17,7 @@
 //   - TC-E-05（S35）重评线退役、已交付不出对账 WARN（TE4-）：91 次派发不出声、counters 不再有 dispatchTotal；交付物在场时
 //     mtime 晚于末事件也不出对账 WARN；未交付照出与其余计数器的钉子（TE4-3 / 4）
 //     TC-F-02（S41，2026-12-31）：交付物与双语版在场直接判路径，标题含正则元字符时照常判（TF2-1 / TF2-2，改前红）
+//     TC-G-03（S47，2027-01-02）：守卫的早退出口也走收尾尾巴——mtime 对账 WARN 与人话自检在渲染之前（TG3-1 改前红 / TG3-2 反例与不变量）
 //
 // 夹具程序化生成：segment.run 真跑出 chunks+manifest（min/max 调小造多 chunk 小文档），
 // 再手工补 translated/adjudication/reviews/verify-results/events 模拟各阶段。
@@ -1285,6 +1286,59 @@ test("GR1 S3① RAM 守卫：GUARD_RAM_MB=1 → exit 4 + session-end(ram-guard) 
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.equal(fs.readdirSync(path.join(dir, "staging")).length, 4, "整 chunk 首审 4 单元照常物化");
     assert.ok(readEvents(dir).some((e) => e.ev === "dispatch"), "dispatch 事件照常落流");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// TC-G-03（S47 / TG3）：守卫的早退出口也要走收尾尾巴（mtime 对账 + 人话自检）——守卫恰恰在机器
+// 吃紧时触发，这时写出的 status.md 更该带上"哪些文件比它的上游新"。夹具把审计集里的
+// verify-results.json 的 mtime 设到将来：守卫先追加 session-end（末事件的时间是现在），对账比的是
+// "文件 mtime 晚于末事件 + 1s"，设到将来才稳。
+const plainSectionOf = (md) => md.split("\n## 人话\n\n")[1].split("\n## ")[0].replace(/\n+$/, "").split("\n");
+const GUARD_ERR = "❌ RAM 可用 1MB < 500MB——S3① 守卫拒绝派发（不派新单元收尾退出；释放内存后重跑 dispatch 续派）";
+
+test("TG3-1 【改前红】内存守卫早退出口：mtime 对账 WARN 进写出的 status.md（⚠ 行）与 --json 的 warnings；对写出的人话段跑自检为空、stderr 无失配", () => {
+  const dir = makeWorkdir(1);
+  try {
+    pushThroughVerify(dir, 1);
+    const vr = path.join(dir, "verify-results.json");
+    assert.ok(fs.existsSync(vr), "夹具前提：审计集里的 verify-results.json 在场");
+    fs.utimesSync(vr, new Date(), new Date(Date.now() + 5 * 60 * 1000)); // 将来 5 分钟
+    const r = cli(dir, ["--verb", "dispatch", "--json"], { GUARD_RAM_MB: "1" });
+    assert.equal(r.status, 4, "退出码仍是 4\n" + r.stdout + r.stderr);
+    const out = JSON.parse(r.stdout);
+    const isMtime = (w) => w.includes("S2⑤ 对账 WARN") && w.includes("verify-results.json");
+    assert.ok(out.state.warnings.some(isMtime), "--json 的 warnings 含对账 WARN：" + JSON.stringify(out.state.warnings));
+    assert.ok(out.state.warnings.some((w) => w.includes("RAM 可用 1MB")), "--json 的 warnings 仍含内存告警");
+    const md = fs.readFileSync(path.join(dir, "status.md"), "utf-8");
+    assert.ok(md.split("\n").some((l) => l.startsWith("⚠ S2⑤ 对账 WARN") && l.includes("verify-results.json")), "写出的 status.md 含 ⚠ 对账行");
+    assert.deepEqual(plainSelfCheck(plainSectionOf(md), out.state), [], "写出的人话段与 --json 的 state 一致（自检为空）");
+    assert.ok(!r.stderr.includes("人话自检失配"), "stderr 没有失配\n" + r.stderr);
+    assert.ok(fs.readFileSync(path.join(dir, "handoff", "cold-start.md"), "utf-8").includes("- ⚠ S2⑤ 对账 WARN"), "冷启动卡（尾巴之后再生）也带上对账行");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TG3-2 内存守卫早退出口（反例与不变量）：审计集对齐时不出对账 WARN——warnings 只有夹具自带的投影提示与内存告警；退出码 4、stderr 守卫文、不物化不变", () => {
+  const dir = makeWorkdir(1);
+  try {
+    pushThroughVerify(dir, 1);
+    const r = cli(dir, ["--verb", "dispatch", "--json"], { GUARD_RAM_MB: "1" });
+    assert.equal(r.status, 4, "退出码仍是 4\n" + r.stdout + r.stderr);
+    assert.ok(r.stderr.includes(GUARD_ERR), "errors（stderr）不变\n" + r.stderr);
+    const out = JSON.parse(r.stdout);
+    // 夹具自带一条投影提示（verify-results 没带 projectionSha）——与守卫无关，改前就在
+    const others = out.state.warnings.filter((w) => !w.includes("机械校验没带投影") && !w.includes("RAM 可用 1MB"));
+    assert.deepEqual(others, [], "审计集对齐 → 没有对账 WARN，也没有别的告警：" + JSON.stringify(out.state.warnings));
+    assert.ok(out.state.warnings.some((w) => w.includes("RAM 可用 1MB")), "内存告警仍在");
+    const md = fs.readFileSync(path.join(dir, "status.md"), "utf-8");
+    assert.ok(!md.includes("对账 WARN"), "写出的 status.md 无对账行");
+    assert.equal(md.split("\n").filter((l) => l.startsWith("⚠")).length, out.state.warnings.length, "⚠ 行数 = warnings 条数");
+    assert.deepEqual(plainSelfCheck(plainSectionOf(md), out.state), [], "写出的人话段与 --json 的 state 一致");
+    assert.ok(!r.stderr.includes("人话自检失配"), "stderr 没有失配\n" + r.stderr);
+    assert.ok(!readEvents(dir).some((e) => e.ev === "dispatch"), "不物化：无 dispatch 事件（不变）");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
